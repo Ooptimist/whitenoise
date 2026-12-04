@@ -1,0 +1,32 @@
+# Local assistant history and editor settings
+.workbuddy/
+.codex/
+.claude/
+.cursor/
+.vscode/
+.idea/
+
+# Credentials and private configuration
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+credentials*.json
+secrets*.json
+
+# Generated previews and caches
+dist/
+tools/out/
+tools/*.png
+tools/*.gif
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+node_modules/
+*.log
+.DS_Store
+Thumbs.db

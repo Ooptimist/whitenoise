@@ -1,0 +1,1903 @@
+'use strict';
+/* ---------- 应用主体：状态、输入、主循环、界面 ---------- */
+const state = { sceneId: 'farm', volume: 0.8, muted: false, roam: true, active: 0, px: 0, py: 0, ear: { x: 160, y: 140 }, mode: 'pet', clock: 15, season: 0, dn: null, pageKey: '' };
+/* 宠物的显示开关按形象记，换场景后保持 */
+const petOn = {};
+const sceneSeasons = {};
+const sceneClocks = {};
+let sharedSceneClock;
+/* 手动音量模式下每个声源的音量，按「场景:声源」记，换场景再回来还是调过的值 */
+const freeVol = {};
+const freeMode = () => state.mode === 'free';
+const HINTS = {
+  pet: '点击声源名称或场景内的物体，可开关声音。点击图钉固定后，该声音会持续播放。',
+  free: '拖动滑条调节音量，拖到最左可关闭。点名称可重新开启。',
+};
+
+const canvas = document.getElementById('view');
+const ctx = canvas.getContext('2d');
+ctx.imageSmoothingEnabled = false;
+
+let scene = null, items = [], itemById = {}, pets = [], fx = null, time = 0, weather = null;
+let petNavigation;
+let hover = null, dragPet = null, downPos = null, downTarget = null, moved = false, marker = null;
+let pointerInStage = false;
+
+/* ---------- 可行走区域 ---------- */
+function walkable(x, y) {
+  return petNavigation.contains(x, y);
+}
+/* 找到离 (x,y) 最近的可行走点 */
+function settle(x, y) {
+  const w = scene.walk;
+  x = clamp(x, w.x0, w.x1); y = clamp(y, w.y0, w.y1);
+  if (walkable(x, y)) return { x, y };
+  for (let yy = y; yy <= w.y1; yy++) if (walkable(x, yy)) return { x, y: yy };
+  for (let d = 1; d < 60; d++) {
+    for (const xx of [x - d, x + d]) for (let yy = w.y0; yy <= w.y1; yy++) if (walkable(xx, yy)) return { x: xx, y: yy };
+  }
+  return { x: w.x0 + 4, y: w.y1 - 4 };
+}
+function randomWalkable() {
+  const w = scene.walk;
+  for (let i = 0; i < 30; i++) {
+    const x = rand(w.x0, w.x1), y = rand(w.y0, w.y1);
+    if (walkable(x, y)) return { x, y };
+  }
+  return { x: w.x0 + 4, y: w.y1 - 4 };
+}
+
+/* ---------- 声源 ---------- */
+function sourceDist(def, x, y) {
+  if (def.seg) {
+    const [x1, y1, x2, y2] = def.seg, dx = x2 - x1, dy = y2 - y1;
+    const t = clamp(((x - x1) * dx + (y - y1) * dy) / (dx * dx + dy * dy), 0, 1);
+    return Math.hypot(x - (x1 + dx * t), y - (y1 + dy * t));
+  }
+  return Math.hypot(x - def.x, y - def.y);
+}
+/* 邻近度：0 听不见，1 尽可能贴近。reach 是宠物能站到的离声源最近的距离（如井口下方） */
+function proxOf(def, x, y) {
+  if (def.ambient) return 1;
+  const d = sourceDist(def, x, y), lo = def.reach || 0;
+  return clamp(1 - Math.max(0, d - lo) / Math.max(4, def.r - lo), 0, 1);
+}
+function computeReach(def) {
+  let best = Infinity;
+  for (let i = 0; i < 24; i++) {
+    const a = i / 24 * TAU;
+    for (let rad = 2; rad <= def.r * 2.2; rad += 2) {
+      const x = def.x + Math.cos(a) * rad, y = def.y + Math.sin(a) * rad;
+      if (walkable(x, y)) { best = Math.min(best, sourceDist(def, x, y)); break; }
+    }
+  }
+  return isFinite(best) ? best : 0;
+}
+function hitRect(it) {
+  const movingHit = scene.movingHits?.[it.def.id];
+  if (movingHit) return movingHit(it.def);
+  if (fx?.farm && it === itemById.cat) {
+    const { x, y } = it.npcs[0];
+    return { x: Math.round(x) - 7, y: Math.round(y) - 11, w: 15, h: 13 };
+  }
+  return it.def.hit || { x: it.def.x - 9, y: it.def.y - 14, w: 18, h: 16 };
+}
+function makeNpcs(def) {
+  const n = def.npc;
+  if (!n) return [];
+  /* 小院鸡舍的历史遗留：kind 写的是 'chickens'；没写 kind 的多只默认是鸡 */
+  const spr = n.spr || (n.kind === 'chickens' || (!n.kind && n.n) ? 'chicken' : n.kind);
+  if (n.at) {
+    /* 站在指定位置上的几只（枝头的小鸟、荷叶上的青蛙）：perch = 不画脚下的影子 */
+    return n.at.map(([x, y, flip = false, look = spr]) => ({ spr: look, x, y, tx: null, timer: rand(0, 3), anim: rand(2), flip, state: 'sit', area: null, perch: true, pop: 0, phase: rand(3) }));
+  }
+  if (n.n) {
+    return Array.from({ length: n.n }, (_, k) => ({ spr, x: n.area.x + (k + 0.5) / n.n * n.area.w, y: n.area.y + rand(n.area.h), tx: null, timer: rand(0, 3), anim: rand(2), flip: false, state: 'idle', area: n.area, pop: 0, phase: rand(3), perch: !!n.perch }));
+  }
+  return [{ spr, x: n.x, y: n.y, tx: null, timer: 0, anim: rand(2), flip: !!n.flip, state: 'sit', area: null,
+    perch: !!n.perch, hang: !!n.hang, pop: 0, phase: rand(3) }];
+}
+function tickAccents(it) {
+  if (fx.farm && (it === itemById.chime || it === itemById.well)) return;
+  const now = AE.ctx.currentTime;
+  for (const a of it.src.acc) {
+    if (now < a.next || (a.type === 'train' && it.trainT > 0)) continue;
+    const p = it.on ? accentPower(it) : 0;
+    a.next = now + Math.min(40, a.every * rand(0.6, 1.4) / Math.max(0.08, Math.pow(p, 0.8)));
+    if (p > 0.05) {
+      ACCENTS[a.type](it.src.gain, now + 0.02, { item: it, state: it.src.state });
+      accentFx(a.type, it);
+    }
+  }
+}
+/* 一次性音效在画面上的对应动作：门铃响了门就开、虫叫了草丛就闪 */
+function accentFx(type, it) {
+  const d = it.def;
+  wakeNearbyPets(it);
+  if (type === 'train') it.trainT = scene.train.duration;
+  else if (type === 'note' && d.spots) fx.notes.push({ x: pick(d.spots)[0] + rand(-5, 5), y: pick(d.spots)[1], t: 0 });
+  else if (type === 'cricket') for (let k = 0; k < 3; k++) fx.chirps.push({ x: d.x + rand(-9, 9), y: d.y - rand(0, 7), t: -rand(0, 0.14) });
+  else if (type === 'bell') it.doorT = 0.9;
+  else if (type === 'drip' && d.splash) {
+    if (fx.farm && it === itemById.well) fx.farm.wellAge = 0;
+    else fx.splashes.push({ x: d.splash[0], y: d.splash[1], t: 0 });
+  }
+  else if (type === 'foghorn') it.flashT = 1.2;
+  else if (type === 'tok' && scene !== GARDEN) fx.ripples.push({ x: d.x + 13, y: d.y + 5, r: 1, max: 6, a: 0.7 });
+  else if (type === 'page') it.pageT = 0.7;
+  else if (type === 'announce') it.annT = 5;
+  else if (type === 'vend') it.vendT = 2.2;
+  else if (type === 'thunder') it.flashT = 0.9;
+  /* 第四批场景：aT / bT 是两个通用的「刚才响了一下」计时器，场景自己决定拿来画什么 */
+  else if (type === 'temple') it.annT = 3.2;
+  else if (type === 'shipbell') it.annT = 1.6;
+  else if (type === 'glassChainDrop' || type === 'springKettleBubble') it.aT = .65;
+  else if (type === 'duneCopperChime' || type === 'ferryBuoyBell' || type === 'aurTrailBell') it.aT = 1.15;
+  else if (type === 'thump') it.flashT = 0.6;
+  else if (type === 'hiss') it.bT = 2.2;
+  else if (type === 'beep') it.aT = 0.5;
+  else if (type === 'radio') it.aT = 1.4;
+  else if (type === 'servo') it.bT = 2.2;
+  else if (type === 'coin') it.vendT = 1.6;
+}
+function triggerItem(it, loud) {
+  it.excite = 1.4;
+  if (it.def.knock) it.kph = Math.max(it.kph || 0, it.def.knock - 0.35);
+  if (!it.src) return;
+  const a = it.src.acc[0];
+  if (a?.type === 'train' && it.trainT > 0) return;
+  if (a) { ACCENTS[a.type](it.src.gain, AE.ctx.currentTime + 0.02, { item: it, state: it.src.state }); accentFx(a.type, it); }
+  else if (it.def.fire) for (let i = 0; i < 6; i++) ACCENTS.crackle(it.src.gain, AE.ctx.currentTime + i * 0.06);
+}
+/* 一次性音效（叫声、门铃）的响度依据：手动模式看进度条，宠物模式看远近 */
+function accentPower(it) {
+  return freeMode() ? it.vol : (it.pinned ? 0.7 : it.prox);
+}
+/* 手动模式下拖进度条：0 = 关（雨停、火灭），大于 0 = 开，音量就是拖到的位置 */
+function setManualVol(it, v) {
+  v = clamp(v, 0, 1);
+  if (v < 0.04) v = 0; else if (v > 0.96) v = 1;
+  it.vol = v;
+  if (v > 0) { it.lastVol = v; freeVol[state.sceneId + ':' + it.def.id] = v; }
+  setItemOn(it, v > 0);
+  syncItem(it);
+}
+/* 开关一个声源：声音按 def.fade 给的节奏淡入淡出，画面上的变化在 update 里跟着 vis 走 */
+function setItemOn(it, on) {
+  if (on && freeMode() && it.vol <= 0) {
+    /* 打开时如果进度条在最左，恢复到上次的音量（没调过就是满） */
+    it.vol = it.lastVol || freeVol[state.sceneId + ':' + it.def.id] || 1;
+  }
+  if (it.on === on) return;
+  it.on = on;
+  if (!on && scene?.petProps) for (const p of pets) {
+    if (p.interaction?.item !== it && p.listening !== it) continue;
+    p.listening = null;
+    if (!petCanInteract(p) || p.target || (p.interaction && p.interaction.kind !== 'listen')) continue;
+    makePetInteraction(p,'leave',.94);
+    p.facing = it.def.x < p.x ? -1 : 1;
+  }
+  it.k = 1.6 / (it.def.fade || 0.35);
+  syncItem(it);
+}
+
+/* ---------- 宠物（宠物即听觉主体） ---------- */
+function makePet(def) {
+  const s = settle(def.x, def.y), on = petOn[def.spr] !== false;
+  return { ...def, x: s.x, y: s.y, target: null, routeTarget: null, route: [], stuck: 0,
+    timer: rand(1, 3), anim: 0, facing: 1, state: 'idle', react: 0, cool: {}, on, vis: on ? 1 : 0,
+    seat: null, seatTarget: null, seatCooldown: 0 };
+}
+
+function petSeatAvailable(seat, pet) {
+  return !scene.environment?.seatTaken?.(seat, fx) &&
+    !pets.some(p => p !== pet && p.on && (p.seat === seat || p.seatTarget === seat));
+}
+
+function petSeatAt(x, y, pet) {
+  let nearest = null, distance = Infinity;
+  for (const seat of scene.seats || []) {
+    const [left, top, right, bottom] = seat.hit, dx = Math.abs(x - seat.x);
+    if (x < left || x > right || y < top || y > bottom || dx >= distance || !petSeatAvailable(seat, pet)) continue;
+    nearest = seat;
+    distance = dx;
+  }
+  return nearest;
+}
+
+function sitPet(p, seat, fromDrag) {
+  p.seat = seat;
+  p.seatTarget = p.target = p.routeTarget = null;
+  p.route = [];
+  p.stuck = p.react = 0;
+  p.x = seat.x;
+  p.y = fromDrag ? seat.y : seat.approach.y;
+  p.facing = seat.facing;
+  p.seatHop = fromDrag ? 0 : .28;
+  p.seatTime = fromDrag ? Infinity : rand(8, 15);
+  p.state = 'sit';
+  if(scene.petProps)p.moodAt=time;
+}
+
+function standPet(p) {
+  p.seatTarget = null;
+  if (!p.seat) return;
+  p.x = p.seat.approach.x;
+  p.y = p.seat.approach.y;
+  p.seat = null;
+  p.seatCooldown = rand(20, 36);
+  p.state = 'idle';
+}
+
+function updatePet(p, i, dt) {
+  if (p.shoreSnack && updateShoreSnackPose(p, dt)) return;
+  if (p.cabinCoffee && updateCabinCoffeePose(p, dt)) return;
+  if (p.gardenTea && updateGardenTeaPose(p, fx.environment, dt)) return;
+  /* 隐藏的宠物不游走、不互动，留在原地等再次出现 */
+  if (!p.on) { p.state = 'idle'; p.target = null; p.react = 0; return; }
+  if (dragPet === p) {
+    if (!p.seat && (moved || !p.interaction?.holdForDrag)) p.state = 'drag';
+    return;
+  }
+  if (scene.environment?.posePet?.(p, fx, dt)) return;
+  p.seatCooldown = Math.max(0, p.seatCooldown - dt);
+  if (p.seat) {
+    p.state = 'sit';
+    if (p.seatHop > 0) {
+      p.seatHop = Math.max(0, p.seatHop - dt);
+      const progress = 1 - p.seatHop / .28;
+      p.y = lerp(p.seat.approach.y, p.seat.y, smooth01(progress)) - Math.sin(progress * Math.PI) * 2;
+    } else if (state.roam && (p.seatTime -= dt) <= 0) {
+      standPet(p);
+      p.timer = rand(1, 2);
+    }
+    if (p.seat && p.interaction?.seated) advancePetInteraction(p,dt);
+    return;
+  }
+  if (advancePetInteraction(p,dt)) return;
+  if (p.react > 0) { p.react -= dt; p.state = 'react'; p.anim += dt; return; }
+  if (p.target) {
+    if (p.routeTarget !== p.target) {
+      p.route = petNavigation.route({ x: p.x, y: p.y }, p.target);
+      p.routeTarget = p.target;
+    }
+    p.stuck = p.route.length ? 0 : 1;
+    const startX = p.x, startY = p.y;
+    let remaining = (petStyles[p.spr].speed ?? 26) * dt;
+    while (p.route.length && remaining > 0) {
+      const next = p.route[0], dx = next.x - p.x, dy = next.y - p.y, distance = Math.hypot(dx, dy);
+      if (Math.abs(dx) > .01) p.facing = dx < 0 ? -1 : 1;
+      if (distance <= remaining) {
+        p.x = next.x; p.y = next.y;
+        p.route.shift();
+        remaining -= distance;
+      } else {
+        p.x += dx / distance * remaining; p.y += dy / distance * remaining;
+        remaining = 0;
+      }
+    }
+    p.state = p.route.length ? 'walk' : 'idle';
+    p.anim += dt;
+    scene.environment?.petWalked?.(p, fx, dt, startX, startY);
+    if (!p.route.length) {
+      const seat = p.seatTarget;
+      p.seatTarget = null;
+      p.target = null;
+      p.routeTarget = null;
+      p.timer = p.stuck ? .8 : rand(1.5, 4);
+      if (!p.stuck && seat && petSeatAvailable(seat, p)) sitPet(p, seat, false);
+      else if (!p.stuck) tryPetPropOnArrival(p);
+    }
+    return;
+  }
+  p.state = 'idle'; p.anim += dt * 0.6; p.timer -= dt;
+  if (state.roam && p.timer <= 0) {
+    if (tryPetPropOnArrival(p)) return;
+    if (tryPetMeet(p)) return;
+    if (p.spr === 'petCapybara' && scene.id === 'pond' && p.y >= 163 && Math.random() < .38) {
+      const neighbor = capybaraNeighbor(p);
+      const next = neighbor && { x: p.x + (neighbor.x > p.x ? -11 : 11), y: p.y };
+      if (next && petNavigation.route(p, next).length) { p.target = next; return; }
+    }
+    if (scene.seats && p.seatCooldown === 0 && Math.random() < .16) {
+      const free = scene.seats.filter(seat => petSeatAvailable(seat, p));
+      if (free.length) {
+        const occupied = scene.petProps && pets.find(q=>q!==p && q.seat && Math.hypot(q.x-p.x,q.y-p.y)<24);
+        const adjacent = occupied && free.filter(s=>Math.abs(s.x-occupied.seat.x)<21 && s.approach.y===occupied.seat.approach.y);
+        const sheltered = scene===TOWN && fx.rainI>.55 && free.filter(s=>s.caster==='bench');
+        const windowSeat = scene===STUDY && itemById.lamp.on && free.filter(s=>s.x>W/2);
+        p.seatTarget = pick(adjacent?.length ? adjacent : sheltered?.length ? sheltered : windowSeat?.length ? windowSeat : free);
+        p.target = p.seatTarget.approach;
+        return;
+      }
+      const neighbor = scene.petProps && pets.find(q=>q!==p && q.on && q.seat && Number.isFinite(q.seatTime) &&
+        Math.hypot(q.x-p.x,q.y-p.y)<19);
+      if (neighbor && Math.random()<.22) {
+        const seat=neighbor.seat;
+        cancelPetInteraction(neighbor);
+        standPet(neighbor);
+        p.seatTarget=seat;
+        p.target=seat.approach;
+        return;
+      }
+    }
+    const on = items.filter(it => it.on && !it.def.ambient);
+    let t = null;
+    if (on.length && Math.random() < 0.65) {
+      /* 在声源周围近距离找几个能站住的点，站得住才会触发互动 */
+      const s = pick(on), lo = (s.def.reach || 0) + 2, hi = lo + s.def.r * 0.2;
+      for (let k = 0; k < 24 && !t; k++) {
+        const a = rand(TAU), d = rand(lo, hi), cx = s.def.x + Math.cos(a) * d, cy = s.def.y + Math.sin(a) * d;
+        if (walkable(cx, cy) && proxOf(s.def, cx, cy) > 0.78) t = { x: cx, y: cy };
+      }
+      if (!t) t = settle(s.def.x, s.def.y + lo + 3);
+    } else t = scene.environment?.roamPoint?.(p) ?? randomWalkable();
+    p.target = t;
+  }
+}
+function setActive(i) {
+  state.active = i;
+  pets.forEach((p, k) => p.ui.classList.toggle('on', k === i));
+}
+/* 当前负责听的宠物；全部隐藏时为空 */
+function activePet() {
+  const p = pets[state.active];
+  return p && p.on ? p : null;
+}
+/* 开关一只宠物：打开时原地弹出，关闭时缩回去。全部隐藏后改由鼠标充当耳朵 */
+function setPetOn(p, on) {
+  if (p.on === on) return;
+  p.on = on; petOn[p.spr] = on;
+  interruptPetInteractions(p);
+  if (dragPet === p) dragPet = null;
+  standPet(p);
+  p.target = null; p.react = 0; p.state = 'idle'; p.stuck = 0; p.timer = rand(0.6, 1.6);
+  fx.ripples.push({ x: p.x, y: p.y - 5, r: 1, max: 10, a: 0.7 });
+  if (!on) { state.px = p.x; state.py = p.y; }
+  if (!activePet()) setActive(pets.findIndex(q => q.on));
+  syncPet(p);
+}
+
+/* ---------- 场景加载 ---------- */
+function loadScene(id) {
+  finishSceneMoment();
+  const previous=scene, next=SCENES.find(s=>s.id===id);
+  if(previous?.defaultClock!==undefined)sceneClocks[previous.id]=state.clock;
+  else if(next.defaultClock!==undefined)sharedSceneClock=state.clock;
+  if (scene) sceneSeasons[scene.id] = Math.round(seasonTarget);
+  items.forEach(it => it.src && AE.destroySource(it.src));
+  scene = next;
+  state.season = seasonTarget = sceneSeasons[id] ?? scene.seasons.defaultPhase ?? 0;
+  petNavigation = createPetNavigation(scene);
+  state.sceneId = id;
+  paintScene(scene);
+  scene.sources.forEach(d => { if (!d.ambient) d.reach = computeReach(d); });
+  items = scene.sources.map(def => ({
+    def: scene.movingSources?.includes(def.id) ? { ...def } : def,
+    on: def.defaultOn !== false, pinned: false, prox: 0, level: 0, disp: 0, excite: 0, rippleT: 0, smokeT: 0, trainT: 0, doorT: 0, kph: 0, flashT: 0, pageT: 0, annT: 0, vendT: 0, aT: 0, bT: 0,
+    /* vis 是画面上的状态（雨势、火势、灯亮不亮），k 是声音淡入淡出的速度 */
+    vis: def.defaultOn === false ? 0 : 1, k: 8, ember: def.fire ? 1 : 0, vol: freeVol[id + ':' + def.id] ?? 1,
+    npcs: makeNpcs(def), src: AE.ctx ? AE.createSource(def) : null, ui: null,
+  }));
+  itemById = {};
+  items.forEach(it => { itemById[it.def.id] = it; });
+  /* weather：管天气的那个声源（雨、雪）。没有的话就是晴天场景 */
+  weather = itemById[scene.weather || 'rain'] || null;
+  pets = scene.pets.map(makePet);
+  fx = createEffects(scene);
+  fx.season = farmSeasonAt(state.season);
+  fx.snowCover = fx.season.winter;
+  fx.season.snowCover = fx.snowCover;
+  if (scene.seasons.tracks) fx.seasonSteps = {steps:new Map(),tracks:[],mud:0};
+  if (fx.farm) {
+    itemById.cat.def = { ...itemById.cat.def };
+    fx.farm.cat.windowReach = itemById.cat.def.reach;
+  }
+  dragPet = null; downPos = downTarget = null; moved = false; hover = null; marker = null;
+  document.getElementById('wrap').style.backgroundColor = scene.pageBg;
+  document.getElementById('sceneName').textContent = scene.name;
+  document.getElementById('sceneIcon').setAttribute('href', '#i-' + id);
+  document.querySelectorAll('#tabs button').forEach(b => {
+    const selected = b.dataset.id === id;
+    b.classList.toggle('on', selected);
+    if (selected) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current');
+  });
+  state.sub = null; state.pageKey = '';
+  document.getElementById('time').hidden = false;
+  document.getElementById('time').classList.toggle('seasonal', !!scene.seasons);
+  document.getElementById('clockTitle').hidden = !scene.daynight;
+  clockDial.hidden = !scene.daynight;
+  document.getElementById('seasonTitle').hidden = !!scene.daynight;
+  seasonDial.hidden = !scene.seasons;
+  if(scene.defaultClock!==undefined)setClock(sceneClocks[id]??scene.defaultClock);
+  else if(previous?.defaultClock!==undefined&&sharedSceneClock!==undefined)setClock(sharedSceneClock);
+  syncSeason();
+  syncClock();
+  buildMixer(); buildPets();
+  refreshMomentOptions();
+  mountOrbitControls(scene, fx);
+}
+/* 副标题跟着场景状态变：雨停了就是放晴，篝火灭了就是余烬；有昼夜的场景再接上时段 */
+function updateSub() {
+  let sub = scene.sub || '';
+  for (const key of Object.keys(scene.subs || {})) {
+    const it = itemById[key];
+    if (it) sub = scene.subs[key][it.on ? 0 : 1];
+  }
+  if (fx.season?.snowfall > .60) sub = scene === FARM ? '飘雪' : [sub, scene.indoor ? '窗外飘雪' : '飘雪'].filter(Boolean).join(' · ');
+  if (scene.daynight) sub += ' · ' + dayPart(state.clock);
+  if (sub === state.sub) return;
+  state.sub = sub;
+  document.getElementById('sceneSub').textContent = sub;
+  document.title = scene.name + (sub ? ' · ' + sub : '') + ' · 像素白噪音';
+}
+
+/* ---------- 界面 ---------- */
+function syncItem(it) {
+  const { row, toggle, pin, slider } = it.ui;
+  row.classList.toggle('off', !it.on);
+  toggle.title = it.on ? '点击关闭' : '点击开启';
+  toggle.setAttribute('aria-pressed', it.on);
+  pin.hidden = !!it.def.ambient || freeMode();
+  pin.title = it.pinned ? '取消固定' : '固定音量';
+  pin.setAttribute('aria-pressed', it.pinned);
+  slider.tabIndex = freeMode() ? 0 : -1;
+  if (freeMode()) {
+    slider.setAttribute('role', 'slider');
+    slider.setAttribute('aria-valuenow', it.on ? Math.round(it.vol * 100) : 0);
+    slider.removeAttribute('aria-hidden');
+  } else {
+    slider.removeAttribute('role');
+    slider.setAttribute('aria-hidden', 'true');
+  }
+}
+/* 切换听觉模式：pet = 宠物靠近哪里哪里响；free = 宠物只管活动，音量由拖进度条决定 */
+function setMode(m) {
+  state.mode = m;
+  document.querySelectorAll('#mode button').forEach(b => b.setAttribute('aria-pressed', b.dataset.m === m));
+  document.getElementById('mixer').classList.toggle('free', m === 'free');
+  document.getElementById('hint').textContent = HINTS[m];
+  for (const it of items) it.ui && syncItem(it);
+}
+function buildMixer() {
+  const box = document.getElementById('mixer');
+  box.classList.toggle('free', freeMode());
+  box.innerHTML = '';
+  items.forEach(it => {
+    const b = document.createElement('div');
+    b.className = 'src';
+    b.innerHTML = `<button class="source-toggle"><svg class="icon wave" aria-hidden="true" style="--source-color:${it.def.color}"><use href="#i-wave"/></svg><span class="nm">${it.def.name}</span></button><span class="meter" aria-label="${it.def.name}音量"><i></i></span><button class="pin" aria-label="固定${it.def.name}"><svg class="icon" aria-hidden="true"><use href="#i-pin"/></svg></button>`;
+    const toggle = b.querySelector('.source-toggle'), pin = b.querySelector('.pin');
+    toggle.addEventListener('click', () => setItemOn(it, !it.on));
+    pin.addEventListener('click', () => { it.pinned = !it.pinned; syncItem(it); });
+    /* 进度条：宠物模式下只显示音量；手动模式下可以直接拖，拖到最左等于关闭 */
+    const m = b.querySelector('.meter');
+    const fromPointer = e => {
+      const r = m.getBoundingClientRect();
+      if (r.width) setManualVol(it, (e.clientX - r.left) / r.width);
+    };
+    m.addEventListener('pointerdown', e => {
+      if (!freeMode()) return;
+      e.preventDefault(); try { m.setPointerCapture(e.pointerId); } catch (err) { /* 个别环境不支持指针捕获，仍可拖动 */ }
+      fromPointer(e);
+    });
+    m.addEventListener('pointermove', e => { if (m.hasPointerCapture && m.hasPointerCapture(e.pointerId)) fromPointer(e); });
+    m.addEventListener('keydown', e => {
+      if (!freeMode()) return;
+      const step = { ArrowLeft: -0.1, ArrowDown: -0.1, ArrowRight: 0.1, ArrowUp: 0.1, Home: -1, End: 1 }[e.key];
+      if (step === undefined) return;
+      e.preventDefault();
+      setManualVol(it, e.key === 'Home' ? 0 : e.key === 'End' ? 1 : (it.on ? it.vol : 0) + step);
+    });
+    box.appendChild(b);
+    it.ui = { row: b, toggle, pin, slider: m, meter: m.firstElementChild };
+    syncItem(it);
+  });
+}
+function syncPet(p) {
+  p.ui.classList.toggle('off', !p.on);
+  p.ui.title = p.on ? (freeMode() ? '在场景里 · 点名字选中它，再点空地让它走过去' : '在场景里 · 点击名字让它负责听') : '已隐藏 · 点击名字或开关让它出现';
+}
+function buildPets() {
+  const box = document.getElementById('pets');
+  box.innerHTML = '';
+  pets.forEach((p, i) => {
+    const b = document.createElement('button');
+    b.className = 'pet';
+    const img = SPR[p.spr][0];
+    const c = makeCanvas(img.width, img.height).c;
+    c.getContext('2d').drawImage(img, 0, 0);
+    const sw = document.createElement('span');
+    sw.className = 'sw';
+    const s = document.createElement('span');
+    s.textContent = p.name;
+    b.append(sw, c, s);
+    /* 小开关管显示隐藏；点头像或名字让它负责听，隐藏着的会先出现 */
+    b.addEventListener('click', e => {
+      if (e.target.classList.contains('sw')) setPetOn(p, !p.on);
+      else {
+        if (!p.on) setPetOn(p, true);
+        setActive(i);
+      }
+    });
+    box.appendChild(b);
+    p.ui = b;
+    syncPet(p);
+  });
+  setActive(pets.findIndex(q => q.on));
+}
+
+/* ---------- 输入 ---------- */
+function toLocal(e) {
+  const r = canvas.getBoundingClientRect();
+  return { x: (e.clientX - r.left) / r.width * W, y: (e.clientY - r.top) / r.height * H };
+}
+function petRenderPose(p) {
+  const moment = momentPose(p);
+  if (moment) return moment;
+  const interactionPose = petInteractionPose(p);
+  if (interactionPose) return interactionPose;
+  if (p.gardenTea?.lift) return { x: p.x, y: p.y - p.gardenTea.lift };
+  const localPose = scene.environment?.petPose?.(p, fx);
+  if (localPose) return localPose;
+  const lift = scene.environment?.petLift?.(p, fx);
+  if (lift) return { x: p.x, y: p.y - lift };
+  const pose = p.seat?.pose?.(fx);
+  if (!pose) return p;
+  const progress = smooth01(1 - p.seatHop / .28);
+  return { x: p.x + pose.dx * progress, y: p.y + pose.dy * progress };
+}
+function petBox(p) {
+  const img = SPR[p.spr][0];
+  const { x, y } = petRenderPose(p);
+  const pad = scene.petGearPadding ?? 0;
+  const bob = scene.float ? petFloatBob(p) : 0;
+  return { x: x - (img.width >> 1) - pad, y: y + bob - img.height - pad, w: img.width + pad * 2, h: img.height + pad + 1 };
+}
+function petForeground(p, box) {
+  const masks = petMasksInFront(scene, p, fx.petSway ?? Math.round((fx.farm?.wind || 0) * 2), box);
+  if (p.state === 'drag' && !scene.projectPetDrag) return masks;
+  for (const mask of [fx.chimeMask, fx.farm?.birdMask, fx.farm?.seasonTreeMask, fx.coffeeCupMask, fx.gardenShishiMask]) {
+    if (mask && p.y < mask.depth && petMaskIntersects(mask, box)) masks.push(mask);
+  }
+  const localMasks = scene.environment?.petForeground?.(fx, p, box);
+  if (localMasks) masks.push(...localMasks);
+  return masks;
+}
+function npcBox(npc) {
+  const { width, height } = scene.npcSprites?.[npc.spr]?.(npc, time) ?? shoreGullWings[npc.shoreWings] ?? SPR[npc.spr][0];
+  return { x: npc.x - width / 2, y: npc.hang ? npc.y : npc.y - height, w: width, h: height + 1 };
+}
+function npcForeground(it, npc) {
+  if (!scene.npcOcclusion?.includes(it.def.id)) return [];
+  const b = npcBox(npc);
+  const sway = scene === CABIN ? fx.petSway || 0 : 0;
+  return petMasksInFront(scene, npc, sway, { x: b.x - 2, y: b.y - 7, w: b.w + 4, h: b.h + 9 });
+}
+function hitTest(x, y, forHover = false) {
+  const pixelX = Math.floor(x), pixelY = Math.floor(y);
+  const inside = pixelX >= 0 && pixelX < W && pixelY >= 0 && pixelY < H;
+  for (let i = pets.length - 1; i >= 0; i--) {
+    const p = pets[i];
+    if (!p.on) continue;
+    const b = petBox(p);
+    if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) {
+      if (!petForeground(p, b).some(mask => petMaskContains(mask, Math.floor(x), Math.floor(y)))) return { pet: p };
+    }
+  }
+  for (const action of scene.actions || []) {
+    if (inside && action.hit(pixelX, pixelY, fx)) return { action };
+  }
+  if (inside) for (const animal of fx.animals) {
+    if (hitSceneAnimal(animal, pixelX, pixelY, fx)) return { action: animal.action };
+  }
+  for (const id of Object.keys(scene.movingHits || {})) {
+    const it = itemById[id], h = hitRect(it);
+    if (x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h) return { item: it };
+  }
+  for (const it of items) {
+    if (it.def.hit === false || (it.def.present && !it.def.present(fx))) continue;
+    if (fx.farm && it === itemById.bird && fx.farm.yard.bird.phase !== 'perch') continue;
+    const npc = it.npcs.find(n => {
+      const b = npcBox(n);
+      return x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h &&
+        !npcForeground(it, n).some(mask => petMaskContains(mask, pixelX, pixelY));
+    });
+    if (npc) return { item: it, npc };
+    if (scene.npcOcclusion?.includes(it.def.id)) continue;
+    if (it === itemById.chime && fx.chimeMask &&
+      petMaskContains(fx.chimeMask, Math.floor(x), Math.floor(y))) return { item: it };
+    if (fx.farm && (it === itemById.well || it === itemById.dog)) {
+      const caster = scene.casters.find(c => c.id === it.def.id);
+      if (caster.own[Math.floor(y) * W + Math.floor(x)]) return { item: it };
+    }
+    const hitShape = scene.hitShapes?.[it.def.id];
+    if (hitShape) {
+      if (inside && hitShape(pixelX, pixelY, it)) return { item: it };
+      if (inside && forHover && scene.walkTargetHover?.[it.def.id]?.(pixelX, pixelY)) {
+        return { item: it, walkTarget: true };
+      }
+      continue;
+    }
+    const h = hitRect(it);
+    if (x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h) return { item: it };
+  }
+  const prop = inside && (petPropAt(pixelX,pixelY) || momentHoverAction(pixelX,pixelY));
+  return prop ? { action: prop } : null;
+}
+canvas.addEventListener('pointerdown', e => {
+  const p = toLocal(e);
+  downPos = p; moved = false; downTarget = hitTest(p.x, p.y);
+  if (downTarget && downTarget.pet) {
+    dragPet = downTarget.pet;
+    if(!dragPet.interaction?.holdForDrag)interruptPetInteractions(dragPet);
+    setActive(pets.indexOf(dragPet));
+    if (AE.ctx) ACCENTS.pick(AE.bus, AE.ctx.currentTime);
+    canvas.setPointerCapture(e.pointerId);
+  } else if (downTarget?.action?.drag) canvas.setPointerCapture(e.pointerId);
+});
+canvas.addEventListener('pointermove', e => {
+  pointerInStage = true;
+  const p = toLocal(e);
+  state.px = p.x; state.py = p.y;
+  if (downPos && Math.hypot(p.x - downPos.x, p.y - downPos.y) > 3) moved = true;
+  if (dragPet) {
+    if (moved) {
+      standPet(dragPet);
+      dragPet.target = null;
+      const w = scene.walk;
+      const point = { x: clamp(p.x, w.x0, w.x1), y: clamp(p.y, w.y0, w.y1) };
+      const ground = scene.projectPetDrag?.(point) ?? point;
+      dragPet.x = ground.x; dragPet.y = ground.y;
+    }
+    hover = { pet: dragPet };
+  } else if (moved && downTarget?.action?.drag) {
+    downTarget.action.drag.move(fx, p);
+    hover = null;
+  } else hover = hitTest(p.x, p.y, true);
+});
+function finishPetDrag(point) {
+  const pet = dragPet;
+  if (moved && pet.cabinCoffee) updateCabinCoffeePose(pet, 0);
+  if (moved && pet.gardenTea) updateGardenTeaPose(pet, fx.environment, 0);
+  dragPet = null;
+  if (scene.environment?.finishPetDrag?.(pet, point, fx, moved)) return;
+  if (!moved && pet.seat) return;
+  const seat = point && moved && petSeatAt(point.x, point.y, pet);
+  const prop = !seat && point && moved && petPropAt(Math.floor(point.x),Math.floor(point.y),true);
+  if (seat) sitPet(pet, seat, true);
+  else {
+    const s = settle(pet.x, pet.y);
+    pet.x = s.x; pet.y = s.y; pet.target = null; pet.timer = rand(1.5, 3);
+    pet.seatTarget = null;
+    pet.state = 'idle';
+    if (prop) startPetProp(pet,prop,true);
+  }
+}
+canvas.addEventListener('pointerup', e => {
+  if (!downPos) return;
+  const p = toLocal(e);
+  if (dragPet) {
+    finishPetDrag(p);
+  } else if (moved && downTarget?.action?.drag) {
+    downTarget.action.drag.end(fx, p);
+  } else if (!moved && downTarget?.action) {
+    downTarget.action.activate(fx, p);
+  } else if (!moved && downTarget && downTarget.item) {
+    /* 直接点场景里的东西 = 动它的开关：点篝火就是灭火，点雨就是让雨停 */
+    setItemOn(downTarget.item, !downTarget.item.on);
+  } else if (!moved) {
+    const L = activePet(), s = settle(p.x, p.y);
+    if (L && !L.interaction?.holdForDrag) { interruptPetInteractions(L); standPet(L); L.target = { x: s.x, y: s.y }; L.react = 0; marker = { x: s.x, y: s.y, t: 0 }; }
+  }
+  downPos = null; downTarget = null; moved = false;
+});
+function cancelStageDrag() {
+  if (!downPos) return;
+  if (dragPet) finishPetDrag(null);
+  else if (moved && downTarget?.action?.drag) downTarget.action.drag.end(fx, null);
+  downPos = null; downTarget = null; moved = false; hover = null;
+}
+canvas.addEventListener('pointercancel', cancelStageDrag);
+canvas.addEventListener('lostpointercapture', cancelStageDrag);
+canvas.addEventListener('pointerleave', () => {
+  pointerInStage = false;
+  if (!dragPet) hover = null;
+});
+
+/* ---------- 更新 ---------- */
+function playFarmAccent(it, type) {
+  if (!it.on || !it.src || accentPower(it) <= 0.05) return;
+  ACCENTS[type](it.src.gain, AE.ctx.currentTime + 0.02, { item: it, state: it.src.state });
+}
+
+function updateFarmWeather(dt, snowfall) {
+  const ground = fx.farm;
+  ground.snowfall = snowfall;
+  const raining = weather.on;
+  const cloudTarget = raining ? 1 : snowfall * .33;
+  ground.cloudCover += (cloudTarget - ground.cloudCover) * (1 - Math.exp(-dt / (cloudTarget > ground.cloudCover ? 2.4 : 3.1)));
+  const rainOnRoof = raining ? fx.rainI : 0;
+  ground.roofWet += (rainOnRoof - ground.roofWet) * (1 - Math.exp(-dt / (raining ? 0.7 : 1.25)));
+  for (const [i, [, , , , drain]] of scene.puddles.entries()) {
+    const filling = (raining && fx.rainI > .1) || (i === 3 && ground.roofWet > .22);
+    const level = ground.puddles[i];
+    ground.puddles[i] = clamp(level + dt * (filling ? (1 - level) * .85 : -1 / drain), 0, 1);
+  }
+  for (const eave of ground.eaves) {
+    eave.timer -= dt;
+    if (ground.roofWet <= .12 || eave.timer > 0) continue;
+    const { roof, floor } = eave;
+    const [, top, , rows] = roof.shape;
+    const travel = roof.travel * rand(.87, 1.18);
+    const hang = rand(.24, .5) / (.65 + ground.roofWet * .35);
+    const release = travel + hang;
+    const fall = Math.sqrt(2 * (floor - top - rows) / 95);
+    const arrive = release + fall;
+    eave.timer = release + roof.interval * rand(.55, .95) / (.3 + .7 * ground.roofWet);
+    ground.runoff.push({ eave, age: 0, travel, release, arrive, strength: .45 + ground.roofWet * .55 });
+  }
+  for (const drop of ground.runoff) drop.age += dt;
+  ground.runoff = ground.runoff.filter(drop => drop.age < drop.arrive + .32);
+
+  const gust = Math.sin(time * .81) * .47 + Math.sin(time * .27 + .8) * .5;
+  ground.wind += (gust - ground.wind) * (1 - Math.exp(-dt * 4));
+  ground.chimeBend += (ground.wind * .85 - ground.chimeBend) * (1 - Math.exp(-dt * 3));
+  ground.chimeCooldown -= dt;
+  if (Math.abs(ground.chimeBend) > .53 && ground.chimeCooldown <= 0) {
+    playFarmAccent(itemById.chime, 'chime');
+    ground.chimeCooldown = 3.5;
+  }
+
+  if (fx.rainI > .65) ground.underCover = true;
+  if (fx.rainI < .28) ground.underCover = false;
+  const cover = ground.underCover ? 1 : 0;
+  ground.shelter += Math.sign(cover - ground.shelter) * Math.min(Math.abs(cover - ground.shelter), dt * .85);
+  const t = smooth01(ground.shelter);
+  const dog = itemById.dog.npcs[0];
+  dog.x = lerp(110, 108, t); dog.y = lerp(134, 127, t);
+  updateFarmCat(dt, itemById.cat, ground);
+
+  const previous = ground.wellAge;
+  ground.wellAge += dt;
+  if (itemById.well.on && previous < .27 && ground.wellAge >= .27) playFarmAccent(itemById.well, 'drip');
+  if (itemById.well.on && ground.wellAge >= 1.75) ground.wellAge = 0;
+}
+
+function updateFarmFootsteps(dt) {
+  const ground = fx.farm;
+  const onGround = pets.filter(p => p.on && p.vis > 0.3 && p !== dragPet);
+  for (const flower of ground.flowers) {
+    const pet = onGround.find(p => Math.abs(p.x - flower.x) <= 4 && Math.abs(p.y - flower.y) <= 3);
+    if (pet) flower.target ||= pet.facing || 1;
+    else flower.target = 0;
+    flower.bend += (flower.target - flower.bend) * (1 - Math.exp(-dt * (pet ? 20 : 5)));
+  }
+}
+
+function drawFarmSplashes(g, splashes) {
+  for (const { x, y, age, strength } of splashes) {
+    const t = age / 0.32, rise = Math.sin(Math.PI * t) * (2 + strength * 4);
+    const spread = 1 + t * (3 + strength * 4);
+    g.globalAlpha = (1 - t) * strength;
+    px(g, x - spread, y - rise, PAL.L);
+    px(g, x + spread, y - rise + 1, PAL.w);
+    px(g, x + 1, y - rise - 2, PAL.Y);
+    rect(g, x - spread, y + 1, spread, 1, PAL.m);
+    rect(g, x + 2, y + 1, spread, 1, PAL.m);
+  }
+  g.globalAlpha = 1;
+}
+
+function drawFarmWater(g) {
+  const ground = fx.farm;
+  for (const [i, [x, y, w, h]] of scene.puddles.entries()) {
+    const wet = ground.puddles[i];
+    if (wet <= .02) continue;
+    const size = .55 + .45 * wet;
+    const width = Math.round(w * size), height = Math.max(1, Math.round(h * size));
+    g.globalAlpha = wet * .92;
+    farmOval(g, x, y, width, height, PAL.t);
+    if (height > 1) farmOval(g, x - 1, y - 1, width - 2, height - 1, PAL.A);
+    rect(g, x - (width >> 1), y - 1, width, 1, PAL.m);
+  }
+  g.globalAlpha = 1;
+}
+
+function drawFarmRunoff(g) {
+  const ground = fx.farm;
+  for (const { eave, age, travel, release, arrive, strength } of ground.runoff) {
+    const { roof, side, floor, puddle } = eave;
+    const [cx, top, width, rows] = roof.shape;
+    const x = cx + side * (width - 1), edgeY = top + rows;
+    if (age < travel) {
+      const t = age / travel, row = Math.min(rows - 1, Math.floor(lerp(rows * .26, rows, t)));
+      const half = Math.round((row + 1) / rows * width);
+      const slideX = cx + side * Math.min(Math.round(width * (.16 + .84 * t)), half - 2);
+      g.globalAlpha = strength * (.24 + .24 * t);
+      rect(g, slideX, top + row, 1, 1, PAL.L);
+    } else if (age < release) {
+      g.globalAlpha = strength * .66;
+      rect(g, x, edgeY, 1, age - travel > .16 ? 2 : 1, PAL.X);
+    } else if (age < arrive) {
+      const falling = age - release, y = edgeY + 47.5 * falling ** 2;
+      g.globalAlpha = strength * .75;
+      rect(g, x, y, 1, falling > .36 ? 2 : 1, PAL.L);
+    } else {
+      const y = floor, impact = age - arrive, pond = ground.puddles[puddle] > .08;
+      const radius = 1 + impact * (pond ? 13 : 7);
+      g.globalAlpha = (.85 - impact * 2) * (pond ? .8 : .6) * strength;
+      if (pond) {
+        px(g, x - radius, y, PAL.Y); px(g, x + radius, y, PAL.Y);
+        rect(g, x - (radius >> 1), y + 1, radius, 1, PAL.m);
+      } else {
+        px(g, x - radius, y - 1, PAL.L); px(g, x + radius, y, PAL.q);
+      }
+    }
+  }
+  g.globalAlpha = 1;
+}
+
+function drawFarmWell(g) {
+  const age = fx.farm.wellAge;
+  if (!itemById.well.on || age > .68) return;
+  const { splash: [x, y] } = itemById.well.def;
+  if (age < .27) {
+    px(g, x + 2, y - 6 + Math.floor(age / .27 * 6), PAL.X);
+    return;
+  }
+  const phase = (age - .27) / .41;
+  const radius = 1 + Math.floor(phase * 5);
+  g.globalAlpha = .8 * (1 - phase);
+  px(g, x - radius + 2, y, PAL.Y); px(g, x + radius + 2, y, PAL.Y);
+  rect(g, x + 2 - (radius >> 1), y + 1, radius, 1, PAL.X);
+  g.globalAlpha = 1;
+}
+
+function update(dt) {
+  const season = farmSeasonAt(state.season);
+  const cabinSnow = scene === CABIN ? season.winter : 1;
+  fx.season = season;
+  const snowDifference=season.winter-fx.snowCover;
+  fx.snowCover=Math.abs(snowDifference)<.002?season.winter:
+    fx.snowCover+snowDifference*(1-Math.exp(-dt/(snowDifference>0?.55:.37)));
+  season.snowCover=fx.snowCover;
+  updateEffects(fx, scene, dt, time);
+  tickSceneMoment(dt);
+  updatePetSocial(dt);
+  if (fx.farm) updateFarmWorm(dt, itemById.hen, fx.farm.worm);
+  pets.forEach((p, i) => {
+    updatePet(p, i, dt);
+    p.vis += ((p.on ? 1 : 0) - p.vis) * Math.min(1, dt * 11);
+    if (!p.on && p.vis < 0.02) p.vis = 0;
+  });
+  if (fx.farm) {
+    updateFarmFootsteps(dt);
+    updateFarmYard(dt, fx.farm.yard, itemById.hen, itemById.bird, pets, fx.rainI, state.clock, itemById.fire.on, season.winter);
+  }
+  if (fx.seasonSteps) {
+    const feet = pets.filter(pet => pet.on && pet.vis>.3);
+    const surface=scene.seasons.tracks;
+    updateFarmTracks(fx.seasonSteps,feet,0,dt,fx.snowCover,(x,y)=>
+      surface(x,y) && Math.round(fx.snowCover*255)>=snowCoverageField(scene)[SNOW_GROUND*W*H+Math.floor(y)*W+Math.floor(x)]);
+  }
+  const L = activePet();
+  /* 听觉位置：有宠物时跟着当前宠物，全部隐藏时跟着鼠标。平滑过渡，切换时声音不会跳 */
+  const tx = L ? L.x : state.px, ty = L ? L.y : state.py;
+  state.ear.x += (tx - state.ear.x) * Math.min(1, dt * 14);
+  state.ear.y += (ty - state.ear.y) * Math.min(1, dt * 14);
+  const EX = state.ear.x, EY = state.ear.y;
+  const now = AE.ctx ? AE.ctx.currentTime : 0;
+
+  for (const it of items) {
+    const d = it.def;
+    const ready = (!fx.farm || it !== itemById.bird || fx.farm.yard.bird.phase === 'perch') &&
+      (!d.heatedBy || itemById[d.heatedBy].vis > .12) && (!d.present || d.present(fx)) && (!d.activeWhen || d.activeWhen(fx, state));
+    it.excite = Math.max(0, it.excite - dt);
+    /* 手动模式下邻近度按宠物所在位置算，宠物靠过去照样会互动；宠物模式下跟着听觉位置走 */
+    it.prox = proxOf(d, freeMode() && L ? L.x : EX, freeMode() && L ? L.y : EY);
+    const shape = freeMode() ? it.vol : (d.ambient || it.pinned) ? 1 : Math.pow(it.prox, 1.4);
+    it.level = it.on && ready ? d.base * shape * (it === weather ? cabinSnow : 1) : 0;
+    it.k += (8 - it.k) * Math.min(1, dt * 0.6);
+    it.disp += (it.level - it.disp) * Math.min(1, dt * it.k);
+    it.vis += ((it.on ? 1 : 0) - it.vis) * Math.min(1, dt / (d.fade || 0.35));
+    if (it.doorT > 0) it.doorT -= dt;
+
+    /* 宠物走到声源旁：停下来互动一次（鼠标模式下没有宠物，不触发） */
+    if (!d.ambient && L) {
+      const c = L.cool[d.id] || 0;
+      if (c > 0) L.cool[d.id] = c - dt;
+      else if (d.petReact !== false && it.on && ready && it.prox > 0.78 && L.react <= 0 && !dragPet && !L.target && !L.seat &&
+          !L.interaction && !petSceneJob(L)) {
+        L.facing = d.x < L.x ? -1 : 1;
+        L.cool[d.id] = rand(6, 10);
+        if(scene.petProps) {
+          makePetInteraction(L,'listen',.93,{item:it});
+          L.listening = it;
+        } else {
+          L.react = 1.4;
+          triggerItem(it);
+        }
+      }
+    }
+    if (it.src) {
+      /* 左右定位：宠物模式按宠物和声源的相对位置；手动模式声源固定从它在画面里的一侧传过来 */
+      const pan = freeMode()
+        ? clamp((d.x / W - 0.5) * 1.6, -1, 1) * 0.8
+        : d.ambient ? 0 : clamp((d.x - EX) / (d.r || 60), -1, 1) * 0.8;
+      AE.setSource(it.src, it.disp, pan);
+      if (ready) tickAccents(it);
+    }
+    /* 篝火：烧着时柴堆是旺的炭火；熄灭后先冒一阵白烟，炭火十几秒内慢慢冷成灰 */
+    if (d.fire) {
+      if (it.vis > 0.5) it.ember = 1; else it.ember = Math.max(0, it.ember - dt / 16);
+      const lit = it.vis > 0.03;
+      const s = lit ? it.vis : (it.ember > 0.06 ? it.ember * 0.3 : 0);
+      it.smokeT -= dt;
+      if (s > 0 && it.smokeT <= 0) {
+        it.smokeT = rand(0.2, 0.35) / s;
+        fx.smoke.push(lit
+          ? { x: d.x + rand(-2, 2), y: d.y - (d.fire.big ? 14 : 10), vy: rand(5, 8), t: 0, life: rand(1.6, 2.4), p: rand(TAU), a: 1 }
+          : { x: d.x + rand(-3, 3), y: d.y - 3, vy: rand(2.5, 4), t: 0, life: rand(1.2, 1.8), p: rand(TAU), a: 0.55 });
+      }
+    }
+    /* 动态小物件：关掉声音，动物就趴下睡觉；打开就醒来 */
+    if (d.npc) {
+      const fast = it.excite > 0;
+      const worm = fx.farm && it === itemById.hen ? fx.farm.worm : null;
+      const feed = worm ? fx.farm.yard.feed : null;
+      for (const n of it.npcs) {
+        if (fx.environment?.gullFlight?.bird === n) continue;
+        const off = !it.on;
+        if (off && n.state !== 'sleep' && n.state !== 'walk') n.state = 'sleep';
+        if (!off && n.state === 'sleep') { n.state = n.area ? 'idle' : 'sit'; n.timer = rand(0.5, 2); n.pop = 0.5; n.phase = rand(3); }
+        if (n.pop > 0) n.pop -= dt;
+        if (worm && n.state === 'peck') { peckFarmWorm(n, worm, dt); continue; }
+        if (feed && n.state === 'feed') { feedFarmChicken(n, feed, dt); continue; }
+        if (n.area) {
+          if (n.state === 'sleep') { /* 睡着了不动 */ }
+          else if (n.state === 'idle') {
+            n.anim += dt * 0.6; n.timer -= dt;
+            if (n.timer <= 0) {
+              if (worm && claimFarmWorm(n, worm)) continue;
+              if (feed && claimFarmFeed(n, feed)) continue;
+              n.tx = { x: n.area.x + rand(n.area.w), y: n.area.y + rand(n.area.h) };
+              n.state = 'walk'; n.flip = n.tx.x < n.x;
+            }
+          } else {
+            const dx = n.tx.x - n.x, dy = n.tx.y - n.y, dd = Math.hypot(dx, dy);
+            if (dd < 0.8) {
+              if (worm?.hunter === n) {
+                n.state = 'peck';
+                n.peckTime = 0;
+              } else if (feed?.visitor === n) {
+                n.state = 'feed';
+                n.peckTime = 0;
+              } else {
+                n.state = off ? 'sleep' : 'idle'; n.timer = rand(1.5, 4);
+              }
+            }
+            else { n.x += dx / dd * (fast ? 22 : 11) * dt; n.y += dy / dd * (fast ? 22 : 11) * dt; n.anim += dt * (fast ? 10 : 5); }
+          }
+          if (fast && n.state === 'idle') n.anim += dt * 8;
+        } else n.anim += dt * (fast ? 9 : (n.spr === 'owl' ? 0.4 : n.perch ? 0.5 : 2.2));
+      }
+    }
+    if (it.trainT > 0) it.trainT -= dt;
+    if (it.flashT > 0) it.flashT -= dt;
+    for (const k of ['pageT', 'annT', 'vendT', 'aT', 'bT']) if (it[k] > 0) it[k] -= dt;
+    /* 会自己「响一下」的东西（鹿威子）：开着的时候按 def.knock 给的周期走一轮，到点响一声、画面跟着动 */
+    if (d.knock && it.on && it.vis > 0.5) {
+      it.kph += dt * (0.35 + 0.65 * it.vis);
+      if (it.kph >= d.knock) {
+        it.kph = 0;
+        if (it.src && accentPower(it) > 0.05) { ACCENTS[d.knockAcc](it.src.gain, now + 0.02, { item: it, state: it.src.state }); accentFx(d.knockAcc, it); }
+      }
+    }
+    /* 冒热气的东西（烧水壶）：开着的时候从 def.steam [x, y] 冒白汽 */
+    if (d.steam && ready && it.on && it.vis > 0.5) {
+      it.smokeT -= dt;
+      if (it.smokeT <= 0) { it.smokeT = rand(0.16, 0.3); fx.smoke.push({ x: d.steam[0] + rand(-1, 1), y: d.steam[1], vy: rand(6, 9), t: 0, life: rand(1, 1.7), p: rand(TAU), a: 1, c: PAL.L }); }
+    }
+    /* 声波涟漪 */
+    if (!d.ambient && d.ripple !== false && it.disp > 0.03) {
+      it.rippleT -= dt;
+      if (it.rippleT <= 0) {
+        it.rippleT = 0.45 + (1 - (freeMode() ? it.vol : it.pinned ? 0.6 : it.prox)) * 0.9;
+        fx.ripples.push({ x: d.x, y: d.y - (d.fire ? 8 : 6), r: 2, max: 7 + (freeMode() ? it.vol : it.pinned ? 0.6 : it.prox) * 12, a: 0.8 });
+      }
+    }
+  }
+  /* 天气：先阴下来再下（雨 / 雪），先停、天再晴、水洼最后干 */
+  if (weather) {
+    fx.wet += ((weather.on ? cabinSnow : 0) - fx.wet) * Math.min(1, dt / (weather.on ? 1.2 : 3.2));
+    const cloudCover = fx.farm?.cloudCover ?? fx.environment?.cloudCover;
+    const cloudRain = cloudCover === undefined ? 1 : smooth01((cloudCover - .28) / .45);
+    const ti = weather.on ? clamp((fx.wet - 0.25) / 0.5, 0, 1) * cloudRain : 0;
+    fx.rainI += (ti - fx.rainI) * Math.min(1, dt / 0.35);
+  }
+  // 飘雪是冬季雨停后的天气，积雪仍由季节控制。
+  const snowfall = scene === SPACE || scene === CABIN || scene.seasons.snowfall===false
+    ? 0 : season.winter * (1 - (weather?.vis ?? 0));
+  season.snowfall = snowfall;
+  if (fx.farm) updateFarmWeather(dt, snowfall);
+  scene.environment?.update?.(dt, fx, itemById, pets, time, state.clock);
+  updatePetWetSteps(dt);
+  updateSceneAnimals(fx.animals, dt, state.clock);
+  const wind = itemById.wind;
+  if (wind) fx.windI += ((wind.on ? 1 : 0) - fx.windI) * Math.min(1, dt / 0.9);
+  /* 烟囱 */
+  if (scene.id === 'farm') {
+    fx.chimT = (fx.chimT || 0) - dt;
+    if (fx.chimT <= 0) { fx.chimT = 0.45; fx.smoke.push({ x: scene.chimney.x, y: scene.chimney.y - 1, vy: 7, t: 0, life: 3, p: rand(TAU), a: 1 }); }
+  }
+  if (marker && (marker.t += dt) > 0.6) marker = null;
+
+  for (const it of items) it.ui.meter.style.width = Math.round(clamp(it.disp / it.def.base, 0, 1) * 100) + '%';
+  /* 昼夜：没有昼夜的场景 dn 为空。页面底色也跟着变暗，夜里不会一圈亮边包着画面 */
+  const overcast = Math.max(weather ? fx.rainI : 0, snowfall * .32);
+  const sunHour = scene.lightingHour ?? seasonalSunHour(state.clock, season);
+  const light = scene.daynight ? dayNight(sunHour, overcast, scene) : null;
+  const dn = state.dn = light ? sceneSeasonLight(light, scene, season, fx.snowCover) : null;
+  if (scene.daynight) {
+    const pk = Math.round(dn.dark * 20) + '|' + Math.round(fx.rainI * 4);
+    if (pk !== state.pageKey) {
+      state.pageKey = pk;
+      const a = hexToRgb(scene.pageBg), b = [18, 22, 46], k = dn.dark * 0.9, wet = fx.rainI * 0.25;
+      document.getElementById('wrap').style.backgroundColor = `rgb(${Math.round(lerp(lerp(a[0], b[0], k), a[0] * 0.8, wet))},${Math.round(lerp(lerp(a[1], b[1], k), a[1] * 0.8, wet))},${Math.round(lerp(lerp(a[2], b[2], k), a[2] * 0.8, wet))})`;
+    }
+  }
+  updateSub();
+  updateTip();
+}
+
+function updateTip() {
+  const tip = document.getElementById('tip');
+  const movingTarget = (scene === TOWN && state.py >= scene.train.y && state.py < townTrack.top) ||
+    (scene === CAMP && state.py >= 94 && state.py <= 146) || scene.actions || scene.walkTargetHover || scene.dynamicHover || fx.animals.length;
+  if (movingTarget && pointerInStage && !dragPet && !(moved && downTarget?.action?.drag)) {
+    hover = hitTest(state.px, state.py, true);
+  }
+  const drop = dragPet && moved && petPropAt(Math.floor(state.px),Math.floor(state.py),true);
+  const target = drop ? {action:drop} : hover;
+  if (!target) { tip.style.opacity = 0; canvas.style.cursor = 'default'; return; }
+  const it = target.item, d = it && it.def, actionTarget = target.action;
+  const name = target.pet?.name || actionTarget?.name || d.name;
+  tip.classList.toggle('drop-hint',!!drop);
+  const action = drop ? '松开让宠物互动' : target.pet ? (activePet() === target.pet ? '拖动移动' : '点击选中') :
+    actionTarget ? actionTarget.tip(fx) : hover.walkTarget ? '点击让宠物走过去' :
+      (d.tip || ['关闭声音', '开启声音'])[it.on ? 0 : 1].replace(/^点击/, '');
+  const label = document.getElementById('tipName'), detail = document.getElementById('tipAction');
+  if (label.textContent !== name) label.textContent = name;
+  if (detail.textContent !== action) detail.textContent = action;
+  tip.style.opacity = 1;
+  canvas.style.cursor = 'pointer';
+}
+
+/* ---------- 绘制 ---------- */
+const SLEEP_FRAME = { chicken: 2, dog: 2, cat: 2, owl: 1, gull: 2, bird: 2, townBlueBird: 2, townPeachBird: 2, frog: 2, cicada: 2, pigeon: 2, drone: 2 };
+/* 脚下的一小片接触阴影：两行的八边形，和房子、树的投影一样用正片叠底压在地面上 */
+function groundShadow(x, y, w, g = ctx) {
+  const x0 = Math.round(x - (w >> 1));
+  g.save();
+  g.globalCompositeOperation = 'multiply';
+  g.globalAlpha = 0.5;
+  g.fillStyle = 'rgb(150,186,214)';
+  g.fillRect(x0 + 1, y - 1, w - 2, 1);
+  g.fillRect(x0, y, w, 1);
+  g.restore();
+}
+function drawNpcSprite(g, n, excite) {
+  const pose = scene.npcSprites?.[n.spr]?.(n, time);
+  if (pose) {
+    drawSpr(g, pose, n.x, n.y, n.flip);
+    return;
+  }
+  const wing = shoreGullWings[n.shoreWings];
+  if (wing) {
+    drawSpr(g, wing, n.x, n.y, n.flip);
+    return;
+  }
+  const frames = SPR[n.spr];
+  let f = 0, yo = 0;
+  if (n.state === 'sleep') f = SLEEP_FRAME[n.spr];
+  else if (n.state === 'peck') f = n.peckTime < .54 && Math.floor(n.peckTime * 10) % 3 !== 0 ? 1 : 0;
+  else if (n.state === 'feed') f = Math.floor(n.peckTime * 7) % 4 < 2 ? 1 : 0;
+  else if (n.area) {
+    if (n.state === 'walk') f = Math.floor(n.anim) % 2;
+    else f = (Math.floor(n.anim * 1.5) % 4 === 3) ? 1 : 0;
+  } else if (n.spr === 'owl') f = (Math.floor(n.anim) % 7 === 0) ? 1 : 0;
+  else if (n.perch) f = (Math.floor(n.anim) % 5 === 0) ? 1 : 0;
+  else f = Math.floor(n.anim) % 2;
+  if (excite > 0 && n.spr !== 'owl' && !['sleep', 'peck', 'feed'].includes(n.state)) yo = (Math.floor(time * 10) % 2) ? -1 : 0;
+  if (n.pop > 0) yo = (Math.floor(time * 12) % 2) ? -1 : 0;
+  const frame = frames[Math.min(f, frames.length - 1)];
+  if (n.hang) {
+    g.save();
+    g.translate(Math.round(n.x), Math.round(n.y));
+    g.scale(n.flip ? -1 : 1, -1);
+    g.drawImage(frame, -Math.floor(frame.width / 2), -frame.height);
+    g.restore();
+  } else drawSpr(g, frame, n.x, n.y + yo, n.flip);
+}
+function drawNpc(n, excite, g = ctx) {
+  if (!n.perch) groundShadow(n.x + 1, n.y + 1, 9, g);
+  drawNpcSprite(g, n, excite);
+  if (n.state === 'sleep') drawSleepZ(g, n, time);
+}
+function drawSleepZ(g, n, t) {
+  const cyc = (t + n.phase) % 3.2;
+  if (!(cyc < 1.3)) return;
+  const k = cyc / 1.3, zx = Math.round(n.x + (n.flip ? -8 : 5)), zy = Math.round(n.y + (n.hang ? 8 : -13) - k * 5);
+  g.save();
+  g.globalAlpha = k > 0.75 ? (1 - k) * 4 : 1;
+  rect(g, zx - 1, zy - 1, 5, 5, PAL.o);
+  rect(g, zx, zy, 3, 1, PAL.w); px(g, zx + 1, zy + 1, PAL.w); rect(g, zx, zy + 2, 3, 1, PAL.w);
+  g.restore();
+}
+function drawFarmShelteredDog(n, excite, shelter, g = ctx, shapeOnly = false) {
+  const moving = shelter > 0 && shelter < 1;
+  const inside = shelter > .62;
+  g.save();
+  if (inside) {
+    g.beginPath();
+    g.rect(103, 116, 11, 12);
+    g.clip();
+    g.translate(n.x, n.y);
+    g.scale(.82, .82);
+    g.translate(-n.x, -n.y);
+  }
+  const pose = moving && n.state !== 'sleep' ? { ...n, state: 'walk', anim: time * 9, area: true } : n;
+  if (shapeOnly) drawNpcSprite(g, pose, excite);
+  else drawNpc(pose, excite, g);
+  g.restore();
+}
+function petFloatBob(p) {
+  return scene.environment?.steadyPet?.(p,fx) ? 0 : Math.round(Math.sin(time * 2.2 + p.x * 0.37) * 2);
+}
+
+function drawPetSprite(g, p) {
+  const frames = SPR[p.spr];
+  let f = 0, yo = 0;
+  if (p.state === 'walk') {
+    f = Math.floor(p.anim * 8) % 2;
+    if (p.spr === 'petRabbit' && !scene.float) yo = -Math.round(2 * Math.sin(p.anim * Math.PI * 4) ** 2);
+    if (p.spr === 'petDuck' && !scene.float) yo = -f;
+  } else if (p.state === 'sit' && frames[2]) {
+    f = frames[3] && (time + p.x * .04) % 2.8 < .28 ? 3 : 2;
+  } else if (p.state === 'idle' && p.spr === 'petCapybara' && scene.id === 'pond' && p.y >= 163) {
+    f = capybaraNeighbor(p) ? 2 : 3;
+  } else if (p.state === 'idle' && frames[4] && Math.floor(time * 9) % 15 < 4) {
+    f = Math.floor(time * 9) % 2 ? 4 : 0;
+  }
+  else if (p.state === 'react') { if (Math.floor(time * 10) % 2) yo = -1; }
+  else if (p.state === 'drag') yo = -5;
+  /* 失重的场景（空间站）里宠物不落地：没有脚下的影子，自己上下轻轻地漂 */
+  if (scene.float) yo += petFloatBob(p);
+  const own = p.interaction;
+  if (own && !own.stop && (own.kind === 'nap' || own.kind === 'shelter') && frames[3]) f=3;
+  /* 出现和隐藏时以脚底为锚点缩放，像从地里弹出来、缩回去 */
+  const k = p.vis < 1 ? Math.max(0.12, p.vis * p.vis * (3 - 2 * p.vis)) : 1;
+  const img = frames[f];
+  const { x, y, hidden } = petRenderPose(p);
+  if (hidden) return;
+  const { dx,dy } = petInteractionOffset(p);
+  g.save();
+  g.translate(Math.round(x+dx), Math.round(y+yo+dy));
+  if (p.facing < 0) g.scale(-1, 1);
+  if (k !== 1) g.scale(k, k);
+  g.drawImage(img, -(img.width >> 1), -img.height);
+  if (p.shoreSnack) drawShorePetMeal(g, p);
+  if (p.cabinCoffee) drawCabinPetCoffee(g, p, time);
+  if (p.gardenTea) drawGardenPetTea(g, p, time);
+  scene.environment?.drawPetAccessory?.(g, p, fx, img);
+  drawPetWindDetail(g,p,img);
+  drawPetInteractionAccessory(g,p,img);
+  scene.petGear?.(g, p, img);
+  g.restore();
+}
+function drawPet(p) {
+  if (p.vis < .02) return;
+  const img = SPR[p.spr][0], h = img.height;
+  const { x, y, overWater, shadow = true } = petRenderPose(p);
+  const box={ x: x - 9, y: y - h - 5, w: 18, h: h + 8 };
+  const masks = petForeground(p,box);
+  if (!scene.float && !p.seat && !overWater && shadow) {
+    const groundY = p.gardenTea ? y : p.y;
+    drawPetLayer(ctx, masks, g => groundShadow(p.x + 1, groundY + 1, Math.max(7, img.width - 4), g), 'multiply');
+  }
+  drawPetLayer(ctx, masks, g => drawPetSprite(g, p));
+  drawPetPeek(ctx,p,box,masks);
+}
+/* 场景自己每帧要画的东西（scene.overlay，见各场景定义）分三层：
+     back  — 压在宠物、动物下面的东西（海浪、锦鲤、窗外的雪）
+     front — 盖在宠物上面的东西（落樱）
+     glow  — 自己会发光的东西（灯塔光束、照进屋里的阳光），直接画在画面上
+   back / front 先画在单独一层上，再按当前时刻的颜色表重新上色：这样海浪、椰子叶、花瓣到了夜里
+   会跟着整个画面一起压暗，并且始终只用调色板里的颜色 */
+const ovl = makeCanvas(W, H, { willReadFrequently: true });
+const PAL_EXACT = new Map(PAL_RGB.map((p, k) => [(p[0] << 16) | (p[1] << 8) | p[2], k]));
+const OV = { t: 0, dt: 0, clock: 15, fx: null, byId: null, dn: null, raw: ctx };
+function drawOverlay(layer) {
+  if (!scene.overlay) return;
+  const og = ovl.g, dn = state.dn;
+  OV.dt = clamp(time - OV.t, 0, 0.05); OV.t = time; OV.clock = state.clock; OV.fx = fx; OV.byId = itemById; OV.dn = dn;
+  if (layer === 'glow') { scene.overlay(null, layer, OV); return; }
+  og.clearRect(0, 0, W, H);
+  if (!scene.overlay(og, layer, OV)) return;
+  if (dn) {
+    const img = og.getImageData(0, 0, W, H), d = img.data, T = dn.table;
+    for (let i = 0; i < d.length; i += 4) {
+      if (!d[i + 3]) continue;
+      if (d[i + 3] < 128) { d[i + 3] = 0; continue; }
+      let k = PAL_EXACT.get((d[i] << 16) | (d[i + 1] << 8) | d[i + 2]);
+      if (k === undefined) {
+        /* 不是调色板里的颜色（比如转动的竹筒叠出来的）就取最接近的一色 */
+        let bd = Infinity;
+        PAL_RGB.forEach((p, j) => { const dd = (p[0] - d[i]) ** 2 + (p[1] - d[i + 1]) ** 2 + (p[2] - d[i + 2]) ** 2; if (dd < bd) { bd = dd; k = j; } });
+      }
+      const colors=dn.snowTable?snowMaterialTable(dn,k,i/4):T;
+      d[i] = colors[k * 3]; d[i + 1] = colors[k * 3 + 1]; d[i + 2] = colors[k * 3 + 2]; d[i + 3] = 255;
+    }
+    og.putImageData(img, 0, 0);
+  }
+  ctx.drawImage(ovl.c, 0, 0);
+}
+const farmChimeLayer = makeCanvas(25, 22);
+function drawSceneChime(g, x, y, swing, depth, bend) {
+  fx.chimeMask = drawPetOccluder(g, farmChimeLayer, x - 12, y - 4, depth,
+    layer => drawChime(layer, 12, 4, time, swing, bend));
+}
+function render() {
+  const dn = state.dn;
+  if (fx.farm) prepareFarmSeasonTree(fx, dn.season);
+  if (scene===CAMP) prepareCampSeasonTrees(dn.season);
+  const treeSkyMask = scene === GARDEN || scene === POND ? prepareSeasonTreeCaster(scene,dn.season) : null;
+  const cloudCover = fx.farm?.cloudCover ?? fx.environment?.cloudCover;
+  drawBg(scene, scene.wetBg ? Math.round(fx.wet * 16) : 16, dn?.table,
+    dn && Math.round(dn.h * 6) + '|' + dn.season.key + '|' + (dn.snowLevel ?? 0), cloudCover, dn);
+  ctx.drawImage(bg.c, 0, 0);
+  if (fx.farm) {
+    drawFarmSeasonGround(ctx, dn);
+    drawFarmWater(ctx);
+    drawFarmTracks(ctx, fx.farm.yard.tracks, dn);
+  }
+  scene.environment?.ground?.(ctx, fx, itemById, time, dn);
+  if (dn) {
+    /* 日月星星画在单独一层，被房子和树挡住的部分擦掉，所以太阳是从屋顶后面升起来的 */
+    const sg = skyLayer.g;
+    sg.clearRect(0, 0, W, H);
+    drawSkyBodies(sg, scene, dn, time);
+    if (scene.paintClouds) scene.paintClouds(sg, time, dn, cloudCover ?? 0);
+    sg.globalCompositeOperation = 'destination-out';
+    sg.drawImage(skyMask.c, 0, 0);
+    if (fx.farm) sg.drawImage(fx.farm.seasonTreeMask.image, 0, 0);
+    if (treeSkyMask) sg.drawImage(treeSkyMask,0,0);
+    if (scene===CAMP) for(const tree of campSeasonTreeLayers)sg.drawImage(tree.c,0,0);
+    sg.globalCompositeOperation = 'source-over';
+    ctx.drawImage(skyLayer.c, 0, 0);
+    if (fx.seasonSteps) drawSceneSeasonSurfaces(ctx,scene,dn,fx);
+    if (scene.castShadows !== false) drawShadows(ctx, scene, dn.shadow, dn.lit, itemById);
+    drawFormShade(ctx, scene, dn.shadow);
+    /* 夜里窗户自动亮灯 */
+    if (dn.lit > 0.02) {
+      ctx.globalAlpha = dn.lit;
+      for (const w of scene.windows || []) {
+        rect(ctx, w.x, w.y, w.w, w.h, PAL.y);
+        rect(ctx, w.x, w.y, 2, w.h, PAL.e); rect(ctx, w.x + w.w - 2, w.y, 2, w.h, PAL.e);
+        rect(ctx, w.x, w.y + w.h - 2, w.w, 2, PAL.e);
+        rect(ctx, w.x + (w.w >> 1), w.y, 1, w.h, PAL.w); rect(ctx, w.x, w.y + (w.h >> 1), w.w, 1, PAL.w);
+      }
+      ctx.globalAlpha = 1;
+    }
+  }
+  drawOverlay('back');
+  paintSceneMoment(ctx,'back');
+  if (scene===POND) drawPondSeasonSnow(ctx,dn);
+  if (fx.farm) {
+    drawFarmYardDetails(ctx, fx.farm.yard, pets, fx.rainI, fx.farm.wind, time, dn);
+    fx.farm.birdMask = drawFarmBird(ctx, fx.farm.yard.bird);
+    drawFarmSeasonFlowers(ctx, fx.farm.flowers, dn);
+    if (fx.farm.worm.hunter?.state !== 'peck' || fx.farm.worm.hunter.peckTime < .54) {
+      drawFarmWorm(ctx, fx.farm.worm, time);
+    }
+    drawFarmWell(ctx);
+    drawFarmRunoff(ctx);
+  }
+  const train = itemById.train;
+  if (train && train.trainT > 0) drawTownTrain(ctx, scene, train.trainT);
+  if (scene.glass) drawTownGlass(ctx, scene, itemById, time, dn ? dn.lit : 1, state.clock);
+  /* 水面流动的短线：scene.stream = [起始行, 结束行]；场景自己画水流的话设为 false */
+  for (const it of items) {
+    if (!it.def.bed.includes('stream') || scene.stream === false) continue;
+    const s = scene.stream || (scene.id === 'camp' ? [164, 179] : [112, 118]);
+    drawStream(ctx, s[0], s[1], time, scene.id, it.vis);
+  }
+  for (const it of items) if (it.def.chime) {
+    const swing = it.vis * ((fx.farm ? .08 : .25) + it.excite * .5 + it.disp * .4);
+    if (fx.farm || scene.chimeDepth) drawSceneChime(ctx, it.def.x, it.def.y - 10, swing,
+      scene.chimeDepth ?? farmTreeDepth, fx.farm?.chimeBend ?? fx.environment?.wind ?? 0);
+    else drawChime(ctx, it.def.x, it.def.y - 10, time, swing);
+  }
+
+  const list = [];
+  for (const animal of fx.animals) {
+    if (animal.home.layer !== 'window') list.push({ y: animal.kind.pose(animal, fx).y, animal });
+  }
+  for (const it of items) {
+    if (!it.def.npc && !it.def.fire) continue;
+    if (it.def.present && !it.def.present(fx)) continue;
+    if (scene === SEA && it === itemById.gulls) {
+      for (const n of it.npcs) list.push({ y: n.y, n, it });
+      continue;
+    }
+    list.push({ y: it.def.fire ? it.def.y + 3 : it.def.y, it });
+  }
+  pets.forEach(p => list.push({ y: p.y, p }));
+  if (scene === TOWN) {
+    const { umbrella, takeaway, crowd } = fx.environment.life;
+    for (const walker of [umbrella, takeaway, ...crowd]) if (walker) list.push({ y: walker.y, walker });
+  }
+  const squirrel = scene === CAMP ? fx.environment.wildlife.squirrel : null;
+  if (squirrel) list.push({ y: squirrel.y, squirrel });
+  const beachBall = scene === SEA && !(fx.moment?.playing && fx.moment.def.id==='beach-ball-pass') ? fx.environment.beachBall : null;
+  if (beachBall) list.push({ y: beachBall.y, beachBall });
+  list.sort((a, b) => a.y - b.y);
+  for (const e of list) {
+    if (e.animal) { drawSceneAnimal(ctx, e.animal, fx); continue; }
+    if (e.squirrel) { drawCampSquirrel(ctx, scene, e.squirrel); continue; }
+    if (e.beachBall) {
+      const ball = e.beachBall, box = { x: ball.x - 5, y: ball.y - 9, w: 11, h: 11 };
+      const masks = petMasksInFront(scene, ball, fx.petSway || 0, box);
+      drawPetLayer(ctx, masks, g => drawSeaBeachBall(g, ball, dn?.table));
+      continue;
+    }
+    if (e.walker) { drawTownWalker(ctx, scene, e.walker); continue; }
+    if (e.p) { drawPet(e.p); continue; }
+    const it = e.it, d = it.def;
+    if (d.fire) {
+      drawSpr(ctx, SPR.logs, d.x, d.y + 3, false);
+      drawEmbers(ctx, d.x, d.y + 1, it.ember, time);
+      /* 火苗跟着开关长出来、缩回去 */
+      if (it.vis > 0.03) {
+        const job=fx.moment;
+        const fireBoost=scene===CABIN && job?.def.id==='carry-firewood' && job.playing ?
+          .7*Math.sin(Math.PI*smooth01((job.age/job.def.duration-.81)/.19)) : 0;
+        drawFire(ctx,d.x,d.y-1,time,d.fire.big,fx,3*it.vis+fireBoost*3,1/60,it.vis+fireBoost);
+      }
+    } else {
+      for (const n of e.n ? [e.n] : it.npcs) {
+        if (fx.farm && it === itemById.dog) {
+          drawFarmShelteredDog(n, it.excite, fx.farm.shelter);
+        } else if (fx.farm && it === itemById.cat) {
+          drawFarmCat(n, it.excite, fx.farm);
+        } else if (scene.npcOcclusion?.includes(d.id)) {
+          drawPetLayer(ctx, npcForeground(it, n), layer => drawNpc(n, it.excite, layer));
+        } else drawNpc(n, e.n?.perch ? 0 : it.excite);
+      }
+    }
+  }
+  if (fx.farm?.worm.hunter?.state === 'peck' && fx.farm.worm.hunter.peckTime >= .54) {
+    drawFarmWorm(ctx, fx.farm.worm, time);
+  }
+  /* 萤火虫天黑以后才看得见 */
+  if (fx.flies.length && !(dn && dn.lit < 0.05)) {
+    const ff = itemById.firefly;
+    ctx.globalAlpha = (dn ? dn.lit : 1) * (ff ? ff.vis : 1) * (1-fx.season.winter*.95);
+    for (const f of fx.flies) if (Math.sin(f.p * 3) > 0.55) px(ctx, f.x, f.y, PAL.y);
+    ctx.globalAlpha = 1;
+  }
+  drawEffects(ctx, scene, fx, time);
+  if (fx.farm) drawFarmSeasonAir(ctx, dn, time, fx.farm.snowfall);
+  else if (fx.seasonSteps) {
+    drawSeasonLeaves(ctx,scene,dn,time,fx.windI);
+    drawSceneSnowfall(ctx,dn,time,fx.season.snowfall*(scene.seasons.snowfallScale ?? (scene===SEA?.66:scene===AIRSHIP?.57:1)));
+  }
+  scene.environment?.front?.(ctx, fx, itemById, time, dn);
+  drawPetInteractionEffects(ctx);
+  paintSceneMoment(ctx,'front');
+  if (fx.farm) drawFarmSplashes(ctx, fx.farm.splashes);
+  drawSmoke(ctx, fx);
+  drawNotes(ctx, fx);
+  drawOverlay('front');
+  for (const r of fx.ripples) {
+    ctx.globalAlpha = clamp(r.a, 0, 1) * 0.55;
+    ctx.strokeStyle = PAL.w; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.arc(r.x, r.y, r.r, 0, TAU); ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+  if (marker) {
+    const k = Math.floor(marker.t * 12) % 2;
+    rect(ctx, marker.x - 3, marker.y - k, 7, 1, PAL.w); rect(ctx, marker.x, marker.y - 3 - k * 0, 1, 1, PAL.w);
+  }
+  drawOverlay('glow');
+  /* 夜里盖一层暗色、再在光源周围挖亮。室内的场景（indoor）白天也留一层很淡的暗色：屋里的亮处来自壁炉和窗户 */
+  const nightK = dn ? Math.max(dn.dark * (scene.nightMax ?? 0.5), scene.indoor ? 0.16 : 0) : scene.night;
+  drawLights(ctx, scene, time, itemById, nightK, dn ? dn.lit : 1, fx);
+  scene.environment?.glow?.(ctx, fx, itemById, time, dn);
+  if (fx.farm && dn.season.winter < .60) drawFarmFireflies(ctx, fx.farm.yard, time);
+  if (hover && !dragPet) drawHoverOutline(ctx, hover);
+  if (dragPet && moved) {
+    const prop=petPropAt(Math.floor(state.px),Math.floor(state.py),true);
+    const seat=prop?.dropOverSeat?null:petSeatAt(state.px,state.py,dragPet);
+    if (seat) {
+      const pose = seat.pose?.(fx);
+      const x = Math.round(seat.x + (pose?.dx || 0)), y = Math.round(seat.y + (pose?.dy || 0));
+      rect(ctx, x - 3, y, 7, 1, PAL.w);
+      px(ctx, x - 4, y - 1, PAL.w);
+      px(ctx, x + 4, y - 1, PAL.w);
+    } else if(prop) drawHoverOutline(ctx,{action:prop});
+  }
+  for (const it of items) {
+    const d = it.def;
+    if (d.ambient) continue;
+    if (fx.farm && it === itemById.bird && fx.farm.yard.bird.phase !== 'perch') continue;
+    const h = hitRect(it);
+    if (it.pinned && !freeMode()) drawSpr(ctx, SPR.pin, h.x + h.w - 2, h.y + 1, false);
+  }
+  /* 音符标记和鼠标耳朵标记只在宠物模式下出现：手动模式下没有「正在听」这回事 */
+  const A = freeMode() ? null : activePet();
+  if (A && dragPet !== A) {
+    const pose = petRenderPose(A);
+    const note = SPR.note, x = pose.x + 8, y = pose.y - SPR[A.spr][0].height - 1 + Math.round(Math.sin(time * 3));
+    const masks = petForeground(A, { x: x - note.width / 2 - 1, y: y - note.height - 1, w: note.width + 2, h: note.height + 2 });
+    drawPetLayer(ctx, masks, g => drawSpr(g, note, x, y, false));
+  }
+  /* 鼠标模式：画一个跟着光标的小耳朵标记 */
+  if (!A && state.px > 0) {
+    const ex = Math.round(state.ear.x), ey = Math.round(state.ear.y);
+    outlineRect(ctx, ex - 3, ey - 3, 7, 7, PAL.w); px(ctx, ex, ey, PAL.e);
+  }
+}
+
+/* ---------- 主循环与启动 ---------- */
+let last = performance.now(), frames = 0;
+function frame(now) {
+  const elapsed = Math.max(0, (now - last) / 1000);
+  const dt = Math.min(elapsed, 0.05);
+  last = now; time += dt;
+  updateClockMotion(dt);
+  updateSeasonMotion(elapsed);
+  update(dt); render(); frames++;
+  requestAnimationFrame(frame);
+}
+const panel = document.getElementById('panel');
+const stage = document.getElementById('stage');
+const wrap = document.getElementById('wrap');
+const sceneButton = document.getElementById('sceneButton');
+const tabs = document.getElementById('tabs');
+const soundHelp = document.getElementById('hint');
+let openButton = null, openDrawer = null;
+
+function closeDrawer(returnFocus = false) {
+  if (!openDrawer) return;
+  const previousButton = openButton;
+  soundHelp.hidePopover();
+  openDrawer.hidden = true;
+  previousButton.setAttribute('aria-expanded', 'false');
+  openButton = openDrawer = null;
+  if (returnFocus) previousButton.focus();
+}
+
+panel.querySelectorAll('[aria-controls]').forEach(button => {
+  const drawer = document.getElementById(button.getAttribute('aria-controls'));
+  button.addEventListener('click', () => {
+    if (openButton === button) { closeDrawer(true); return; }
+    closeDrawer();
+    openButton = button;
+    openDrawer = drawer;
+    drawer.hidden = false;
+    button.setAttribute('aria-expanded', 'true');
+    drawer.scrollTop = 0;
+    const first = drawer.querySelector('[aria-current="true"], [aria-pressed="true"]')
+      || drawer.querySelector('button, input');
+    first?.focus();
+  });
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && openDrawer && !soundHelp.matches(':popover-open')) {
+    e.preventDefault();
+    closeDrawer(true);
+  }
+});
+
+function fit() {
+  const gap = 10, margin = 12;
+  const maxWidth = Math.max(0, innerWidth - margin * 2);
+  const scale = Math.max(0, Math.min(maxWidth / W, (innerHeight - panel.offsetHeight - gap - margin * 2) / H));
+  const panelWidth = Math.min(maxWidth, Math.max(640, W * scale));
+  panel.style.width = panelWidth + 'px';
+  panel.classList.toggle('wide', panelWidth >= 640);
+  panel.classList.toggle('split-mixer', panelWidth >= 830);
+  stage.style.width = W * scale + 'px';
+  stage.style.height = H * scale + 'px';
+}
+addEventListener('resize', fit);
+
+SCENES.forEach(s => {
+  const b = document.createElement('button');
+  const preview = document.createElement('img');
+  if(scenePreviews[s.id])preview.src=scenePreviews[s.id];
+  preview.alt = '';
+  b.append(preview);
+  b.append(s.name);
+  b.dataset.id = s.id;
+  b.addEventListener('click', () => {
+    if (s.id !== state.sceneId) loadScene(s.id);
+  });
+  tabs.appendChild(b);
+});
+[[-1, 'previousScenes'], [1, 'nextScenes']].forEach(([direction, id]) => {
+  document.getElementById(id).addEventListener('click', () => {
+    const step = tabs.firstElementChild.offsetWidth + 8;
+    const count = Math.max(1, Math.floor(tabs.clientWidth / step) - 1);
+    tabs.scrollBy({ left: direction * step * count, behavior: 'smooth' });
+  });
+});
+let galleryDrag = null, draggedGallery = false;
+tabs.addEventListener('pointerdown', e => {
+  draggedGallery = false;
+  if (e.pointerType !== 'mouse' || e.button !== 0) return;
+  galleryDrag = { id: e.pointerId, x: e.clientX, scroll: tabs.scrollLeft };
+});
+tabs.addEventListener('pointermove', e => {
+  if (!galleryDrag || e.pointerId !== galleryDrag.id) return;
+  const distance = e.clientX - galleryDrag.x;
+  if (!draggedGallery) {
+    if (Math.abs(distance) < 6) return;
+    draggedGallery = true;
+    tabs.setPointerCapture(e.pointerId);
+    tabs.classList.add('dragging');
+  }
+  tabs.scrollLeft = galleryDrag.scroll - distance;
+});
+for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+  window.addEventListener(event, e => {
+    if (galleryDrag?.id !== e.pointerId) return;
+    galleryDrag = null;
+    tabs.classList.remove('dragging');
+  });
+}
+tabs.addEventListener('click', e => {
+  if (draggedGallery && e.detail > 0) e.stopImmediatePropagation();
+}, true);
+tabs.addEventListener('dragstart', e => {
+  e.preventDefault();
+});
+setMode(state.mode);
+document.getElementById('roam').addEventListener('change', e => { state.roam = e.target.checked; });
+document.querySelectorAll('#mode button').forEach(b => b.addEventListener('click', () => setMode(b.dataset.m)));
+/* 昼夜转盘：保留拖动中的连续偏移，只在显示和渲染时折回当天。 */
+const clockDial = document.getElementById('clockDial');
+const clockLabel = document.getElementById('clockLabel');
+const clockIcon = document.getElementById('clockIcon');
+const dayMinutes = 24 * 60;
+let clockDrag = null;
+let clockMinutes = state.clock * 60;
+let clockTarget = clockMinutes;
+function clockDelta(minutes) {
+  const half = dayMinutes / 2;
+  return ((minutes + half) % dayMinutes + dayMinutes) % dayMinutes - half;
+}
+function clockPosition(e) {
+  const r = clockDial.getBoundingClientRect();
+  const x = e.clientX - r.left - r.width / 2;
+  const y = e.clientY - r.top - r.height / 2;
+  return Math.hypot(x, y) < 18 ? null : Math.atan2(x, -y) * dayMinutes / TAU;
+}
+clockDial.addEventListener('pointerdown', e => {
+  if (!e.isPrimary || e.button !== 0 || clockDrag) return;
+  const position = clockPosition(e);
+  if (position === null) return;
+  clockDial.focus({ preventScroll: true });
+  clockDial.setPointerCapture(e.pointerId);
+  clockDial.classList.add('dragging');
+  clockDrag = { id: e.pointerId, position };
+  clockTarget = clockMinutes + clockDelta(position - clockMinutes);
+});
+clockDial.addEventListener('pointermove', e => {
+  if (clockDrag?.id !== e.pointerId) return;
+  const position = clockPosition(e);
+  if (position === null) return;
+  clockTarget += clockDelta(position - clockDrag.position);
+  clockDrag.position = position;
+});
+for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+  clockDial.addEventListener(event, e => {
+    if (clockDrag?.id !== e.pointerId) return;
+    clockDrag = null;
+    clockDial.classList.remove('dragging');
+  });
+}
+clockDial.addEventListener('keydown', e => {
+  const step = { ArrowLeft: -5, ArrowDown: -5, ArrowRight: 5, ArrowUp: 5, PageDown: -60, PageUp: 60 }[e.key];
+  if (step !== undefined) setClock(state.clock + step / 60);
+  else if (e.key === 'Home') setClock(0);
+  else if (e.key === 'End') setClock(1439 / 60);
+  else return;
+  e.preventDefault();
+});
+function setClock(h) {
+  if (!Number.isFinite(h)) return;
+  clockMinutes = clockTarget = h * 60;
+  applyClockMinutes(clockMinutes);
+}
+function updateClockMotion(dt) {
+  if (clockMinutes === clockTarget) return;
+  const remaining = clockTarget - clockMinutes;
+  clockMinutes = Math.abs(remaining) < 0.5
+    ? clockTarget
+    : clockMinutes + remaining * (1 - Math.exp(-dt / 0.085));
+  applyClockMinutes(clockMinutes);
+}
+function applyClockMinutes(minutes) {
+  const rounded = Math.round(minutes);
+  const hour = ((rounded % dayMinutes + dayMinutes) % dayMinutes) / 60;
+  if (state.clock === hour) return;
+  state.clock = hour;
+  syncClock();
+}
+function syncClock() {
+  const m = Math.round(state.clock * 60);
+  const label = String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+  const night = daylight(state.clock) < 0.4;
+  clockLabel.textContent = label;
+  clockDial.style.setProperty('--clock-angle', m / dayMinutes * 360 + 'deg');
+  clockDial.setAttribute('aria-valuenow', m);
+  clockDial.setAttribute('aria-valuetext', label);
+  clockDial.classList.toggle('night', night);
+  clockIcon.setAttribute('href', night ? '#i-moon' : '#i-sun');
+}
+const seasonDial = document.getElementById('seasonDial');
+const seasonLabel = document.getElementById('seasonLabel');
+const seasonIcon = document.getElementById('seasonIcon');
+let seasonTarget = state.season, seasonDrag = null, displayedSeason = -1;
+const seasonDelta = distance => farmSeasonPosition(distance + 2) - 2;
+
+function seasonDialPoint(e) {
+  const r = seasonDial.getBoundingClientRect();
+  const x = e.clientX - r.left - r.width / 2;
+  const y = e.clientY - r.top - r.height / 2;
+  return Math.hypot(x, y) < r.width * .18 ? null : Math.atan2(x, -y) * 4 / TAU - .5;
+}
+
+seasonDial.addEventListener('pointerdown', e => {
+  if (!e.isPrimary || e.button !== 0 || seasonDrag) return;
+  const angle = seasonDialPoint(e);
+  if (angle === null) return;
+  seasonDial.focus({ preventScroll: true });
+  seasonDial.setPointerCapture(e.pointerId);
+  seasonDial.classList.add('dragging');
+  seasonDrag = { id: e.pointerId, angle };
+  seasonTarget = state.season + seasonDelta(angle - state.season);
+});
+seasonDial.addEventListener('pointermove', e => {
+  if (seasonDrag?.id !== e.pointerId) return;
+  const angle = seasonDialPoint(e);
+  if (angle === null) return;
+  seasonTarget += seasonDelta(angle - seasonDrag.angle);
+  seasonDrag.angle = angle;
+});
+for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+  seasonDial.addEventListener(event, e => {
+    if (seasonDrag?.id !== e.pointerId) return;
+    seasonDrag = null;
+    seasonTarget = Math.round(seasonTarget);
+    seasonDial.classList.remove('dragging');
+  });
+}
+seasonDial.addEventListener('keydown', e => {
+  const step = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[e.key];
+  if (step) seasonTarget = Math.round(seasonTarget) + step;
+  else if (e.key === 'Home' || e.key === 'End') {
+    const selected = e.key === 'Home' ? 0 : 3;
+    seasonTarget = Math.round(state.season + seasonDelta(selected - state.season));
+  } else return;
+  e.preventDefault();
+});
+function updateSeasonMotion(dt) {
+  if (state.season === seasonTarget) return;
+  const remaining = seasonTarget - state.season;
+  state.season = Math.abs(remaining) < .004 ? seasonTarget : state.season + remaining * (1 - Math.exp(-dt / .115));
+  syncSeason();
+}
+function syncSeason() {
+  seasonDial.style.setProperty('--clock-angle', (farmSeasonPosition(state.season) + .5) * 90 + 'deg');
+  const index = Math.round(farmSeasonPosition(state.season)) % 4;
+  if (displayedSeason === index) return;
+  displayedSeason = index;
+  const season = farmSeasons[index];
+  seasonDial.style.setProperty('--clock-mark', season.color);
+  seasonDial.setAttribute('aria-valuenow', index);
+  seasonDial.setAttribute('aria-valuetext', season.name);
+  seasonLabel.textContent = season.name;
+  seasonIcon.setAttribute('href', '#' + season.icon);
+}
+const volumeInput = document.getElementById('vol');
+const muteButton = document.getElementById('mute');
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+let volumeAnimation = 0;
+function syncMasterVolume(animate = false) {
+  cancelAnimationFrame(volumeAnimation);
+  const target = state.muted ? 0 : state.volume * 100;
+  const from = volumeInput.valueAsNumber;
+  if (animate && !reduceMotion.matches && from !== target) {
+    const start = performance.now();
+    const tick = now => {
+      const progress = clamp((now - start) / 220, 0, 1);
+      volumeInput.value = lerp(from, target, progress * progress * (3 - 2 * progress));
+      if (progress < 1) volumeAnimation = requestAnimationFrame(tick);
+    };
+    volumeAnimation = requestAnimationFrame(tick);
+  } else volumeInput.value = target;
+  document.getElementById('muteIcon').setAttribute('href', state.muted ? '#i-muted' : '#i-speaker');
+  muteButton.title = state.muted ? '取消静音' : '静音';
+  muteButton.setAttribute('aria-pressed', state.muted);
+  AE.setVolume(state.volume, state.muted);
+}
+volumeInput.addEventListener('input', () => {
+  const volume = volumeInput.valueAsNumber / 100;
+  if (!state.muted || volume > 0) {
+    state.volume = volume;
+    state.muted = false;
+  }
+  syncMasterVolume();
+});
+muteButton.addEventListener('click', () => {
+  state.muted = !state.muted;
+  syncMasterVolume(true);
+});
+const themeToggle = document.getElementById('themeToggle');
+themeToggle.setAttribute('aria-pressed', document.documentElement.dataset.theme === 'dark');
+themeToggle.addEventListener('click', () => {
+  const r = document.documentElement, dark = r.dataset.theme === 'dark';
+  if (dark) r.removeAttribute('data-theme'); else r.setAttribute('data-theme', 'dark');
+  themeToggle.setAttribute('aria-pressed', !dark);
+  try { localStorage.setItem('wn-theme', dark ? 'light' : 'dark'); } catch (err) { /* 忽略 */ }
+});
+function enterWorld() {
+  if (!AE.ctx) {
+    AE.init();
+    items.forEach(it => { it.src = AE.createSource(it.def); });
+  } else AE.ctx.resume();
+  const gate = document.getElementById('gate');
+  wrap.inert = false;
+  if (gate.contains(document.activeElement)) sceneButton.focus();
+  gate.inert = true;
+  gate.classList.add('hide');
+}
+document.getElementById('enter').addEventListener('click', enterWorld);
+
+/* 支持用 #farm / #town / #camp 直接打开某个场景 */
+bindMomentControls();
+loadScene(SCENES.some(s => s.id === location.hash.slice(1)) ? location.hash.slice(1) : 'farm');
+fit();
+if (location.search.includes('nogate')) {
+  /* 截图核对用：&raw=倍数 表示只显示画布本身（见 style.css 的 html.raw） */
+  const rm = location.search.match(/raw=(\d+)/);
+  if (rm) {
+    document.documentElement.classList.add('raw');
+    canvas.style.width = W * +rm[1] + 'px'; canvas.style.height = H * +rm[1] + 'px';
+  }
+  /* 截图自检用：跳过入口、直接启动音频，并把运行时错误写进标题 */
+  addEventListener('error', e => { (window.__errs = window.__errs || []).push(e.message + ' @' + e.lineno); });
+  /* 先不启动音频，快进模拟三分钟，检查宠物游走和互动逻辑 */
+  let bad = 0, reacts = 0, near = 0, tgt = 0, lastT = null;
+  const byId = {}, arrive = [];
+  try {
+    for (let i = 0; i < 5400; i++) {
+      const P0 = activePet(), hadT = P0 && P0.target;
+      update(1 / 30);
+      const L = activePet();
+      if (L && L.target && L.target !== lastT) tgt++;
+      lastT = L && L.target;
+      if (hadT && L && !L.target && !L.stuck) {
+        let best = null;
+        items.forEach(it => { if (!it.def.ambient && (!best || it.prox > best.prox)) best = it; });
+        if (best) arrive.push(best.def.id + ':' + best.prox.toFixed(2));
+      }
+      items.forEach(it => { if (it.excite > 1.39) byId[it.def.id] = (byId[it.def.id] || 0) + 1; });
+      if (items.some(it => !it.def.ambient && it.prox > 0.78)) near++;
+      pets.forEach(p => { if (!p.seat && !walkable(p.x, p.y)) bad++; if (p.react > 1.39) reacts++; });
+    }
+  } catch (e) { (window.__errs = window.__errs || []).push('sim: ' + e.message); }
+  enterWorld();
+  /* 把当前场景的每种音效各触发一次，确认合成代码都能跑通 */
+  items.forEach(it => it.src && it.src.acc.forEach(a => ACCENTS[a.type](it.src.gain, AE.ctx.currentTime + 0.05, { item: it, state: it.src.state })));
+  /* 开关自检：全部关掉跑 25 秒、再全部打开跑 15 秒，每一步都画一帧 */
+  const run = n => { for (let i = 0; i < n; i++) { update(1 / 30); render(); } };
+  const errs = window.__errs = window.__errs || [];
+  let tog = '', petTog = '', modeTog = '', dayRep = '';
+  try {
+    /* 宠物开关自检：逐只隐藏到全空，确认鼠标接管听觉；再全部放出来 */
+    const vis = () => pets.map(p => p.vis.toFixed(2)).join(',');
+    pets.forEach(p => { setPetOn(p, false); run(12); });
+    const half = vis() + ' active=' + state.active;
+    run(30);
+    state.px = 40; state.py = 150; run(30);
+    const mouseEar = ' ear=' + state.ear.x.toFixed(0) + ',' + state.ear.y.toFixed(0) + ' L=' + (activePet() ? 'pet' : 'mouse');
+    const none = vis();
+    pets.forEach(p => { setPetOn(p, true); run(4); });
+    run(30);
+    petTog = 'PET hiding[' + half + '] none[' + none + mouseEar + '] back[' + vis() + ' active=' + state.active + ']';
+    /* 听觉模式自检：手动模式下调两个滑块、再挪动听觉位置，音量只跟滑块走；切回宠物模式后恢复跟着宠物 */
+    const lv = () => items.map(it => (it.level / it.def.base).toFixed(2)).join(',');
+    const fire0 = itemById.fire || items[1];
+    setMode('free'); state.px = 300; state.py = 170; run(20);
+    const allFull = lv();
+    setManualVol(fire0, 0.3); run(90);
+    const slider = lv();
+    state.ear.x = 20; state.ear.y = 150;
+    if (activePet()) { standPet(activePet()); activePet().x = 20; activePet().y = 150; }
+    run(10);
+    const movedEar = lv();
+    /* 拖到最左 = 关；再点开 = 恢复到上次的 30%；点关再点开也恢复 30% */
+    setManualVol(fire0, 0); run(30);
+    const dragOff = fire0.on + '/' + lv();
+    setItemOn(fire0, true); run(90);
+    const reOn = fire0.on + '/' + lv();
+    setItemOn(fire0, false); run(90); setItemOn(fire0, true); run(90);
+    const clickCycle = fire0.on + '/' + lv() + ' v=' + fire0.vol;
+    /* 真实指针事件：在进度条正中按下，音量应约为 50% */
+    const soundPanel = document.getElementById('soundPanel');
+    soundPanel.hidden = false;
+    const mEl = fire0.ui.slider, mr = mEl.getBoundingClientRect();
+    if (mr.width) mEl.dispatchEvent(new PointerEvent('pointerdown', { clientX: mr.left + mr.width * 0.5, pointerId: 7, bubbles: true }));
+    soundPanel.hidden = true;
+    run(90);
+    const pointer = mr.width ? 'on=' + fire0.on + ' v=' + fire0.vol.toFixed(2) + ' w=' + mr.width.toFixed(0) : 'hidden';
+    setMode('pet'); run(120);
+    const nearFire = proxOf(fire0.def, state.ear.x, state.ear.y);
+    modeTog = 'MODE free[' + allFull + '] bar[' + slider + '] moved[' + movedEar + '] dragOff[' + dragOff + '] reOn[' + reOn + '] click[' + clickCycle + '] pointer[' + pointer + '] pet[' + lv() + '] fireProx=' + nearFire.toFixed(2);
+    /* 截图用：?pets=豆豆,墨墨 表示截图里只显示这几只 */
+    const pm = decodeURIComponent(location.search).match(/pets=([\u4e00-\u9fa5\w,]+)/);
+    if (pm) { pets.forEach(p => setPetOn(p, pm[1].split(',').includes(p.name))); run(20); }
+    items.forEach(it => setItemOn(it, false)); run(750);
+    const off = 'wet=' + fx.wet.toFixed(2) + ' rain=' + fx.rainI.toFixed(2) + ' vis=' + items.map(it => it.vis.toFixed(2)).join(',');
+    items.forEach(it => setItemOn(it, true)); run(450);
+    items.forEach(it => it.src && it.src.acc.forEach(a => accentFx(a.type, it))); run(5);
+    const on = items.map(it => it.def.id + ':' + it.vis.toFixed(2) + (it.def.fire ? '/ember' + it.ember.toFixed(2) : '')).join(',');
+    tog = 'OFF[' + off + '] ON[' + on + ']';
+    /* 昼夜自检：把时间拨到各个时刻，确认天色、日月、阴影每一档都能画出来 */
+    if (scene.daynight) {
+      const rep = [];
+      for (const h of [0, 5.5, 8, 9, 12, 15, 17, 18, 19, 22]) {
+        setClock(h); run(2);
+        const d = state.dn;
+        rep.push(h + '→d' + d.day.toFixed(2) + ' sun' + d.sun.x.toFixed(0) + ',' + d.sun.y.toFixed(0) + 'k' + d.sun.k.toFixed(2)
+          + ' moon' + d.moon.x.toFixed(0) + ',' + d.moon.y.toFixed(0) + 'k' + d.moon.k.toFixed(2)
+          + ' ' + d.shadow.src + d.shadow.x.toFixed(0) + 'a' + d.shadow.alpha.toFixed(2) + ' sub=' + (document.getElementById('sceneSub').textContent));
+      }
+      /* 放晴后再测一次白天：没有雨的时候太阳应该完整可见、影子最浓 */
+      if (weather) { setItemOn(weather, false); run(330); }
+      for (const h of [8, 12, 15, 18]) {
+        setClock(h); run(2);
+        const d = state.dn;
+        rep.push('晴' + h + ' sun' + d.sun.x.toFixed(0) + ',' + d.sun.y.toFixed(0) + 'k' + d.sun.k.toFixed(2)
+          + ' ' + d.shadow.src + d.shadow.x.toFixed(0) + 'a' + d.shadow.alpha.toFixed(2));
+      }
+      dayRep = 'DAY ' + rep.join(' | ');
+      setClock(15);
+    }
+    /* 截图用：?off=rain,fire 表示截图中这些声源是关闭的，不传就全部打开。
+       tt=秒数：截开关后第几秒的画面，用来核对过渡过程；不传就跑满 30 秒，让雨势、天色都稳定下来 */
+    const m = location.search.match(/off=([\w,]+)/);
+    const secs = parseFloat((location.search.match(/tt=([\d.]+)/) || [])[1] || '30');
+    items.forEach(it => setItemOn(it, m ? !m[1].split(',').includes(it.def.id) : true)); run(Math.round(secs * 30));
+    /* 截图用：&mode=free 表示截手动音量模式的画面 */
+    const mm = location.search.match(/mode=(\w+)/);
+    if (mm) { setMode(mm[1]); run(10); }
+    /* 截图用：&t=21.5 表示截晚上 9 点半的画面 */
+    const tm = location.search.match(/(?:^|[?&])t=([\d.]+)/);
+    if (tm) { setClock(parseFloat(tm[1])); run(30); }
+    /* 截图之后各个声源的实际状态，方便确认截图截到的是不是想要的状态 */
+    tog = 'FINAL wet=' + fx.wet.toFixed(2) + ' rain=' + fx.rainI.toFixed(2) + ' on=' + items.map(it => it.def.id + ':' + (it.on ? 1 : 0)).join(',');
+  } catch (e) { errs.push('toggle: ' + e.message + ' ' + (e.stack || '').split('\n')[1]); }
+  setTimeout(() => {
+    document.title = 'F' + frames + ' audio=' + (AE.ctx ? AE.ctx.state : 'none')
+      + ' sim bad=' + bad + ' reacts=' + reacts + ' near=' + near + ' tgt=' + tgt
+      + ' by=' + JSON.stringify(byId) + ' arrive=' + arrive.slice(0, 14).join(',')
+      + ' ' + petTog + ' ' + modeTog + ' ' + dayRep + ' ' + tog + ' errs=' + errs.join('|');
+  }, 1500);
+}
+requestAnimationFrame(frame);
