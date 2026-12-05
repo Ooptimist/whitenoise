@@ -58,7 +58,7 @@ function updateFarmTracks(yard, pets, rain, dt, winter, snowSurface) {
     const dx = pet.x - step.x, dy = pet.y - step.y, distance = Math.hypot(dx, dy);
     step.x = pet.x;
     step.y = pet.y;
-    const path = snowSurface ? null : farmPathAt(Math.round(pet.y));
+    const path = yard.mud >= .22 ? farmPathAt(Math.round(pet.y)) : null;
     const mud = yard.mud >= .22 && path && Math.abs(pet.x - path[0]) <= path[1] - 2;
     const onSnow = snow && (!snowSurface || snowSurface(pet.x,pet.y));
     if ((!onSnow && !mud) || pet.state !== 'walk' || pet.stuck !== 0 || distance > 2.3) {
@@ -118,7 +118,7 @@ function feedFarmChicken(chicken, feed, dt) {
 
 function updateFarmYard(dt, yard, hen, birdSource, pets, rain, hour, fireLit, winter) {
   const feet = pets.filter(pet => pet.on && pet.vis > .3);
-  updateFarmTracks(yard, feet, rain, dt, winter);
+  updateFarmTracks(yard, feet, rain, dt, winter,(x,y)=>groundHasSnow(FARM,x,y,winter));
   const feed = yard.feed;
   if (hen.on && !feed.visitor) feed.wait -= dt;
   if (!hen.on && feed.visitor) {

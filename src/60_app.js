@@ -661,6 +661,20 @@ function npcForeground(it, npc) {
   const sway = scene === CABIN ? fx.petSway || 0 : 0;
   return petMasksInFront(scene, npc, sway, { x: b.x - 2, y: b.y - 7, w: b.w + 4, h: b.h + 9 });
 }
+function hitsRainControl(x, y) {
+  if (!weather) return false;
+  const hitShape = scene.hitShapes?.rain;
+  if (hitShape) return hitShape(x, y, weather);
+  const panes = scene.weatherProfile?.panes;
+  if (panes) return weatherHit.g.isPointInPath(panes, x, y);
+  const pixel = y * W + x;
+  if (scene.indoor || !skyPixels || skyPixels[pixel * 4 + 3]) return false;
+  const farmTreeMask = fx.farm?.seasonTreeMask;
+  if (farmTreeMask && petMaskContains(farmTreeMask, x, y)) return false;
+  if (scene === CAMP && campSeasonTreeLayers.some(({ caster }) => caster.own[pixel])) return false;
+  const seasonTree = scene === GARDEN ? 'tree' : scene === POND ? 'willow' : null;
+  return !seasonTree || !scene.casters.find(caster => caster.id === seasonTree)?.own[pixel];
+}
 function hitTest(x, y, forHover = false) {
   const pixelX = Math.floor(x), pixelY = Math.floor(y);
   const inside = pixelX >= 0 && pixelX < W && pixelY >= 0 && pixelY < H;
@@ -683,6 +697,9 @@ function hitTest(x, y, forHover = false) {
     if (x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h) return { item: it };
   }
   for (const it of items) {
+    if (it === weather) continue;
+    // The cabin window controls snow when it is not raining.
+    if (it === snowWeather && weather?.on && inside && hitsRainControl(pixelX, pixelY)) continue;
     if (it.def.hit === false || (it.def.present && !it.def.present(fx))) continue;
     if (fx.farm && it === itemById.bird && fx.farm.yard.bird.phase !== 'perch') continue;
     const npc = it.npcs.find(n => {
@@ -710,7 +727,8 @@ function hitTest(x, y, forHover = false) {
     if (x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h) return { item: it };
   }
   const prop = inside && (petPropAt(pixelX,pixelY) || momentHoverAction(pixelX,pixelY));
-  return prop ? { action: prop } : null;
+  if (prop) return { action: prop };
+  return inside && hitsRainControl(pixelX, pixelY) ? { item: weather } : null;
 }
 canvas.addEventListener('pointerdown', e => {
   const p = toLocal(e);
@@ -960,13 +978,13 @@ function update(dt) {
   });
   if (fx.farm) {
     updateFarmFootsteps(dt);
-    updateFarmYard(dt, fx.farm.yard, itemById.hen, itemById.bird, pets, fx.rainI, state.clock, itemById.fire.on, season.winter);
+    updateFarmYard(dt, fx.farm.yard, itemById.hen, itemById.bird, pets, fx.rainI, state.clock, itemById.fire.on, fx.snowCover);
   }
   if (fx.seasonSteps) {
     const feet = pets.filter(pet => pet.on && pet.vis>.3);
     const surface=scene.seasons.tracks;
     updateFarmTracks(fx.seasonSteps,feet,0,dt,fx.snowCover,(x,y)=>
-      surface(x,y) && Math.round(fx.snowCover*255)>=snowCoverageField(scene)[SNOW_GROUND*W*H+Math.floor(y)*W+Math.floor(x)]);
+      surface(x,y) && groundHasSnow(scene,x,y,fx.snowCover));
   }
   const L = activePet();
   /* 听觉位置：有宠物时跟着当前宠物，全部隐藏时跟着鼠标。平滑过渡，切换时声音不会跳 */
@@ -1419,7 +1437,7 @@ function render() {
   for (const it of items) {
     if (!it.def.npc && !it.def.fire) continue;
     if (it.def.present && !it.def.present(fx)) continue;
-    if (scene === SEA && it === itemById.gulls) {
+    if ((scene === SEA && it === itemById.gulls) || (fx.farm && it === itemById.dog)) {
       for (const n of it.npcs) list.push({ y: n.y, n, it });
       continue;
     }

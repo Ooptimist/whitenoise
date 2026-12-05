@@ -6,10 +6,13 @@ const farmSeasons=[
   {name:'秋天',icon:'i-autumn',color:'#df9d6a'},
   {name:'冬天',icon:'i-snow',color:'#bfdcf2'},
 ];
-const farmSeasonColorKeys=[
-  'farmRidgeFar','farmRidgeFacet','farmRidgeMid','farmRidgeMidFacet','farmRidgeNear',
+const farmGroundColorKeys=[
   'farmGrass','farmGrassShade','farmGrassLight','farmGrassTip','farmGroundDark',
   'farmGroundWorn','farmLane','farmLaneEdge','farmLaneGrain',
+];
+const farmSeasonColorKeys=[
+  'farmRidgeFar','farmRidgeFacet','farmRidgeMid','farmRidgeMidFacet','farmRidgeNear',
+  ...farmGroundColorKeys,
   'farmLeafDark','farmLeafTone','farmLeafShade','farmLeafLight','farmLeafGlint','farmLeafDust',
   'E','V','Y','k','gr','L',
 ];
@@ -47,21 +50,30 @@ function farmSeasonAt(value) {
   return {key,from,to,mix,spring,summer,autumn,winter,crown};
 }
 
-let farmSeasonTableKey=-1,farmSeasonTableBase=null,farmSeasonTable=null;
+let farmSeasonTableKey=-1,farmSeasonTableBase=null,farmSeasonTable=null,farmSeasonSnowTable=null;
 
-function farmSeasonLight(dn,season) {
+function farmSeasonLight(dn,season,snowCover) {
+  const {snowMaterials}=FARM.seasons;
   if(farmSeasonTableBase!==dn.table||farmSeasonTableKey!==season.key) {
     farmSeasonTableBase=dn.table;farmSeasonTableKey=season.key;
     farmSeasonTable=new Uint8ClampedArray(dn.table);
+    farmSeasonSnowTable=new Uint8ClampedArray(dn.table);
     const influence=.31+.69*dn.day;
     for(const [i,offset] of farmSeasonIndices.entries()) {
+      const ground=snowMaterials[offset/3]===SNOW_GROUND;
       for(let channel=0;channel<3;channel++){
-        const target=lerp(farmSeasonColors[season.from][i][channel],farmSeasonColors[season.to][i][channel],season.mix);
+        const colors=farmSeasonColors.map(row=>row[i][channel]);
+        const target=ground ?
+          colors[0]*season.spring+colors[1]*season.summer+colors[2]*season.autumn+lerp(colors[0],colors[2],.65)*season.winter :
+          lerp(colors[season.from],colors[season.to],season.mix);
         farmSeasonTable[offset+channel]=dn.table[offset+channel]+(target-farmSeasonColors[0][i][channel])*influence;
+        if(ground)farmSeasonSnowTable[offset+channel]=dn.table[offset+channel]+(colors[3]-colors[0])*influence;
       }
     }
   }
-  return {...dn,table:farmSeasonTable,season};
+  const snowLevel=Math.round(snowCover*255);
+  return {...dn,table:farmSeasonTable,season,snowCover,snowLevel,snowMaterials,
+    snowTable:snowLevel?farmSeasonSnowTable:null,snowField:snowLevel?snowCoverageField(FARM):null};
 }
 
 function farmPlanter(g,x,y,width,season) {
@@ -275,7 +287,7 @@ function drawFarmSeasonFlowers(g,flowers,dn) {
 }
 
 function drawFarmSeasonGround(g,dn) {
-  const {autumn,winter}=dn.season;
+  const {autumn}=dn.season,winter=dn.snowCover;
   g.save();
   if(autumn>.04) {
     const tones=['br1','ct1','bambooMetalLight','bambooBronze'].map(key=>farmSeasonTone(dn,key));
@@ -299,7 +311,9 @@ function drawFarmSeasonGround(g,dn) {
     }
     for(const [x,y,w,h] of [[10,94,8,2],[57,101,16,2],[101,135,14,2],[157,130,16,2],[239,107,14,2],
       [280,109,20,3],[15,144,18,2],[37,174,24,3],[123,173,19,2],[231,163,20,3],[307,172,18,3]]) {
-      const radius=Math.max(2,Math.round(w*(.58+.42*winter)));
+      const size=snowDriftSize(x,y,winter);
+      const radius=Math.round(w*size);
+      if(radius<2)continue;
       farmOval(g,x,y,radius,h,frost);
       farmOval(g,x-1,y-1,radius-2,Math.max(1,h-1),snow);
     }

@@ -141,7 +141,6 @@ const GARDEN = {
   npcSprites: { gardenBlueBird: gardenBirdSprite, gardenAmberBird: gardenBirdSprite, frog: gardenFrogSprite },
   hoverCasters: { wind: 'tree', knock: 'shishi' },
   hitShapes: {
-    rain(x, y) { return y < 75 && skyPixels[(y * W + x) * 4 + 3] === 0; },
     wind(x, y) { return fx.gardenTreeMask ? petMaskContains(fx.gardenTreeMask, x, y) : gardenCasterHit('tree', x, y); },
     birds(x, y, it) { return it.npcs.some(n => Math.abs(x - n.x) < 6 && y >= n.y - 8 && y <= n.y + 1); },
     frogs(x, y) { return inGardenPond(x, y); },

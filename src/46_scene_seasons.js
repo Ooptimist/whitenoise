@@ -199,6 +199,8 @@ const seasonalTones = {
 };
 
 const SNOW_PROP=1, SNOW_ROOF=2, SNOW_GROUND=3;
+FARM.seasons.snowMaterials=new Uint8Array(PAL_KEYS.length);
+for(const key of farmGroundColorKeys)FARM.seasons.snowMaterials[PAL_KEYS.indexOf(key)]=SNOW_GROUND;
 const snowMaterialRoles = new Set(['snowSurface','snowPowder','snowShade','snowFir','ground','soil','frost','palmSnow','pineSnow','crop','mushroomCap']);
 const roofSnowGeometry = {
   town: {
@@ -337,9 +339,14 @@ function snowMaterialTable(dn,index,position) {
   return kind && dn.snowLevel>=dn.snowField[kind*W*H+position] ? dn.snowTable : dn.table;
 }
 
+function groundHasSnow(scene,x,y,cover) {
+  const at=Math.floor(y)*W+Math.floor(x);
+  return Math.round(cover*255)>=snowCoverageField(scene)[SNOW_GROUND*W*H+at];
+}
+
 let lastSeasonTable;
 function sceneSeasonLight(dn, scene, season, snowCover=season.winter) {
-  if (scene === FARM) return farmSeasonLight(dn, season);
+  if (scene === FARM) return farmSeasonLight(dn, season, snowCover);
   const snowLevel=Math.round(snowCover*255);
   let cached = lastSeasonTable;
   if (cached?.base !== dn.table || cached?.scene !== scene || cached?.key !== season.key || !!cached?.snowTable!==!!snowLevel) {
@@ -511,6 +518,11 @@ function drawPondSeasonSnow(g,dn) {
   }
 }
 
+function snowDriftSize(x,y,cover) {
+  const start=.12+.11*Math.sin(x*.08+y*.12);
+  return smooth01((cover-start)/(1-start));
+}
+
 function drawSceneSeasonSurfaces(g,scene,dn,fx) {
   const {spring,summer,autumn}=dn.season,profile=scene.seasons,winter=dn.snowCover;
   const snow=farmSeasonTone(dn,'farmSnow'), shade=farmSeasonTone(dn,'farmSnowSlope');
@@ -518,8 +530,7 @@ function drawSceneSeasonSurfaces(g,scene,dn,fx) {
   g.save();
   if (winter>.025) {
     for (const [x,y,width,depth] of profile.drifts ?? []) {
-      const start=.12+.11*Math.sin(x*.08+y*.12);
-      const size=smooth01((winter-start)/(1-start));
+      const size=snowDriftSize(x,y,winter);
       const radius=Math.round(width*size);
       if(radius<2)continue;
       const height=Math.max(1,Math.round(depth*size));

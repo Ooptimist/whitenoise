@@ -317,7 +317,7 @@ function paintFarmStorm(g, t, table, cover) {
 }
 const FARM = {
   id: 'farm', name: '乡间小院', seed: 11, pageBg: '#566c86',
-  night: 0, rain: true, wind: false, wetBg: true, seasons: true,
+  night: 0, rain: true, wind: false, wetBg: true, seasons: {},
   /* horizon 是远山山脊的高度，太阳月亮升到山后面时被挡住 */
   daynight: true, groundY: farmGrassY,
   skyGradient: { dry: ['E', 'V', 'Y'], wet: ['k', 'gr', 'L'] },
@@ -640,9 +640,6 @@ const TOWN = {
   seats: townSeats,
   hoverCasters: { bell: 'bakery', bakeryGuests: 'bakery', cricket: 'planter' },
   hitShapes: {
-    rain(x, y) {
-      return skyPixels[(y * W + x) * 4 + 3] === 0 && !townTrainHit(TOWN, x, y, itemById.train.trainT);
-    },
     cafe(x, y) {
       return !townWindowHit(townCafeWindow, x, y) && TOWN.casters.find(caster => caster.id === 'cafe').own[y * W + x];
     },
@@ -981,10 +978,6 @@ const CAMP = {
   npcOcclusion: ['dog', 'cat', 'owl'],
   hoverCasters: { cricket: 'bushR' },
   hitShapes: {
-    rain(x, y) {
-      const at=y*W+x;
-      return skyPixels[at*4+3]===0 && !campSeasonTreeLayers.some(({caster})=>caster.own[at]);
-    },
     stream(x, y) { return y >= campBankY(x); },
     cricket(x, y) { return CAMP.casters.find(c => c.id === 'bushR').own[y * W + x]; },
   },
