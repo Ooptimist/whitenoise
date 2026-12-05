@@ -1,6 +1,12 @@
 'use strict';
 /* ---------- 应用主体：状态、输入、主循环、界面 ---------- */
-const state = { sceneId: 'farm', volume: 0.8, muted: false, roam: true, active: 0, px: 0, py: 0, ear: { x: 160, y: 140 }, mode: 'pet', clock: 15, season: 0, dn: null, pageKey: '' };
+const state = { sceneId: 'farm', volume: 0.8, muted: false, roam: true, active: 0, px: 0, py: 0, ear: { x: 160, y: 140 }, mode: 'pet', clock: 15, season: 0, clockMode: 'fixed', spatial: 'binaural', toy: null, dn: null, pageKey: '' };
+try {
+  const savedSpatial = localStorage.getItem('wn-spatial');
+  if (['mono', 'stereo', 'binaural'].includes(savedSpatial)) state.spatial = savedSpatial;
+  const savedClockMode = localStorage.getItem('wn-clock-mode');
+  if (['fixed', 'realtime', 'flow'].includes(savedClockMode)) state.clockMode = savedClockMode;
+} catch (e) { /* 忽略 */ }
 /* 宠物的显示开关按形象记，换场景后保持 */
 const petOn = {};
 const sceneSeasons = {};
@@ -436,6 +442,7 @@ function loadScene(id) {
     fx.farm.cat.windowReach = itemById.cat.def.reach;
   }
   dragPet = null; downPos = downTarget = null; moved = false; hover = null; marker = null;
+  clearToyEffects();
   document.getElementById('wrap').style.backgroundColor = scene.pageBg;
   document.getElementById('sceneName').textContent = scene.name;
   document.getElementById('sceneIcon').setAttribute('href', '#i-' + id);
@@ -447,8 +454,10 @@ function loadScene(id) {
   state.sub = null; state.pageKey = '';
   document.getElementById('time').hidden = !scene.daynight && !scene.seasons;
   clockDial.hidden = !scene.daynight;
+  if (typeof clockModeEl !== 'undefined' && clockModeEl) clockModeEl.hidden = !scene.daynight;
   seasonDial.hidden = !scene.seasons;
-  if(scene.defaultClock!==undefined)setClock(sceneClocks[id]??scene.defaultClock);
+  if (state.clockMode === 'realtime' && scene.daynight) setClock(realClockHour());
+  else if(scene.defaultClock!==undefined)setClock(sceneClocks[id]??scene.defaultClock);
   else if(previous?.defaultClock!==undefined&&sharedSceneClock!==undefined)setClock(sharedSceneClock);
   syncSeason();
   syncClock();
@@ -471,7 +480,8 @@ function updateSub() {
   if (scene.daynight) sub += ' · ' + dayPart(state.clock);
   if (sub === state.sub) return;
   state.sub = sub;
-  document.getElementById('sceneSub').textContent = sub;
+  const subEl = document.getElementById('sceneSub');
+  if (subEl) subEl.textContent = sub;
   document.title = scene.name + (sub ? ' · ' + sub : '') + ' · 像素白噪音';
 }
 
@@ -536,8 +546,9 @@ function buildMixer() {
   items.forEach(it => {
     const b = document.createElement('div');
     b.className = 'src';
-    b.innerHTML = `<button class="source-toggle"><svg class="icon wave" aria-hidden="true" style="--source-color:${it.def.color}"><use href="#i-wave"/></svg><span class="nm">${it.def.name}</span></button><span class="meter" role="slider" tabindex="0" aria-label="${it.def.name}音量" aria-valuemin="0" aria-valuemax="100"><i aria-hidden="true"></i></span><span class="proximity" role="meter" aria-label="${it.def.name}靠近强度" aria-valuemin="0" aria-valuemax="4" aria-valuenow="0"><i></i><i></i><i></i><i></i></span><button class="pin" aria-label="固定${it.def.name}"><svg class="icon" aria-hidden="true"><use href="#i-pin"/></svg></button>`;
+    b.innerHTML = `<button class="source-toggle"><svg class="icon wave" aria-hidden="true" style="--source-color:${it.def.color}"><use href="#i-wave"/></svg><span class="nm">${it.def.name}</span></button><span class="meter" role="slider" tabindex="0" aria-label="${it.def.name}音量" aria-valuemin="0" aria-valuemax="100"><i aria-hidden="true"></i></span><span class="pan-meter" aria-hidden="true" title="左右声道声像"><i></i></span><span class="proximity" role="meter" aria-label="${it.def.name}靠近强度" aria-valuemin="0" aria-valuemax="4" aria-valuenow="0"><i></i><i></i><i></i><i></i></span><button class="pin" aria-label="固定${it.def.name}"><svg class="icon" aria-hidden="true"><use href="#i-pin"/></svg></button>`;
     const toggle = b.querySelector('.source-toggle'), pin = b.querySelector('.pin');
+    const panMeter = b.querySelector('.pan-meter');
     const group = recordingGroup(it.def);
     if (group || scene.id === 'desert') toggle.after(...buildRecordingPicker(it, group));
     toggle.addEventListener('click', () => setItemOn(it, !it.on));
@@ -565,7 +576,7 @@ function buildMixer() {
       setSourceVolume(it, e.key === 'Home' ? 0 : e.key === 'End' ? 1 : (it.on ? it.vol : 0) + step);
     });
     box.appendChild(b);
-    it.ui = { row: b, toggle, pin, slider: m, proximity };
+    it.ui = { row: b, toggle, pin, slider: m, proximity, panMeter };
     syncItem(it);
   });
   syncBulkSwitch(soundSwitch, items);
@@ -720,9 +731,57 @@ function hitTest(x, y, forHover = false) {
   if (prop) return { action: prop };
   return inside && hitsRainControl(pixelX, pixelY) ? { item: weather } : null;
 }
+function triggerActiveToyAt(p, isDrag = false) {
+  switch (state.toy) {
+    case 'treat': if (!isDrag) tossToyTreat(p.x, p.y); return true;
+    case 'wish': if (!isDrag) launchSkyWish(p.x, Math.min(p.y, Math.round(H * 0.56)), state.dn); return true;
+    case 'ball': if (!isDrag) tossYarnBall(p.x, p.y, true); return true;
+    case 'bubble': {
+      const now = performance.now();
+      if (isDrag && now - toyState.lastDragToyAt < 130) return true;
+      toyState.lastDragToyAt = now;
+      spawnSoapBubbles(p.x, p.y, isDrag ? 2 : 4);
+      return true;
+    }
+    case 'whistle': if (!isDrag) blowPetWhistle(p.x, p.y); return true;
+    case 'lantern': if (!isDrag) releaseSkyLantern(p.x, p.y, state.dn); return true;
+    case 'sparkler': {
+      const now = performance.now();
+      if (isDrag && now - toyState.lastDragToyAt < 75) return true;
+      spawnSparklerBurst(p.x, p.y, !isDrag);
+      return true;
+    }
+    case 'firework': if (!isDrag) launchMiniFirework(p.x, p.y); return true;
+    case 'bigfirework': if (!isDrag) launchBigFirework(p.x, p.y); return true;
+    case 'breeze': {
+      const now = performance.now();
+      if (isDrag && now - toyState.lastDragToyAt < 220) return true;
+      toyState.lastDragToyAt = now;
+      triggerSeasonBreeze(p.x, p.y);
+      return true;
+    }
+    case 'chime': if (!isDrag) playToyChimeNote(p.x, p.y); return true;
+    default: return false;
+  }
+}
+let toyPointerDown = false;
 canvas.addEventListener('pointerdown', e => {
+  if (e.button !== 0) return;
   const p = toLocal(e);
+  if (state.toy && state.toy !== 'pet') {
+    toyPointerDown = true;
+    triggerActiveToyAt(p, false);
+    return;
+  }
   downPos = p; moved = false; downTarget = hitTest(p.x, p.y);
+  if (state.toy === 'pet') {
+    if (downTarget?.pet) {
+      setActive(pets.indexOf(downTarget.pet));
+      petTouchReaction(downTarget.pet, true);
+    }
+    downPos = null; downTarget = null;
+    return;
+  }
   if (downTarget && downTarget.pet) {
     dragPet = downTarget.pet;
     if(!dragPet.interaction?.holdForDrag)interruptPetInteractions(dragPet);
@@ -731,11 +790,42 @@ canvas.addEventListener('pointerdown', e => {
     canvas.setPointerCapture(e.pointerId);
   } else if (downTarget?.action?.drag) canvas.setPointerCapture(e.pointerId);
 });
+canvas.addEventListener('contextmenu', e => {
+  e.preventDefault();
+  const p = toLocal(e);
+  const horizonY = scene.horizon ? scene.horizon(clamp(Math.round(p.x), 0, W - 1)) : Math.round(H * 0.48);
+  const isSky = p.y < Math.max(46, horizonY + 4) && !walkable(p.x, p.y);
+  if (isSky) {
+    launchSkyWish(p.x, p.y, state.dn);
+    showToast('✨ 向天空许了个愿');
+  } else {
+    tossToyTreat(p.x, p.y);
+  }
+});
 canvas.addEventListener('pointermove', e => {
   pointerInStage = true;
   const p = toLocal(e);
   state.px = p.x; state.py = p.y;
+  if (toyPointerDown && state.toy && state.toy !== 'pet') {
+    triggerActiveToyAt(p, true);
+    return;
+  }
   if (downPos && Math.hypot(p.x - downPos.x, p.y - downPos.y) > 3) moved = true;
+  if (state.toy === 'pet') {
+    const t = hitTest(p.x, p.y, true);
+    hover = t?.pet ? t : null;
+    if (hover?.pet) {
+      const dist = Math.hypot(p.x - toyState.lastStrokeX, p.y - toyState.lastStrokeY);
+      const now = performance.now();
+      if (dist > 3.5 && now - toyState.lastStrokeAt > 190) {
+        toyState.lastStrokeAt = now;
+        toyState.lastStrokeX = p.x;
+        toyState.lastStrokeY = p.y;
+        petTouchReaction(hover.pet, false);
+      }
+    }
+    return;
+  }
   if (dragPet) {
     if (moved) {
       standPet(dragPet);
@@ -756,6 +846,7 @@ function finishPetDrag(point) {
   if (moved && pet.cabinCoffee) updateCabinCoffeePose(pet, 0);
   if (moved && pet.gardenTea) updateGardenTeaPose(pet, fx.environment, 0);
   dragPet = null;
+  if (!moved) petTouchReaction(pet, true);
   if (scene.environment?.finishPetDrag?.(pet, point, fx, moved)) return;
   if (!moved && pet.seat) return;
   const seat = point && moved && petSeatAt(point.x, point.y, pet);
@@ -770,6 +861,7 @@ function finishPetDrag(point) {
   }
 }
 canvas.addEventListener('pointerup', e => {
+  toyPointerDown = false;
   if (!downPos) return;
   const p = toLocal(e);
   if (dragPet) {
@@ -782,12 +874,18 @@ canvas.addEventListener('pointerup', e => {
     /* 直接点场景里的东西 = 动它的开关：点篝火就是灭火，点雨就是让雨停 */
     setItemOn(downTarget.item, !downTarget.item.on);
   } else if (!moved) {
-    const L = activePet(), s = settle(p.x, p.y);
-    if (L && !L.interaction?.holdForDrag) { interruptPetInteractions(L); standPet(L); L.target = { x: s.x, y: s.y }; L.react = 0; marker = { x: s.x, y: s.y, t: 0 }; }
+    const ballHit = hitYarnBallAt(p.x, p.y);
+    if (ballHit >= 0) {
+      dismissYarnBall(ballHit);
+    } else {
+      const L = activePet(), s = settle(p.x, p.y);
+      if (L && !L.interaction?.holdForDrag) { interruptPetInteractions(L); standPet(L); L.target = { x: s.x, y: s.y }; L.react = 0; marker = { x: s.x, y: s.y, t: 0 }; }
+    }
   }
   downPos = null; downTarget = null; moved = false;
 });
 function cancelStageDrag() {
+  toyPointerDown = false;
   if (!downPos) return;
   if (dragPet) finishPetDrag(null);
   else if (moved && downTarget?.action?.drag) downTarget.action.drag.end(fx, null);
@@ -960,6 +1058,7 @@ function update(dt) {
   updateEffects(fx, scene, dt, time);
   tickSceneMoment(dt);
   updatePetSocial(dt);
+  updateToyEffects(dt);
   if (fx.farm) updateFarmWorm(dt, itemById.hen, fx.farm.worm);
   pets.forEach((p, i) => {
     updatePet(p, i, dt);
@@ -1029,13 +1128,32 @@ function update(dt) {
         }
       }
     }
+    const itemIndex = items.indexOf(it);
     if (it.src) {
-      /* 左右定位：宠物模式按宠物和声源的相对位置；手动模式声源固定从它在画面里的一侧传过来 */
-      const pan = manual
-        ? clamp((d.x / W - 0.5) * 1.6, -1, 1) * 0.8
-        : d.ambient ? 0 : clamp((d.x - EX) / (d.r || 60), -1, 1) * 0.8;
-      AE.setSource(it.src, it.disp, pan);
+      /* 双耳空间立体声：支持 居中 / 立体声 / 双耳3D（宽声场 + 远近空气衰减 + 空间混响） */
+      const spatial = state.spatial || 'binaural';
+      let pan = 0;
+      if (spatial !== 'mono') {
+        if (d.ambient) {
+          pan = spatial === 'binaural' ? Math.sin(time * 0.19 + itemIndex * 1.7) * 0.16 : 0;
+        } else {
+          const raw = manual
+            ? clamp((d.x / W - 0.5) * 1.85, -1, 1)
+            : clamp((d.x - EX) / (d.r || 60), -1, 1);
+          pan = spatial === 'binaural'
+            ? Math.sign(raw) * Math.pow(Math.abs(raw), 0.85) * 0.96
+            : raw * 0.68;
+        }
+      }
+      AE.setSource(it.src, it.disp, pan, spatial, d.ambient ? 0.85 : it.prox);
+      if (it.ui?.panMeter) {
+        const showPan = spatial !== 'mono' && it.on && it.disp > 0.008;
+        it.ui.panMeter.classList.toggle('active', showPan);
+        if (showPan) it.ui.panMeter.style.setProperty('--pan', ((pan + 1) * 50).toFixed(1) + '%');
+      }
       if (canPlay) tickAccents(it);
+    } else if (it.ui?.panMeter) {
+      it.ui.panMeter.classList.remove('active');
     }
     /* 篝火：烧着时柴堆是旺的炭火；熄灭后先冒一阵白烟，炭火十几秒内慢慢冷成灰 */
     if (d.fire) {
@@ -1155,6 +1273,11 @@ function update(dt) {
 
 function updateTip() {
   const tip = document.getElementById('tip');
+  if (state.toy) {
+    tip.style.opacity = 0;
+    canvas.style.cursor = state.toy === 'pet' ? 'grab' : 'crosshair';
+    return;
+  }
   const movingTarget = (scene === TOWN && state.py >= scene.train.y && state.py < townTrack.top) ||
     (scene === CAMP && state.py >= 94 && state.py <= 146) || scene.actions || scene.walkTargetHover || scene.dynamicHover || fx.animals.length;
   if (movingTarget && pointerInStage && !dragPet && !(moved && downTarget?.action?.drag)) {
@@ -1162,18 +1285,19 @@ function updateTip() {
   }
   const drop = dragPet && moved && petPropAt(Math.floor(state.px),Math.floor(state.py),true);
   const target = drop ? {action:drop} : hover;
-  if (!target) { tip.style.opacity = 0; canvas.style.cursor = 'default'; return; }
+  if (!target) { tip.style.opacity = 0; canvas.style.cursor = state.toy === 'pet' ? 'grab' : 'default'; return; }
   const it = target.item, d = it && it.def, actionTarget = target.action;
   const name = target.pet?.name || actionTarget?.name || d.name;
   tip.classList.toggle('drop-hint',!!drop);
-  const action = drop ? '松开让宠物互动' : target.pet ? (activePet() === target.pet ? '拖动移动' : '点击选中') :
-    actionTarget ? actionTarget.tip(fx) : hover.walkTarget ? '点击让宠物走过去' :
+  const action = drop ? '松开让宠物互动'
+    : target.pet ? (state.toy === 'pet' ? '轻滑或点击抚摸' : activePet() === target.pet ? '点击抚摸 · 拖动移动' : '点击选中并抚摸')
+    : actionTarget ? actionTarget.tip(fx) : hover.walkTarget ? '点击让宠物走过去' :
       (d.tip || ['关闭声音', '开启声音'])[it.on ? 0 : 1].replace(/^点击/, '');
   const label = document.getElementById('tipName'), detail = document.getElementById('tipAction');
   if (label.textContent !== name) label.textContent = name;
   if (detail.textContent !== action) detail.textContent = action;
   tip.style.opacity = 1;
-  canvas.style.cursor = 'pointer';
+  canvas.style.cursor = state.toy === 'pet' ? 'grab' : 'pointer';
 }
 
 /* ---------- 绘制 ---------- */
@@ -1264,7 +1388,10 @@ function drawPetSprite(g, p) {
   if (p.state === 'walk') {
     f = Math.floor(p.anim * 8) % 2;
     if (p.spr === 'petRabbit' && !scene.float) yo = -Math.round(2 * Math.sin(p.anim * Math.PI * 4) ** 2);
-    if (p.spr === 'petDuck' && !scene.float) yo = -f;
+    if (p.spr === 'petFrog' && !scene.float) yo = -Math.round((fx.rainI > 0.2 ? 3.5 : 2.6) * Math.sin(p.anim * Math.PI * 4) ** 2);
+    if (p.spr === 'petTit' && !scene.float) yo = -Math.round(2.1 * Math.sin(p.anim * Math.PI * 5) ** 2);
+    if (p.spr === 'petSquirrel' && !scene.float) yo = -Math.round(1.6 * Math.sin(p.anim * Math.PI * 4.5) ** 2);
+    if ((p.spr === 'petDuck' || p.spr === 'petPenguin' || p.spr === 'petSheep') && !scene.float) yo = -f;
   } else if (p.state === 'sit' && frames[2]) {
     f = frames[3] && (time + p.x * .04) % 2.8 < .28 ? 3 : 2;
   } else if (p.state === 'idle' && p.spr === 'petCapybara' && scene.id === 'pond' && p.y >= 163) {
@@ -1276,6 +1403,8 @@ function drawPetSprite(g, p) {
   else if (p.state === 'drag') yo = -5;
   /* 失重的场景（空间站）里宠物不落地：没有脚下的影子，自己上下轻轻地漂 */
   if (scene.float) yo += petFloatBob(p);
+  if (p.joyT > 0) yo -= Math.round(Math.abs(Math.sin(p.joyT * Math.PI * 3.5)) * 2.4);
+  if (p.munchT > 0) yo += Math.floor(p.munchT * 14) % 2;
   const own = p.interaction;
   if (own && !own.stop && (own.kind === 'nap' || own.kind === 'shelter') && frames[3]) f=3;
   /* 出现和隐藏时以脚底为锚点缩放，像从地里弹出来、缩回去 */
@@ -1441,6 +1570,8 @@ function render() {
     list.push({ y: it.def.fire ? it.def.y + 3 : it.def.y, it });
   }
   pets.forEach(p => list.push({ y: p.y, p }));
+  for (const tr of toyState.treats) list.push({ y: tr.y, tr });
+  for (const ball of toyState.balls) list.push({ y: ball.y, ball });
   if (scene === TOWN) {
     const { umbrella, takeaway, crowd } = fx.environment.life;
     for (const walker of [umbrella, takeaway, ...crowd]) if (walker) list.push({ y: walker.y, walker });
@@ -1460,6 +1591,8 @@ function render() {
       continue;
     }
     if (e.walker) { drawTownWalker(ctx, scene, e.walker); continue; }
+    if (e.tr) { drawToyTreat(ctx, e.tr); continue; }
+    if (e.ball) { drawToyBall(ctx, e.ball); continue; }
     if (e.p) { drawPet(e.p); continue; }
     const it = e.it, d = it.def;
     if (d.fire) {
@@ -1524,6 +1657,7 @@ function render() {
   drawLights(ctx, scene, time, itemById, nightK, dn ? dn.lit : 1, fx);
   scene.environment?.glow?.(ctx, fx, itemById, time, dn);
   if (fx.farm && dn.season.winter < .60) drawFarmFireflies(ctx, fx.farm.yard, time);
+  drawToyWishesAndHearts(ctx);
   if (hover && !dragPet) drawHoverOutline(ctx, hover);
   if (dragPet && moved) {
     const prop=petPropAt(Math.floor(state.px),Math.floor(state.py),true);
@@ -1669,10 +1803,13 @@ setSidebarOpen(!matchMedia('(max-width: 760px)').matches);
 sidebarToggle.addEventListener('click', () => setSidebarOpen(sidebarContent.hidden));
 immersiveToggle.addEventListener('click', () => setImmersive(!immersiveMode));
 
-/* 沉浸模式下：鼠标靠近左侧显现侧栏把手，进入右上角大致范围显现半透明退出按钮，离开后自动隐藏 */
+/* 沉浸模式下：左侧显现侧栏把手，右上角显现半透明退出按钮，右下角显现轻互动快捷胶囊，离开自动隐藏 */
 const EDGE_REVEAL_X = 72, EDGE_HIDE_X = 96;
 const EXIT_REVEAL_RIGHT = 160, EXIT_REVEAL_TOP = 96;
 const EXIT_HIDE_RIGHT = 190, EXIT_HIDE_TOP = 120;
+const TOY_REVEAL_RIGHT = 220, TOY_REVEAL_BOTTOM = 110;
+const TOY_HIDE_RIGHT = 260, TOY_HIDE_BOTTOM = 140;
+const toyDockEl = document.getElementById('toyDock');
 let touchEdgeTimer = 0, touchExitTimer = 0;
 window.addEventListener('pointermove', e => {
   if (!immersiveMode) return;
@@ -1684,10 +1821,16 @@ window.addEventListener('pointermove', e => {
     }
   }
   const fromRight = window.innerWidth - e.clientX;
+  const fromBottom = window.innerHeight - e.clientY;
   if (fromRight <= EXIT_REVEAL_RIGHT && e.clientY <= EXIT_REVEAL_TOP) {
     wrap.classList.add('exit-near');
   } else if ((fromRight > EXIT_HIDE_RIGHT || e.clientY > EXIT_HIDE_TOP) && !immersiveToggle.matches(':hover')) {
     wrap.classList.remove('exit-near');
+  }
+  if (fromRight <= TOY_REVEAL_RIGHT && fromBottom <= TOY_REVEAL_BOTTOM) {
+    wrap.classList.add('toy-near');
+  } else if ((fromRight > TOY_HIDE_RIGHT || fromBottom > TOY_HIDE_BOTTOM) && !toyDockEl?.matches(':hover')) {
+    wrap.classList.remove('toy-near');
   }
 });
 window.addEventListener('pointerdown', e => {
@@ -1709,7 +1852,7 @@ window.addEventListener('pointerdown', e => {
     wrap.classList.remove('exit-near');
   }
 });
-const clearImmersiveProximity = () => wrap.classList.remove('edge-near', 'exit-near');
+const clearImmersiveProximity = () => wrap.classList.remove('edge-near', 'exit-near', 'toy-near');
 document.documentElement.addEventListener('mouseleave', clearImmersiveProximity);
 window.addEventListener('blur', clearImmersiveProximity);
 
@@ -1728,13 +1871,20 @@ sidebarTabs.forEach((tab, index) => {
 document.getElementById('panel').addEventListener('keydown', e => {
   if (e.key !== 'Escape' || sidebarContent.hidden ||
       sidebarContent.querySelector(':is(.recording-picker:popover-open, select:open)') ||
-      soundHelp.matches(':popover-open') || themePopover.matches(':popover-open')) return;
+      soundHelp.matches(':popover-open') || themePopover.matches(':popover-open') ||
+      recipePopover?.matches(':popover-open') || sharePopover?.matches(':popover-open')) return;
   e.preventDefault();
   setSidebarOpen(false);
   sidebarToggle.focus();
 });
 window.addEventListener('keydown', e => {
-  if (e.defaultPrevented || e.key !== 'Escape' || !immersiveMode || !sidebarContent.hidden) return;
+  if (e.defaultPrevented || e.key !== 'Escape') return;
+  if (state.toy) {
+    e.preventDefault();
+    setToyMode(null);
+    return;
+  }
+  if (!immersiveMode || !sidebarContent.hidden) return;
   e.preventDefault();
   setImmersive(false);
   immersiveToggle.focus();
@@ -1762,10 +1912,32 @@ document.querySelectorAll('#mode button').forEach(b => b.addEventListener('click
 const clockDial = document.getElementById('clockDial');
 const clockLabel = document.getElementById('clockLabel');
 const clockIcon = document.getElementById('clockIcon');
+const clockModeEl = document.getElementById('clockMode');
 const dayMinutes = 24 * 60;
 let clockDrag = null;
 let clockMinutes = state.clock * 60;
 let clockTarget = clockMinutes;
+function realClockHour() {
+  const d = new Date();
+  return d.getHours() + d.getMinutes() / 60 + d.getSeconds() / 3600;
+}
+function setClockMode(mode, persist = true) {
+  if (!['fixed', 'realtime', 'flow'].includes(mode)) return;
+  state.clockMode = mode;
+  document.querySelectorAll('#clockMode button').forEach(b => b.setAttribute('aria-pressed', b.dataset.clockMode === mode));
+  if (mode === 'realtime' && scene?.daynight) {
+    clockTarget = clockMinutes + clockDelta(realClockHour() * 60 - clockMinutes);
+  }
+  if (persist) {
+    try { localStorage.setItem('wn-clock-mode', mode); } catch (e) { /* 忽略 */ }
+  }
+}
+document.querySelectorAll('#clockMode button').forEach(b => b.addEventListener('click', () => {
+  setClockMode(b.dataset.clockMode);
+  const tipMap = { fixed: '时钟已固定', realtime: '已同步设备真实时间', flow: '昼夜自动流转中（约 12 分钟一天）' };
+  showToast(tipMap[b.dataset.clockMode]);
+}));
+setClockMode(state.clockMode, false);
 function clockDelta(minutes) {
   const half = dayMinutes / 2;
   return ((minutes + half) % dayMinutes + dayMinutes) % dayMinutes - half;
@@ -1783,6 +1955,7 @@ clockDial.addEventListener('pointerdown', e => {
   clockDial.focus({ preventScroll: true });
   clockDial.setPointerCapture(e.pointerId);
   clockDial.classList.add('dragging');
+  if (state.clockMode !== 'fixed') setClockMode('fixed');
   clockDrag = { id: e.pointerId, position };
   clockTarget = clockMinutes + clockDelta(position - clockMinutes);
 });
@@ -1802,9 +1975,9 @@ for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) {
 }
 clockDial.addEventListener('keydown', e => {
   const step = { ArrowLeft: -5, ArrowDown: -5, ArrowRight: 5, ArrowUp: 5, PageDown: -60, PageUp: 60 }[e.key];
-  if (step !== undefined) setClock(state.clock + step / 60);
-  else if (e.key === 'Home') setClock(0);
-  else if (e.key === 'End') setClock(1439 / 60);
+  if (step !== undefined) { if (state.clockMode !== 'fixed') setClockMode('fixed'); setClock(state.clock + step / 60); }
+  else if (e.key === 'Home') { if (state.clockMode !== 'fixed') setClockMode('fixed'); setClock(0); }
+  else if (e.key === 'End') { if (state.clockMode !== 'fixed') setClockMode('fixed'); setClock(1439 / 60); }
   else return;
   e.preventDefault();
 });
@@ -1814,6 +1987,18 @@ function setClock(h) {
   applyClockMinutes(clockMinutes);
 }
 function updateClockMotion(dt) {
+  if (!clockDrag && scene?.daynight) {
+    if (state.clockMode === 'realtime') {
+      const target = realClockHour() * 60;
+      clockTarget = clockMinutes + clockDelta(target - clockMinutes);
+    } else if (state.clockMode === 'flow') {
+      /* 自动流转：每秒推进 2 分钟场景时间（约 12 分钟走完 24 小时），昼夜光影变化清晰又柔和 */
+      clockMinutes = (clockMinutes + dt * 2) % dayMinutes;
+      clockTarget = clockMinutes;
+      applyClockMinutes(clockMinutes);
+      return;
+    }
+  }
   if (clockMinutes === clockTarget) return;
   const remaining = clockTarget - clockMinutes;
   clockMinutes = Math.abs(remaining) < 0.5
@@ -1969,7 +2154,7 @@ const uiStyleButtons = document.querySelectorAll('#uiStyles button[data-ui-style
 const validUiStyles = new Set([...uiStyleButtons].map(b => b.dataset.uiStyle));
 function syncUiStyle() {
   const root = document.documentElement;
-  const style = validUiStyles.has(root.dataset.uiStyle) ? root.dataset.uiStyle : 'glass';
+  const style = validUiStyles.has(root.dataset.uiStyle) ? root.dataset.uiStyle : 'pixel';
   root.dataset.uiStyle = style;
   for (const button of uiStyleButtons) button.setAttribute('aria-pressed', button.dataset.uiStyle === style);
 }
@@ -2011,9 +2196,381 @@ function enterWorld() {
 }
 document.getElementById('enter').addEventListener('click', enterWorld);
 
-/* 支持用 #farm / #town / #camp 直接打开某个场景 */
+/* 支持用 #farm / #town / #camp 或 ?recipe=WN1-... 直接打开场景与配方 */
+const toastEl = document.getElementById('toast');
+let toastTimer = 0;
+function showToast(text) {
+  if (!toastEl || !text) return;
+  toastEl.textContent = text;
+  toastEl.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2300);
+}
+
+/* ---------- 双耳立体声场控制 ---------- */
+function setSpatialMode(mode, persist = true) {
+  if (!['mono', 'stereo', 'binaural'].includes(mode)) return;
+  state.spatial = mode;
+  document.querySelectorAll('#spatialMode button').forEach(b => b.setAttribute('aria-pressed', b.dataset.spatial === mode));
+  if (persist) {
+    try { localStorage.setItem('wn-spatial', mode); } catch (e) { /* 忽略 */ }
+  }
+}
+document.querySelectorAll('#spatialMode button').forEach(b => b.addEventListener('click', () => {
+  setSpatialMode(b.dataset.spatial);
+  const msg = { mono: '声场已切换为居中单声道', stereo: '已开启自然立体声像', binaural: '🎧 已开启双耳 3D 空间声场' };
+  showToast(msg[b.dataset.spatial]);
+}));
+setSpatialMode(state.spatial, false);
+
+/* ---------- 11 种轻互动小道具 + 左下角可展开快捷胶囊 ---------- */
+const toyTrayEl = document.getElementById('toyTray');
+const toyDockToggleEl = document.getElementById('toyDockToggle');
+const toyDockIconEl = document.getElementById('toyDockIcon');
+const toyDockLabelEl = document.getElementById('toyDockLabel');
+const toyDockClearEl = document.getElementById('toyDockClear');
+const petToyGridEl = document.getElementById('petToyGrid');
+
+function setToyTrayOpen(open) {
+  if (!toyTrayEl || !toyDockToggleEl) return;
+  toyTrayEl.hidden = !open;
+  toyDockToggleEl.setAttribute('aria-expanded', String(!!open));
+  toyDockEl?.classList.toggle('open', !!open);
+}
+
+function buildToyButtons() {
+  const makeBtn = (def, cls) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = cls;
+    b.dataset.toy = def.id;
+    b.setAttribute('aria-pressed', 'false');
+    b.title = def.hint;
+    b.innerHTML = `<svg class="icon" aria-hidden="true"><use href="#${def.icon}"/></svg><span>${def.name}</span>`;
+    b.addEventListener('click', () => setToyMode(def.id));
+    return b;
+  };
+  if (petToyGridEl) {
+    petToyGridEl.replaceChildren(...TOY_DEFS.map(d => makeBtn(d, 'toy-btn')));
+  }
+  if (toyTrayEl) {
+    toyTrayEl.replaceChildren(...TOY_DEFS.map(d => makeBtn(d, 'toy-dock-btn')));
+  }
+}
+buildToyButtons();
+
+toyDockToggleEl?.addEventListener('click', () => setToyTrayOpen(toyTrayEl.hidden));
+toyDockClearEl?.addEventListener('click', () => setToyMode(null));
+document.addEventListener('pointerdown', e => {
+  if (!toyTrayEl || toyTrayEl.hidden) return;
+  if (!toyDockEl?.contains(e.target)) setToyTrayOpen(false);
+});
+
+function setToyMode(toy) {
+  const next = state.toy === toy ? null : toy;
+  state.toy = next;
+  document.querySelectorAll('[data-toy]').forEach(b => b.setAttribute('aria-pressed', b.dataset.toy === next));
+  const def = next ? TOY_DEFS.find(t => t.id === next) : null;
+  if (toyDockIconEl) toyDockIconEl.setAttribute('href', '#' + (def ? def.icon : 'i-toolbox'));
+  if (toyDockLabelEl) toyDockLabelEl.textContent = def ? def.name : '小道具';
+  if (toyDockClearEl) toyDockClearEl.hidden = !def;
+  setToyTrayOpen(false);
+  if (!next) return;
+  /* 选中后立即来一次轻柔示例动作，马上看到效果！ */
+  const w = scene?.walk;
+  const cx = w ? lerp(w.x0, w.x1, 0.5) : W * 0.5;
+  const cy = w ? lerp(w.y0, w.y1, 0.55) : H * 0.72;
+  if (next === 'wish') launchSkyWish(undefined, undefined, state.dn);
+  else if (next === 'treat') tossToyTreat(cx + rand(-20, 20), cy + rand(-8, 8));
+  else if (next === 'ball') tossYarnBall(cx + rand(-24, 24), cy + rand(-8, 8), false);
+  else if (next === 'bubble') spawnSoapBubbles(cx, Math.max(40, cy - 26), 5);
+  else if (next === 'whistle') blowPetWhistle(cx, cy);
+  else if (next === 'lantern') releaseSkyLantern(cx + rand(-24, 24), Math.max(46, cy - 18), state.dn);
+  else if (next === 'sparkler') spawnSparklerBurst(cx, Math.max(42, cy - 20), true);
+  else if (next === 'firework') launchMiniFirework(rand(70, W - 70), rand(22, 62));
+  else if (next === 'bigfirework') launchBigFirework(rand(80, W - 80), rand(26, 56));
+  else if (next === 'breeze') triggerSeasonBreeze(W * 0.25, H * 0.42);
+  else if (next === 'chime') playToyChimeNote(cx, H * 0.42);
+}
+
+/* ---------- 心情配方 · 收藏 · 随机摇一摇 · 分享码 ---------- */
+const recipePopover = document.getElementById('recipePopover');
+const sharePopover = document.getElementById('sharePopover');
+const presetListEl = document.getElementById('presetList');
+const savedRecipeListEl = document.getElementById('savedRecipeList');
+const recipeNameInput = document.getElementById('recipeNameInput');
+const shareCodeOut = document.getElementById('shareCodeOut');
+const importRecipeInput = document.getElementById('importRecipeInput');
+let savedRecipes = loadSavedRecipes();
+
+function captureCurrentRecipe(name) {
+  const sounds = {};
+  const tracks = {};
+  for (const it of items) {
+    sounds[it.def.id] = [it.on ? 1 : 0, Math.round(it.vol * 100) / 100, it.pinned ? 1 : 0];
+    const group = recordingGroup(it.def);
+    if (group?.selected) tracks[it.def.id] = group.selected;
+  }
+  const petsMap = {};
+  for (const p of pets) {
+    petsMap[p.spr] = [p.on ? 1 : 0, Math.round(p.x), Math.round(p.y)];
+  }
+  const active = activePet();
+  return {
+    id: 'u-' + Date.now().toString(36),
+    name: (name || '').trim() || (scene.name + ' · ' + (scene.daynight ? dayPart(state.clock) : '此刻')),
+    scene: scene.id,
+    clock: Math.round(state.clock * 60) / 60,
+    season: Math.round(farmSeasonPosition(state.season)) % 4,
+    clockMode: state.clockMode,
+    mode: state.mode,
+    spatial: state.spatial,
+    volume: Math.round(state.volume * 100) / 100,
+    muted: !!state.muted,
+    roam: !!state.roam,
+    activePet: active ? active.spr : '',
+    planet: scene.id === 'space' ? fx.environment?.orbit?.current : undefined,
+    sounds,
+    tracks: Object.keys(tracks).length ? tracks : undefined,
+    pets: Object.keys(petsMap).length ? petsMap : undefined,
+  };
+}
+
+function applyRecipe(recipe, label) {
+  if (!recipe || !SCENES.some(s => s.id === recipe.scene)) {
+    showToast('无法识别该配方对应的场景');
+    return false;
+  }
+  if (scene?.id !== recipe.scene) loadScene(recipe.scene);
+  setClockMode(recipe.clockMode || 'fixed', false);
+  if (scene.daynight && Number.isFinite(recipe.clock) && state.clockMode !== 'realtime') setClock(recipe.clock);
+  if (scene.seasons && Number.isFinite(recipe.season)) {
+    state.season = seasonTarget = ((Math.round(recipe.season) % 4) + 4) % 4;
+    displayedSeason = -1;
+    syncSeason();
+  }
+  if (scene.id === 'space' && recipe.planet && fx.environment?.orbit && orbitDestinations[recipe.planet]) {
+    jumpOrbit(fx.environment.orbit, recipe.planet);
+  }
+  /* 还原声音全局设置：听觉模式、双耳声场、总音量与静音 */
+  if (recipe.mode) setMode(recipe.mode);
+  if (recipe.spatial) setSpatialMode(recipe.spatial, false);
+  if (Number.isFinite(recipe.volume) || typeof recipe.muted === 'boolean') {
+    if (Number.isFinite(recipe.volume)) state.volume = clamp(recipe.volume, 0, 1);
+    if (typeof recipe.muted === 'boolean') state.muted = recipe.muted;
+    syncMasterVolume(true);
+  }
+  /* 还原每个声源的音轨版本、独立音量、图钉固定与开关 */
+  let tracksChanged = false;
+  if (recipe.tracks) {
+    for (const it of items) {
+      const targetTrack = recipe.tracks[it.def.id];
+      const group = targetTrack && recordingGroup(it.def);
+      if (group && group.tracks.some(t => t.id === targetTrack) && group.selected !== targetTrack) {
+        group.selected = targetTrack;
+        try { localStorage.setItem(group.storageKey, group.selected); } catch (e) { /* 忽略 */ }
+        it.src?.beds.forEach(bed => bed.select?.(group.selected));
+        tracksChanged = true;
+      }
+    }
+  }
+  if (tracksChanged) buildMixer();
+  if (recipe.sounds) {
+    for (const it of items) {
+      const entry = recipe.sounds[it.def.id];
+      if (!entry) continue;
+      const [on, vol, pin] = entry;
+      if (Number.isFinite(vol)) {
+        it.vol = clamp(vol, 0, 1);
+        if (it.vol > 0) sourceVolumes[scene.id + ':' + it.def.id] = it.vol;
+      }
+      it.pinned = !!pin;
+      setItemOn(it, !!on, true);
+    }
+  }
+  /* 还原全部宠物设置：自由活动开关、每只宠物显示/位置、当前选中听觉宠物 */
+  if (typeof recipe.roam === 'boolean') {
+    state.roam = recipe.roam;
+    const roamInput = document.getElementById('roam');
+    if (roamInput) roamInput.checked = state.roam;
+  }
+  if (recipe.pets) {
+    for (const p of pets) {
+      const entry = recipe.pets[p.spr];
+      if (!entry) continue;
+      const [on, pxPos, pyPos] = entry;
+      setPetOn(p, !!on);
+      if (Number.isFinite(pxPos) && Number.isFinite(pyPos)) {
+        const s = settle(pxPos, pyPos);
+        standPet(p);
+        p.x = s.x; p.y = s.y; p.target = null; p.state = 'idle'; p.timer = rand(1.5, 3);
+      }
+    }
+  }
+  if (typeof recipe.activePet === 'string') {
+    if (recipe.activePet) {
+      const idx = pets.findIndex(p => p.spr === recipe.activePet && p.on);
+      if (idx >= 0) setActive(idx);
+    } else if (!activePet()) {
+      setActive(-1);
+    }
+    const act = activePet();
+    if (act) { state.ear.x = act.x; state.ear.y = act.y; }
+  }
+  if (label) showToast('✨ 已还原现场：' + label);
+  return true;
+}
+
+function renderSavedRecipes() {
+  if (!savedRecipeListEl) return;
+  savedRecipeListEl.innerHTML = '';
+  if (!savedRecipes.length) {
+    const empty = document.createElement('span');
+    empty.className = 'saved-empty';
+    empty.textContent = '暂无收藏，调好声音与宠物后点下方完整收藏';
+    savedRecipeListEl.appendChild(empty);
+    return;
+  }
+  const modeTxt = { pet: '宠物听觉', free: '手动音量' };
+  const spTxt = { mono: '居中', stereo: '立体声', binaural: '双耳3D' };
+  for (const r of savedRecipes) {
+    const chip = document.createElement('div');
+    chip.className = 'saved-chip';
+    const applyBtn = document.createElement('button');
+    applyBtn.type = 'button';
+    applyBtn.className = 'saved-chip-apply';
+    applyBtn.textContent = r.name;
+    const sceneMeta = SCENES.find(s => s.id === r.scene);
+    const onPets = r.pets ? Object.values(r.pets).filter(a => a[0]).length : null;
+    const parts = [
+      sceneMeta?.name || r.scene,
+      modeTxt[r.mode] || '',
+      spTxt[r.spatial] || '',
+      onPets !== null ? `${onPets}只宠物` : '',
+      Number.isFinite(r.volume) ? `音量${Math.round(r.volume * 100)}%` : '',
+    ].filter(Boolean);
+    applyBtn.title = parts.join(' · ');
+    applyBtn.addEventListener('click', () => {
+      applyRecipe(r, r.name);
+      if (recipePopover?.matches(':popover-open')) recipePopover.hidePopover();
+    });
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'saved-chip-del';
+    delBtn.setAttribute('aria-label', '删除' + r.name);
+    delBtn.textContent = '×';
+    delBtn.addEventListener('click', () => {
+      savedRecipes = savedRecipes.filter(x => x.id !== r.id);
+      saveSavedRecipes(savedRecipes);
+      renderSavedRecipes();
+    });
+    chip.append(applyBtn, delBtn);
+    savedRecipeListEl.appendChild(chip);
+  }
+}
+
+if (presetListEl) {
+  for (const preset of MOOD_PRESETS) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'preset-card';
+    btn.innerHTML = `<strong>${preset.name}</strong><small>${preset.tag}</small>`;
+    btn.addEventListener('click', () => {
+      applyRecipe(preset, preset.name);
+      if (recipePopover?.matches(':popover-open')) recipePopover.hidePopover();
+    });
+    presetListEl.appendChild(btn);
+  }
+}
+renderSavedRecipes();
+
+document.getElementById('saveRecipeBtn')?.addEventListener('click', () => {
+  const recipe = captureCurrentRecipe(recipeNameInput?.value);
+  savedRecipes.unshift(recipe);
+  saveSavedRecipes(savedRecipes);
+  if (recipeNameInput) recipeNameInput.value = '';
+  renderSavedRecipes();
+  showToast('💾 已收藏配方：' + recipe.name);
+});
+
+function shuffleMood() {
+  const pool = SCENES.filter(s => s.id !== scene?.id);
+  const picked = pool[Math.floor(Math.random() * pool.length)] || SCENES[0];
+  const slots = [7.5, 10.5, 14.5, 17.75, 20.5, 22.75];
+  const pickClock = slots[Math.floor(Math.random() * slots.length)];
+  const pickSeason = Math.floor(Math.random() * 4);
+  loadScene(picked.id);
+  if (scene.daynight) {
+    setClockMode('fixed', false);
+    setClock(pickClock);
+  }
+  if (scene.seasons) {
+    state.season = seasonTarget = pickSeason;
+    displayedSeason = -1;
+    syncSeason();
+  }
+  /* 随机组合 2~4 个有层次的声源，保证声音自然不吵杂 */
+  const shuffled = [...items].sort(() => Math.random() - 0.5);
+  const activeCount = Math.min(items.length, Math.max(2, Math.min(4, Math.ceil(items.length * 0.5))));
+  shuffled.forEach((it, idx) => {
+    const on = idx < activeCount;
+    it.vol = on ? Math.round(rand(0.45, 0.92) * 100) / 100 : it.vol;
+    if (on) sourceVolumes[scene.id + ':' + it.def.id] = it.vol;
+    setItemOn(it, on, true);
+  });
+  const seasonTxt = scene.seasons ? farmSeasons[pickSeason].name + ' · ' : '';
+  const timeTxt = scene.daynight ? dayPart(pickClock) + ' · ' : '';
+  showToast('🎲 ' + seasonTxt + timeTxt + scene.name);
+}
+document.getElementById('shuffleButton')?.addEventListener('click', shuffleMood);
+
+function refreshShareCode() {
+  if (!shareCodeOut || !scene) return;
+  shareCodeOut.value = encodeRecipeCode(captureCurrentRecipe());
+}
+sharePopover?.addEventListener('toggle', e => { if (e.newState === 'open') refreshShareCode(); });
+
+async function copyText(text, okMsg) {
+  try {
+    await navigator.clipboard.writeText(text);
+    showToast(okMsg);
+  } catch (e) {
+    shareCodeOut?.select();
+    try { document.execCommand('copy'); showToast(okMsg); } catch (err) { showToast('请手动选中上方分享码复制'); }
+  }
+}
+document.getElementById('copyRecipeCode')?.addEventListener('click', () => {
+  refreshShareCode();
+  copyText(shareCodeOut.value, '🔗 已复制氛围分享码');
+});
+document.getElementById('copyRecipeLink')?.addEventListener('click', () => {
+  refreshShareCode();
+  const url = new URL(location.href);
+  url.searchParams.set('recipe', shareCodeOut.value);
+  url.hash = '#' + scene.id;
+  copyText(url.toString(), '🔗 已复制配方分享链接');
+});
+document.getElementById('importRecipeBtn')?.addEventListener('click', () => {
+  const decoded = decodeRecipeCode(importRecipeInput?.value);
+  if (!decoded) {
+    showToast('分享码格式无效，请检查后重试');
+    return;
+  }
+  if (applyRecipe(decoded, '好友配方')) {
+    if (importRecipeInput) importRecipeInput.value = '';
+    if (sharePopover?.matches(':popover-open')) sharePopover.hidePopover();
+  }
+});
+
 bindMomentControls();
 loadScene(SCENES.some(s => s.id === location.hash.slice(1)) ? location.hash.slice(1) : 'farm');
+{
+  const recipeParam = new URLSearchParams(location.search).get('recipe');
+  if (recipeParam) {
+    const decoded = decodeRecipeCode(recipeParam);
+    if (decoded) applyRecipe(decoded, '分享配方');
+  }
+}
 if (location.search.includes('nogate')) {
   /* 截图核对用：&raw=倍数 表示只显示画布本身（见 style.css 的 html.raw） */
   const rm = location.search.match(/raw=(\d+)/);
@@ -2108,7 +2665,7 @@ if (location.search.includes('nogate')) {
         const d = state.dn;
         rep.push(h + '→d' + d.day.toFixed(2) + ' sun' + d.sun.x.toFixed(0) + ',' + d.sun.y.toFixed(0) + 'k' + d.sun.k.toFixed(2)
           + ' moon' + d.moon.x.toFixed(0) + ',' + d.moon.y.toFixed(0) + 'k' + d.moon.k.toFixed(2)
-          + ' ' + d.shadow.src + d.shadow.x.toFixed(0) + 'a' + d.shadow.alpha.toFixed(2) + ' sub=' + (document.getElementById('sceneSub').textContent));
+          + ' ' + d.shadow.src + d.shadow.x.toFixed(0) + 'a' + d.shadow.alpha.toFixed(2) + ' sub=' + (state.sub || ''));
       }
       /* 放晴后再测一次白天：没有雨的时候太阳应该完整可见、影子最浓 */
       if (weather) { setItemOn(weather, false); run(330); }

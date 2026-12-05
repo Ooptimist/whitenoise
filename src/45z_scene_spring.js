@@ -66,6 +66,8 @@ springSubmerged.g.fillRect(0,0,32,20);
 const springTowelAnchor={
   petB:[0,0],petRabbit:[1,1],petCorgi:[3,1],petRedPanda:[4,0],
   petHedgehog:[2,3],petFerret:[4,1],petDuck:[1,0],petCapybara:[3,0],
+  petPanda:[2,0],petFox:[3,0],petPenguin:[0,0],petSquirrel:[3,1],
+  petOtter:[3,0],petSheep:[3,1],petFrog:[1,1],petTit:[2,0],petTurtle:[5,3],
 };
 
 function springWaterAt(x,y) {

@@ -347,7 +347,7 @@ function drawRoofPigeon(g,x,y,face,t) {
 }
 
 const KITE_ROOF={
-  id:'kiteroof',name:'盛夏屋顶风筝台',seed:725,pageBg:'#a6b4aa',defaultClock:12.25,daynight:true,groundY:132,
+  id:'kiteroof',name:'盛夏风筝台',seed:725,pageBg:'#a6b4aa',defaultClock:12.25,daynight:true,groundY:132,
   subs:{cloth:['屋顶有风','风暂歇']},
   stream:false,walkBehind:true,nightMax:.41,horizon:x=>bambooProfile(roofLine,x),paintClouds:FARM.paintClouds,
   skyGradient:{dry:roofSkyStops,wet:roofSkyStops,y1:106},

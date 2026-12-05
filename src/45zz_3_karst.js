@@ -255,7 +255,7 @@ function paintKarst(g,R,_dry,only) {
 }
 
 const KARST={
-  id:'karst',name:'钟乳石洞与地下河',seed:452,pageBg:'#3c5660',defaultClock:18.6,daynight:true,indoor:true,groundY:145,
+  id:'karst',name:'溶洞地下河',seed:452,pageBg:'#3c5660',defaultClock:18.6,daynight:true,indoor:true,groundY:145,
   subs:{water:['地下河流','洞底静水']},
   castShadows:false,nightMax:.23,stream:false,walkBehind:true,
   nightC:{caveAbyss:'#18202e',caveVoid:'#242838',caveFar:'#394453',caveDepth:'#2a3b50',caveSlate:'#414a5d',

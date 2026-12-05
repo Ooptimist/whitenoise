@@ -14,8 +14,8 @@
   root.dataset.theme = mode === 'system' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : mode;
   let savedStyle;
   try { savedStyle = localStorage.getItem('wn-ui-style'); } catch (e) {}
-  const validStyles = ['glass', 'pixel', 'journal', 'studio', 'synth', 'clay'];
-  root.dataset.uiStyle = validStyles.includes(savedStyle) ? savedStyle : 'glass';
+  const validStyles = ['pixel', 'glass', 'journal', 'studio', 'synth', 'clay'];
+  root.dataset.uiStyle = validStyles.includes(savedStyle) ? savedStyle : 'pixel';
 }
 </script>
 <style>
@@ -71,6 +71,23 @@
   <symbol id="i-expand" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
   <symbol id="i-compress" viewBox="0 0 24 24"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></symbol>
   <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+  <symbol id="i-sparkle" viewBox="0 0 24 24"><path d="m12 3 1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3Zm6 13 .8 2.2L21 19l-2.2.8L18 22l-.8-2.2L15 19l2.2-.8L18 16ZM6 16l.6 1.4L8 18l-1.4.6L6 20l-.6-1.4L4 18l1.4-.6L6 16Z"/></symbol>
+  <symbol id="i-shuffle" viewBox="0 0 24 24"><path d="M16 3h5v5M4 20 21 3M21 16v5h-5m-1-6 6 6M4 4l5 5"/></symbol>
+  <symbol id="i-share" viewBox="0 0 24 24"><circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="m8.2 10.8 7.6-4.6m-7.6 7 7.6 4.6"/></symbol>
+  <symbol id="i-headphones" viewBox="0 0 24 24"><path d="M4 14v-2a8 8 0 0 1 16 0v2"/><rect x="3" y="14" width="4" height="6" rx="1.5"/><rect x="17" y="14" width="4" height="6" rx="1.5"/></symbol>
+  <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20.5 4.8 13.4a4.7 4.7 0 0 1 6.7-6.6L12 7.3l.5-.5a4.7 4.7 0 0 1 6.7 6.6L12 20.5Z"/></symbol>
+  <symbol id="i-cookie" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9 3.5 3.5 0 0 1-3.5-3.5 3.5 3.5 0 0 1-3.5-3.5A3.5 3.5 0 0 1 12 3Z"/><path d="M8.5 10.5h.01M10 15.5h.01M15 14h.01M12.5 11.5h.01" stroke-width="2.6"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="m14.5 4.5 1.8 3.7 4 .6-2.9 2.8.7 4-3.6-1.9-3.6 1.9.7-4-2.9-2.8 4-.6 1.8-3.7ZM3 20l5-5m-3 0 2-2"/></symbol>
+  <symbol id="i-ball" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M5.5 8.5c4 1 8.5 3.5 12 7.5M8 4.8c2.5 3.5 3.5 8.5 2.5 14.4M17.8 6.8C15 10 10.5 12.2 4.5 13"/></symbol>
+  <symbol id="i-bubble" viewBox="0 0 24 24"><circle cx="10" cy="13" r="6"/><circle cx="18" cy="7" r="3"/><path d="M7.5 10.8a3 3 0 0 1 2.2-1.8"/></symbol>
+  <symbol id="i-whistle" viewBox="0 0 24 24"><path d="M4 13a5 5 0 1 0 10 0v-1h6v-3h-8.5A5 5 0 0 0 4 13Zm9-4v3M16 4l1.5 2M20 6l-1 1.5"/></symbol>
+  <symbol id="i-lantern" viewBox="0 0 24 24"><path d="M8 5h8l2 5-2 7H8l-2-7 2-5Zm1 12h6M12 17v3m-2-10h4"/></symbol>
+  <symbol id="i-wand" viewBox="0 0 24 24"><path d="M4 20 15 9m0-5v3m0 5v3m-5-5h3m5 0h3m-8.5-3.5 2 2m5 5 2 2"/></symbol>
+  <symbol id="i-firework" viewBox="0 0 24 24"><path d="M12 3v5m0 8v5M3 12h5m8 0h5M5.6 5.6l3.5 3.5m5.8 5.8 3.5 3.5m0-12.8-3.5 3.5m-5.8 5.8-3.5 3.5"/></symbol>
+  <symbol id="i-bigfirework" viewBox="0 0 24 24"><path d="M12 2v4m0 12v4M2 12h4m12 0h4M4.9 4.9l2.9 2.9m8.4 8.4 2.9 2.9m0-14.2-2.9 2.9m-8.4 8.4-2.9 2.9"/><circle cx="12" cy="12" r="2.5"/><path d="M9.5 4.2h.01M14.5 19.8h.01M19.8 9.5h.01M4.2 14.5h.01" stroke-width="2.6"/></symbol>
+  <symbol id="i-breeze" viewBox="0 0 24 24"><path d="M3 9h12a3 3 0 1 0-3-3M3 14h15a3 3 0 1 1-3 3M3 19h8"/></symbol>
+  <symbol id="i-music" viewBox="0 0 24 24"><path d="M9 18V6l11-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/></symbol>
+  <symbol id="i-toolbox" viewBox="0 0 24 24"><path d="M12 3 14 8l5 2-5 2-2 5-2-5-5-2 5-2 2-5ZM18 15l1 2.5L21.5 18.5 19 19.5 18 22l-1-2.5-2.5-1 2.5-1 1-2.5Z"/></symbol>
 </svg>
 <div id="wrap" inert>
   <aside id="panel" aria-label="侧栏控制">
@@ -83,7 +100,14 @@
         <span class="scene-badge" aria-hidden="true">
           <svg class="icon"><use id="sceneIcon" href="#i-farm"/></svg>
         </span>
-        <div class="scene-meta"><span id="sceneName"></span><span id="sceneSub"></span></div>
+        <div class="scene-meta"><span id="sceneName"></span></div>
+      </div>
+      <div class="master-volume" role="group" aria-label="总音量控制">
+        <button class="bar-button" id="mute" type="button" aria-label="静音" aria-pressed="false" title="静音">
+          <svg class="icon" aria-hidden="true"><use id="muteIcon" href="#i-speaker"/></svg>
+        </button>
+        <input type="range" id="vol" min="0" max="100" value="80" aria-label="总音量">
+        <span id="volValue" aria-hidden="true">80%</span>
       </div>
       <button class="bar-button" id="themeButton" type="button" popovertarget="themePopover"
               aria-label="界面设置" title="界面设置">
@@ -107,13 +131,13 @@
         <div class="popover-section">
           <span id="styleLabel" class="popover-label">控件风格</span>
           <div id="uiStyles" role="group" aria-labelledby="styleLabel">
+            <button class="style-option" type="button" data-ui-style="pixel" aria-pressed="true">
+              <span class="style-swatch swatch-pixel" aria-hidden="true"></span>
+              <span class="style-info"><strong>像素掌机</strong><small>复古实体手感</small></span>
+            </button>
             <button class="style-option" type="button" data-ui-style="glass" aria-pressed="false">
               <span class="style-swatch swatch-glass" aria-hidden="true"></span>
               <span class="style-info"><strong>森屿磨砂</strong><small>细腻磨砂质感</small></span>
-            </button>
-            <button class="style-option" type="button" data-ui-style="pixel" aria-pressed="false">
-              <span class="style-swatch swatch-pixel" aria-hidden="true"></span>
-              <span class="style-info"><strong>像素掌机</strong><small>复古实体手感</small></span>
             </button>
             <button class="style-option" type="button" data-ui-style="journal" aria-pressed="false">
               <span class="style-swatch swatch-journal" aria-hidden="true"></span>
@@ -148,6 +172,48 @@
         </button>
       </div>
       <section class="drawer" id="scenePanel" role="tabpanel" aria-labelledby="sceneButton">
+        <div id="recipeBar" role="group" aria-label="心情配方与分享">
+          <button class="recipe-pill" id="recipeButton" type="button" popovertarget="recipePopover" title="心情配方预设与收藏">
+            <svg class="icon" aria-hidden="true"><use href="#i-sparkle"/></svg><span>心情配方</span>
+          </button>
+          <button class="recipe-pill" id="shuffleButton" type="button" title="随机抽一组场景、时段与声音">
+            <svg class="icon" aria-hidden="true"><use href="#i-shuffle"/></svg><span>摇一摇</span>
+          </button>
+          <button class="recipe-pill" id="shareButton" type="button" popovertarget="sharePopover" title="导出或导入氛围分享码">
+            <svg class="icon" aria-hidden="true"><use href="#i-share"/></svg><span>分享码</span>
+          </button>
+        </div>
+        <div id="recipePopover" popover>
+          <div class="popover-section">
+            <span class="popover-label">精选心情配方</span>
+            <div id="presetList" class="recipe-grid"></div>
+          </div>
+          <div class="popover-section">
+            <span class="popover-label">我的收藏配方</span>
+            <div id="savedRecipeList" class="saved-recipe-list"></div>
+            <div class="recipe-save-row">
+              <input id="recipeNameInput" type="text" maxlength="20" placeholder="给当前氛围起个名字…" aria-label="配方名称">
+              <button id="saveRecipeBtn" type="button">收藏当前</button>
+            </div>
+          </div>
+        </div>
+        <div id="sharePopover" popover>
+          <div class="popover-section">
+            <span class="popover-label">当前氛围分享码</span>
+            <input id="shareCodeOut" type="text" readonly aria-label="当前氛围分享码">
+            <div class="share-actions">
+              <button id="copyRecipeCode" type="button">复制分享码</button>
+              <button id="copyRecipeLink" type="button">复制链接</button>
+            </div>
+          </div>
+          <div class="popover-section">
+            <span class="popover-label">导入好友配方</span>
+            <div class="recipe-save-row">
+              <input id="importRecipeInput" type="text" placeholder="粘贴 WN1-… 或链接" aria-label="导入配方码">
+              <button id="importRecipeBtn" type="button">加载</button>
+            </div>
+          </div>
+        </div>
         <div class="map-scroll">
           <nav id="tabs" aria-label="全部场景"></nav>
         </div>
@@ -178,17 +244,14 @@
               </span>
             </div>
           </div>
+          <div id="clockMode" role="group" aria-label="时间流逝模式">
+            <button type="button" data-clock-mode="fixed" aria-pressed="true" title="保持选定时刻不变">固定</button>
+            <button type="button" data-clock-mode="realtime" aria-pressed="false" title="同步设备当前真实时间">现实时间</button>
+            <button type="button" data-clock-mode="flow" aria-pressed="false" title="昼夜缓慢自然流转（约12分钟一天）">自动流转</button>
+          </div>
         </div>
       </section>
       <section class="drawer" id="soundPanel" role="tabpanel" aria-labelledby="controlsButton" hidden>
-        <div class="master-volume">
-          <label for="vol">总音量</label>
-          <input type="range" id="vol" min="0" max="100" value="80">
-          <span id="volValue" aria-hidden="true">80%</span>
-          <button class="bar-button" id="mute" aria-label="静音" aria-pressed="false" title="静音">
-            <svg class="icon" aria-hidden="true"><use id="muteIcon" href="#i-speaker"/></svg>
-          </button>
-        </div>
         <section class="sound-options" aria-labelledby="soundHeading">
           <div class="sound-heading">
             <h2 id="soundHeading"><svg class="icon" aria-hidden="true"><use href="#i-wave"/></svg>环境音</h2>
@@ -201,6 +264,14 @@
           <div id="mode" role="group" aria-label="听觉模式">
             <button data-m="pet" title="宠物靠近哪里，哪里的声音就大">宠物听觉</button>
             <button data-m="free" title="每个声音的音量由你调节">手动音量</button>
+          </div>
+          <div id="spatialRow">
+            <span class="spatial-label"><svg class="icon" aria-hidden="true"><use href="#i-headphones"/></svg>空间声场</span>
+            <div id="spatialMode" role="group" aria-label="双耳立体声场">
+              <button type="button" data-spatial="mono" aria-pressed="false" title="单声道居中，适合外放或单耳佩戴">居中</button>
+              <button type="button" data-spatial="stereo" aria-pressed="false" title="自然左右立体声像">立体声</button>
+              <button type="button" data-spatial="binaural" aria-pressed="true" title="双耳宽声场 + 远近空气衰减与轻微空间混响，推荐佩戴耳机">双耳3D</button>
+            </div>
           </div>
           <p id="hint" popover></p>
           <div id="mixer"></div>
@@ -220,6 +291,11 @@
         <label class="setting-row">
           <span>自由活动</span><input type="checkbox" id="roam" checked>
         </label>
+        <div class="toy-section" role="group" aria-label="轻互动小道具">
+          <span class="toy-heading">轻互动道具（12种）</span>
+          <div id="petToyGrid" class="toy-buttons"></div>
+          <p class="toy-hint">点击宠物可直接抚摸 · 点击毛线球可收回 · 右键空地抛零食 / 右键天空许愿</p>
+        </div>
         <details class="moment-options">
           <summary><svg class="icon" aria-hidden="true"><use href="#i-pet"/></svg>宠物互动</summary>
           <div class="moment-row">
@@ -241,17 +317,29 @@
       <canvas id="view" width="320" height="180"></canvas>
       <div id="orbitControls" role="group" aria-label="行星跃迁" hidden></div>
       <div id="tip"><span id="tipName"></span><span id="tipAction"></span></div>
+      <div id="toast" role="status" aria-live="polite"></div>
     </div>
   </main>
   <button id="immersiveToggle" type="button" aria-pressed="false" aria-label="进入沉浸模式" title="进入沉浸模式">
     <svg class="icon" aria-hidden="true"><use id="immersiveIcon" href="#i-expand"/></svg>
     <span id="immersiveLabel">沉浸</span>
   </button>
+  <div id="toyDock" role="group" aria-label="右下角快捷轻互动">
+    <div id="toyTray" hidden></div>
+    <div class="toy-capsule-row">
+      <button id="toyDockToggle" type="button" aria-expanded="false" aria-controls="toyTray" title="展开全部 12 种轻互动小道具">
+        <svg class="icon" aria-hidden="true"><use id="toyDockIcon" href="#i-toolbox"/></svg>
+        <span id="toyDockLabel">小道具</span>
+      </button>
+      <button id="toyDockClear" type="button" hidden aria-label="退出当前道具模式" title="退出当前道具 (Esc)">×</button>
+    </div>
+  </div>
 </div>
 <div id="gate">
   <div class="card">
+    <span class="gate-badge">PIXEL WHITE NOISE</span>
     <h1>像素白噪音</h1>
-    <p>十七个像素场景，多种可以叠加的环境音。<br>带上你的宠物，走到声音旁边去。</p>
+    <p>二十八个像素场景，十八只像素小宠，多种可叠加的环境音。<br>带上你的宠物，走到声音旁边去。</p>
     <button id="enter">点击进入</button>
   </div>
 </div>

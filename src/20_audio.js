@@ -39,12 +39,21 @@ const AE = {
   gain(v) { const n = this.ctx.createGain(); n.gain.value = v; return n; },
   osc(type, f) { const n = this.ctx.createOscillator(); n.type = type; n.frequency.value = f; return n; },
 
-  /* 单个声源：所有声音经过 gain(距离) -> pan(左右) 再进入总线 */
+  /* 单个声源：gain(距离) -> air(远近空气高频衰减) -> pan(双耳立体声) -> bus，并按距离混入轻微空间混响 */
   createSource(def) {
     const C = this.ctx;
     const gain = C.createGain(); gain.gain.value = 0;
+    const air = C.createBiquadFilter();
+    air.type = 'lowpass';
+    air.frequency.value = 20000;
+    air.Q.value = 0.5;
     const pan = C.createStereoPanner();
-    gain.connect(pan); pan.connect(this.bus);
+    const space = C.createGain(); space.gain.value = 0;
+    gain.connect(air);
+    air.connect(pan);
+    pan.connect(this.bus);
+    pan.connect(space);
+    space.connect(this.verb);
     const stops = [];
     const group = recordingGroup(def);
     const usesRadioTuning = def.bed?.includes('cabinRadio');
@@ -56,16 +65,44 @@ const AE = {
         const recording = a.recording && createRecordedAccent(gain, stops, a.recording);
         return { ...a, play: recording?.play, next: C.currentTime + rand(0.5, 2.5) };
       });
-    return { gain, pan, stops, beds, acc, state: {} };
+    return { gain, air, pan, space, stops, beds, acc, state: {} };
   },
   destroySource(src) {
     src.stops.forEach(n => { try { n.stop(); } catch (e) { /* 已停止 */ } });
-    src.gain.disconnect(); src.pan.disconnect();
+    src.gain.disconnect();
+    if (src.air) src.air.disconnect();
+    src.pan.disconnect();
+    if (src.space) src.space.disconnect();
   },
-  setSource(src, level, pan) {
+  setSource(src, level, pan, spatial = 'binaural', prox = 1) {
     const t = this.ctx.currentTime;
     src.gain.gain.setTargetAtTime(level, t, 0.1);
-    src.pan.pan.setTargetAtTime(pan, t, 0.1);
+    src.pan.pan.setTargetAtTime(pan, t, 0.08);
+    if (src.air) {
+      /* 双耳3D模式下：越远声音高频越柔和、空间混响越轻盈，耳机里更有纵深感 */
+      const far = clamp(1 - prox, 0, 1);
+      const headShadow = Math.abs(pan) * 0.28;
+      const cutoff = spatial === 'binaural'
+        ? lerp(20000, 4200, clamp(far * 0.78 + headShadow * 0.45, 0, 1))
+        : spatial === 'stereo' ? lerp(20000, 11000, far * 0.5) : 20000;
+      src.air.frequency.setTargetAtTime(cutoff, t, 0.12);
+    }
+    if (src.space) {
+      const send = spatial === 'binaural' ? clamp((1 - prox) * 0.24 + Math.abs(pan) * 0.06, 0, 0.28)
+        : spatial === 'stereo' ? clamp((1 - prox) * 0.09, 0, 0.1) : 0;
+      src.space.gain.setTargetAtTime(send, t, 0.14);
+    }
+  },
+  playPannedAccent(name, x = W / 2, arg) {
+    if (!this.ctx || !ACCENTS[name]) return;
+    const t = this.ctx.currentTime;
+    const panner = this.ctx.createStereoPanner();
+    const spatial = state?.spatial || 'binaural';
+    const panVal = spatial === 'mono' ? 0 : clamp((x / W - 0.5) * 1.7, -0.92, 0.92) * (spatial === 'binaural' ? 1 : 0.65);
+    panner.pan.setValueAtTime(panVal, t);
+    panner.connect(this.bus);
+    ACCENTS[name](panner, t, arg);
+    setTimeout(() => { try { panner.disconnect(); } catch (e) {} }, 2600);
   },
 };
 
@@ -734,4 +771,79 @@ const ACCENTS = {
   coin(out, t) { blip(out, t, 2200, 2200, 0.05, 0.3, 'square'); blip(out, t + 0.35, 2640, 2400, 0.12, 0.3); blip(out, t + 0.5, 1980, 1980, 0.1, 0.2); },
   squeak(out, t) { blip(out, t, 900, 1300, 0.12, 0.12, 'sawtooth'); blip(out, t + 0.2, 1100, 800, 0.12, 0.1, 'sawtooth'); },
   coo(out, t) { blip(out, t, 330, 300, 0.2, 0.16, 'triangle'); blip(out, t + 0.22, 310, 290, 0.22, 0.12, 'triangle'); },
+  /* 轻互动小道具音效：抚摸宠物 / 抛小零食 / 吃零食 / 天空许愿 */
+  petHappy(out, t) {
+    for (let i = 0; i < 3; i++) burst(out, t + i * 0.065, 0.048, 0.22, 210, 1.1, 'lowpass');
+    blip(out, t + 0.02, 520, 740, 0.09, 0.12, 'triangle');
+    blip(out, t + 0.11, 680, 920, 0.11, 0.10, 'sine');
+  },
+  treatToss(out, t) {
+    blip(out, t, 340, 620, 0.09, 0.11, 'sine');
+    burst(out, t + 0.02, 0.06, 0.12, 1500, 1.2);
+  },
+  treatMunch(out, t) {
+    burst(out, t, 0.032, 0.22, 1850, 1.8);
+    burst(out, t + 0.09, 0.036, 0.19, 1550, 1.6);
+    blip(out, t + 0.17, 587, 880, 0.10, 0.11, 'triangle');
+  },
+  wishStar(out, t, night = true) {
+    const notes = night ? [659.25, 783.99, 987.77, 1318.51, 1567.98] : [587.33, 739.99, 880, 1174.66, 1479.98];
+    notes.forEach((f, i) => {
+      tone(out, t + i * 0.075, f, 1.35 - i * 0.12, 0.095 - i * 0.011, [1, 2.01], 0.95);
+    });
+    burst(out, t, 0.18, 0.06, 4200, 0.8, 'highpass');
+  },
+  ballBounce(out, t, k = 1) {
+    const s = clamp(k, 0.25, 1);
+    blip(out, t, 180 + s * 90, 95, 0.075, 0.18 * s, 'sine');
+    burst(out, t, 0.028, 0.11 * s, 680, 1.1, 'lowpass');
+  },
+  bubbleBlow(out, t) {
+    burst(out, t, 0.14, 0.08, 2400, 1.4, 'bandpass');
+    blip(out, t + 0.03, 520, 960, 0.09, 0.07, 'sine');
+    blip(out, t + 0.09, 680, 1220, 0.08, 0.06, 'sine');
+  },
+  bubblePop(out, t) {
+    blip(out, t, 760, 1480, 0.032, 0.14, 'sine');
+    burst(out, t, 0.022, 0.09, 2800, 2.1, 'bandpass');
+  },
+  whistleCall(out, t) {
+    tone(out, t, 1046.5, 0.16, 0.13, [1, 2], 0.25);
+    tone(out, t + 0.15, 1318.5, 0.28, 0.14, [1, 2], 0.35);
+  },
+  lanternLaunch(out, t) {
+    burst(out, t, 0.36, 0.09, 520, 0.9, 'bandpass');
+    tone(out, t + 0.05, 392, 0.75, 0.07, [1, 2], 0.65);
+  },
+  sparklerTouch(out, t) {
+    const scale = [1046.5, 1174.66, 1318.51, 1567.98, 1760, 2093];
+    const f = scale[Math.floor(Math.random() * scale.length)];
+    tone(out, t, f, 0.34, 0.055, [1, 2.7], 0.5);
+    burst(out, t, 0.04, 0.04, 4600, 1.5, 'highpass');
+  },
+  fireworkBoom(out, t) {
+    blip(out, t, 320, 960, 0.24, 0.05, 'sine');
+    burst(out, t + 0.26, 0.28, 0.22, 240, 0.8, 'lowpass');
+    burst(out, t + 0.28, 0.55, 0.10, 2200, 0.7, 'bandpass');
+    tone(out, t + 0.26, 118, 0.6, 0.14, [1, 1.5], 0.8);
+  },
+  bigFireworkBoom(out, t) {
+    blip(out, t, 260, 1120, 0.34, 0.065, 'sine');
+    burst(out, t + 0.36, 0.48, 0.36, 170, 0.75, 'lowpass');
+    tone(out, t + 0.36, 86, 1.05, 0.24, [1, 1.48], 1.1);
+    burst(out, t + 0.39, 0.95, 0.16, 1950, 0.65, 'bandpass');
+    for (let i = 0; i < 6; i++) {
+      burst(out, t + 0.72 + i * 0.085 + rand(0, 0.03), 0.035, 0.075, rand(2600, 4400), 1.8, 'bandpass');
+    }
+  },
+  breezeSweep(out, t) {
+    burst(out, t, 0.65, 0.13, 980, 0.85, 'bandpass');
+    burst(out, t + 0.14, 0.55, 0.09, 1750, 1.1, 'bandpass');
+  },
+  chimePlay(out, t, idx = 0) {
+    const pentatonic = [523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1174.66, 1318.51, 1567.98];
+    const f = pentatonic[clamp(Math.round(idx), 0, pentatonic.length - 1)];
+    tone(out, t, f, 1.45, 0.15, [1, 2, 3.01], 0.75);
+    blip(out, t, f * 2, f, 0.035, 0.05, 'triangle');
+  },
 };
