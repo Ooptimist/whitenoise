@@ -12,6 +12,10 @@
   const mode = saved === 'dark' || saved === 'light' ? saved : 'system';
   root.dataset.themeMode = mode;
   root.dataset.theme = mode === 'system' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : mode;
+  let savedStyle;
+  try { savedStyle = localStorage.getItem('wn-ui-style'); } catch (e) {}
+  const validStyles = ['glass', 'pixel', 'journal', 'studio', 'synth', 'clay'];
+  root.dataset.uiStyle = validStyles.includes(savedStyle) ? savedStyle : 'glass';
 }
 </script>
 <style>
@@ -63,6 +67,9 @@
   <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v6m0 4h.01"/></symbol>
   <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="m10 3-.7 2.6-2 .9-2.4-1.1-2 3.4 2.1 1.8v2.8l-2.1 1.8 2 3.4 2.4-1.1 2 .9.7 2.6h4l.7-2.6 2-.9 2.4 1.1 2-3.4-2.1-1.8v-2.8l2.1-1.8-2-3.4-2.4 1.1-2-.9L14 3z"/></symbol>
   <symbol id="i-system" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M12 17v4m-4 0h8"/></symbol>
+  <symbol id="i-scenes" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
+  <symbol id="i-expand" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
+  <symbol id="i-compress" viewBox="0 0 24 24"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></symbol>
   <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
 </svg>
 <div id="wrap" inert>
@@ -73,38 +80,71 @@
     </button>
     <div class="sidebar-top">
       <div class="scene-heading">
-        <svg class="icon" aria-hidden="true"><use id="sceneIcon" href="#i-farm"/></svg>
-        <div><span id="sceneName"></span><span id="sceneSub"></span></div>
+        <span class="scene-badge" aria-hidden="true">
+          <svg class="icon"><use id="sceneIcon" href="#i-farm"/></svg>
+        </span>
+        <div class="scene-meta"><span id="sceneName"></span><span id="sceneSub"></span></div>
       </div>
       <button class="bar-button" id="themeButton" type="button" popovertarget="themePopover"
               aria-label="界面设置" title="界面设置">
         <svg class="icon" aria-hidden="true"><use href="#i-gear"/></svg>
       </button>
       <div id="themePopover" popover>
-        <span id="themeLabel">界面主题</span>
-        <div id="themeModes" role="group" aria-labelledby="themeLabel">
-          <button class="bar-button" type="button" data-theme-mode="dark" aria-label="夜晚" title="夜晚" aria-pressed="false">
-            <svg class="icon" aria-hidden="true"><use href="#i-moon"/></svg>
-          </button>
-          <button class="bar-button" type="button" data-theme-mode="light" aria-label="白天" title="白天" aria-pressed="false">
-            <svg class="icon" aria-hidden="true"><use href="#i-sun"/></svg>
-          </button>
-          <button class="bar-button" type="button" data-theme-mode="system" aria-label="跟随系统" title="跟随系统" aria-pressed="false">
-            <svg class="icon" aria-hidden="true"><use href="#i-system"/></svg>
-          </button>
+        <div class="popover-section">
+          <span id="themeLabel" class="popover-label">明暗模式</span>
+          <div id="themeModes" role="group" aria-labelledby="themeLabel">
+            <button class="bar-button" type="button" data-theme-mode="dark" aria-label="夜晚" title="夜晚" aria-pressed="false">
+              <svg class="icon" aria-hidden="true"><use href="#i-moon"/></svg>
+            </button>
+            <button class="bar-button" type="button" data-theme-mode="light" aria-label="白天" title="白天" aria-pressed="false">
+              <svg class="icon" aria-hidden="true"><use href="#i-sun"/></svg>
+            </button>
+            <button class="bar-button" type="button" data-theme-mode="system" aria-label="跟随系统" title="跟随系统" aria-pressed="false">
+              <svg class="icon" aria-hidden="true"><use href="#i-system"/></svg>
+            </button>
+          </div>
+        </div>
+        <div class="popover-section">
+          <span id="styleLabel" class="popover-label">控件风格</span>
+          <div id="uiStyles" role="group" aria-labelledby="styleLabel">
+            <button class="style-option" type="button" data-ui-style="glass" aria-pressed="false">
+              <span class="style-swatch swatch-glass" aria-hidden="true"></span>
+              <span class="style-info"><strong>森屿磨砂</strong><small>细腻磨砂质感</small></span>
+            </button>
+            <button class="style-option" type="button" data-ui-style="pixel" aria-pressed="false">
+              <span class="style-swatch swatch-pixel" aria-hidden="true"></span>
+              <span class="style-info"><strong>像素掌机</strong><small>复古实体手感</small></span>
+            </button>
+            <button class="style-option" type="button" data-ui-style="journal" aria-pressed="false">
+              <span class="style-swatch swatch-journal" aria-hidden="true"></span>
+              <span class="style-info"><strong>暖木手账</strong><small>奶油治愈暖色</small></span>
+            </button>
+            <button class="style-option" type="button" data-ui-style="studio" aria-pressed="false">
+              <span class="style-swatch swatch-studio" aria-hidden="true"></span>
+              <span class="style-info"><strong>极简悬浮</strong><small>克制画廊风</small></span>
+            </button>
+            <button class="style-option" type="button" data-ui-style="synth" aria-pressed="false">
+              <span class="style-swatch swatch-synth" aria-hidden="true"></span>
+              <span class="style-info"><strong>工业合成器</strong><small>金属实体推子</small></span>
+            </button>
+            <button class="style-option" type="button" data-ui-style="clay" aria-pressed="false">
+              <span class="style-swatch swatch-clay" aria-hidden="true"></span>
+              <span class="style-info"><strong>软陶捏捏</strong><small>Q弹软3D拟态</small></span>
+            </button>
+          </div>
         </div>
       </div>
     </div>
     <div id="sidebarContent">
       <div class="sidebar-tabs" role="tablist" aria-label="侧栏内容">
-        <button class="bar-button" id="sceneButton" type="button" role="tab" aria-controls="scenePanel" aria-selected="true">
-          地图选择场景
+        <button class="bar-button" id="sceneButton" type="button" role="tab" aria-controls="scenePanel" aria-selected="true" title="地图选择场景">
+          <svg class="icon" aria-hidden="true"><use href="#i-scenes"/></svg><span>场景</span>
         </button>
-        <button class="bar-button" id="controlsButton" type="button" role="tab" aria-controls="soundPanel" aria-selected="false" tabindex="-1">
-          声音与设置
+        <button class="bar-button" id="controlsButton" type="button" role="tab" aria-controls="soundPanel" aria-selected="false" tabindex="-1" title="声音与设置">
+          <svg class="icon" aria-hidden="true"><use href="#i-wave"/></svg><span>声音</span>
         </button>
-        <button class="bar-button" id="petButton" type="button" role="tab" aria-controls="petPanel" aria-selected="false" tabindex="-1">
-          选择宠物
+        <button class="bar-button" id="petButton" type="button" role="tab" aria-controls="petPanel" aria-selected="false" tabindex="-1" title="选择宠物">
+          <svg class="icon" aria-hidden="true"><use href="#i-pet"/></svg><span>宠物</span>
         </button>
       </div>
       <section class="drawer" id="scenePanel" role="tabpanel" aria-labelledby="sceneButton">
@@ -144,6 +184,7 @@
         <div class="master-volume">
           <label for="vol">总音量</label>
           <input type="range" id="vol" min="0" max="100" value="80">
+          <span id="volValue" aria-hidden="true">80%</span>
           <button class="bar-button" id="mute" aria-label="静音" aria-pressed="false" title="静音">
             <svg class="icon" aria-hidden="true"><use id="muteIcon" href="#i-speaker"/></svg>
           </button>
@@ -199,9 +240,13 @@
     <div id="stage">
       <canvas id="view" width="320" height="180"></canvas>
       <div id="orbitControls" role="group" aria-label="行星跃迁" hidden></div>
+      <div id="tip"><span id="tipName"></span><span id="tipAction"></span></div>
     </div>
   </main>
-  <div id="tip"><span id="tipName"></span><span id="tipAction"></span></div>
+  <button id="immersiveToggle" type="button" aria-pressed="false" aria-label="进入沉浸模式" title="进入沉浸模式">
+    <svg class="icon" aria-hidden="true"><use id="immersiveIcon" href="#i-expand"/></svg>
+    <span id="immersiveLabel">沉浸</span>
+  </button>
 </div>
 <div id="gate">
   <div class="card">

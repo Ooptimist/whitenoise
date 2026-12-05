@@ -1576,6 +1576,11 @@ const sidebarContent = document.getElementById('sidebarContent');
 const sidebarTabs = [...sidebarContent.querySelectorAll('[role="tab"]')];
 const soundHelp = document.getElementById('hint');
 const themePopover = document.getElementById('themePopover');
+const immersiveToggle = document.getElementById('immersiveToggle');
+const immersiveIcon = document.getElementById('immersiveIcon');
+const immersiveLabel = document.getElementById('immersiveLabel');
+let immersiveMode = false;
+let sidebarBeforeImmersive = true;
 
 function closeSidebarPopovers() {
   soundHelp.hidePopover();
@@ -1589,6 +1594,26 @@ function setSidebarOpen(open) {
   sidebarToggle.setAttribute('aria-expanded', open);
   sidebarToggle.title = open ? '收起侧栏' : '展开侧栏';
   sidebarToggle.setAttribute('aria-label', sidebarToggle.title);
+  if (open || !immersiveMode) wrap.classList.remove('edge-near');
+}
+
+function setImmersive(on) {
+  const next = !!on;
+  if (immersiveMode === next) return;
+  immersiveMode = next;
+  wrap.classList.toggle('immersive', immersiveMode);
+  wrap.classList.remove('edge-near');
+  immersiveToggle.setAttribute('aria-pressed', immersiveMode);
+  immersiveToggle.title = immersiveMode ? '退出沉浸模式 (Esc)' : '进入沉浸模式';
+  immersiveToggle.setAttribute('aria-label', immersiveToggle.title);
+  immersiveIcon.setAttribute('href', immersiveMode ? '#i-compress' : '#i-expand');
+  immersiveLabel.textContent = immersiveMode ? '退出沉浸' : '沉浸';
+  if (immersiveMode) {
+    sidebarBeforeImmersive = !sidebarContent.hidden;
+    setSidebarOpen(false);
+  } else {
+    setSidebarOpen(sidebarBeforeImmersive);
+  }
 }
 
 function selectSidebarTab(selected) {
@@ -1603,6 +1628,32 @@ function selectSidebarTab(selected) {
 
 setSidebarOpen(!matchMedia('(max-width: 760px)').matches);
 sidebarToggle.addEventListener('click', () => setSidebarOpen(sidebarContent.hidden));
+immersiveToggle.addEventListener('click', () => setImmersive(!immersiveMode));
+
+/* 沉浸模式下：鼠标靠近页面左侧才以低透明度显现收缩把手，离开后自动隐藏 */
+const EDGE_REVEAL_X = 72, EDGE_HIDE_X = 96;
+let touchEdgeTimer = 0;
+window.addEventListener('pointermove', e => {
+  if (!immersiveMode || !sidebarContent.hidden) return;
+  if (e.clientX <= EDGE_REVEAL_X) {
+    wrap.classList.add('edge-near');
+  } else if (e.clientX > EDGE_HIDE_X && !sidebarToggle.matches(':hover')) {
+    wrap.classList.remove('edge-near');
+  }
+});
+window.addEventListener('pointerdown', e => {
+  if (e.pointerType !== 'touch' || !immersiveMode || !sidebarContent.hidden) return;
+  clearTimeout(touchEdgeTimer);
+  if (e.clientX <= 48) {
+    wrap.classList.add('edge-near');
+    touchEdgeTimer = setTimeout(() => wrap.classList.remove('edge-near'), 3000);
+  } else if (e.target !== sidebarToggle && !sidebarToggle.contains(e.target)) {
+    wrap.classList.remove('edge-near');
+  }
+});
+document.documentElement.addEventListener('mouseleave', () => wrap.classList.remove('edge-near'));
+window.addEventListener('blur', () => wrap.classList.remove('edge-near'));
+
 sidebarTabs.forEach((tab, index) => {
   tab.addEventListener('click', () => selectSidebarTab(tab));
   tab.addEventListener('keydown', e => {
@@ -1622,6 +1673,12 @@ document.getElementById('panel').addEventListener('keydown', e => {
   e.preventDefault();
   setSidebarOpen(false);
   sidebarToggle.focus();
+});
+window.addEventListener('keydown', e => {
+  if (e.defaultPrevented || e.key !== 'Escape' || !immersiveMode || !sidebarContent.hidden) return;
+  e.preventDefault();
+  setImmersive(false);
+  immersiveToggle.focus();
 });
 
 SCENES.forEach(s => {
@@ -1789,9 +1846,16 @@ function syncSeason() {
   seasonIcon.setAttribute('href', '#' + season.icon);
 }
 const volumeInput = document.getElementById('vol');
+const volumeValue = document.getElementById('volValue');
 const muteButton = document.getElementById('mute');
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
 let volumeAnimation = 0;
+function applyVolumeDisplay(value) {
+  volumeInput.value = value;
+  const pct = Math.round(clamp(value, 0, 100));
+  volumeInput.style.setProperty('--vol', pct + '%');
+  if (volumeValue) volumeValue.textContent = pct + '%';
+}
 function syncMasterVolume(animate = false) {
   cancelAnimationFrame(volumeAnimation);
   const target = state.muted ? 0 : state.volume * 100;
@@ -1800,16 +1864,17 @@ function syncMasterVolume(animate = false) {
     const start = performance.now();
     const tick = now => {
       const progress = clamp((now - start) / 220, 0, 1);
-      volumeInput.value = lerp(from, target, progress * progress * (3 - 2 * progress));
+      applyVolumeDisplay(lerp(from, target, progress * progress * (3 - 2 * progress)));
       if (progress < 1) volumeAnimation = requestAnimationFrame(tick);
     };
     volumeAnimation = requestAnimationFrame(tick);
-  } else volumeInput.value = target;
+  } else applyVolumeDisplay(target);
   document.getElementById('muteIcon').setAttribute('href', state.muted ? '#i-muted' : '#i-speaker');
   muteButton.title = state.muted ? '取消静音' : '静音';
   muteButton.setAttribute('aria-pressed', state.muted);
   AE.setVolume(state.volume, state.muted);
 }
+applyVolumeDisplay(state.volume * 100);
 volumeInput.addEventListener('input', () => {
   const volume = volumeInput.valueAsNumber / 100;
   if (!state.muted || volume > 0) {
@@ -1840,6 +1905,39 @@ for (const button of themeButtons) {
 }
 systemTheme.addEventListener('change', syncTheme);
 syncTheme();
+
+const uiStyleButtons = document.querySelectorAll('#uiStyles button[data-ui-style]');
+const validUiStyles = new Set([...uiStyleButtons].map(b => b.dataset.uiStyle));
+function syncUiStyle() {
+  const root = document.documentElement;
+  const style = validUiStyles.has(root.dataset.uiStyle) ? root.dataset.uiStyle : 'glass';
+  root.dataset.uiStyle = style;
+  for (const button of uiStyleButtons) button.setAttribute('aria-pressed', button.dataset.uiStyle === style);
+}
+for (const button of uiStyleButtons) {
+  button.addEventListener('click', () => {
+    const style = button.dataset.uiStyle;
+    document.documentElement.dataset.uiStyle = style;
+    syncUiStyle();
+    try { localStorage.setItem('wn-ui-style', style); } catch (err) { /* 忽略 */ }
+  });
+}
+{
+  const qs = new URLSearchParams(location.search);
+  const queryStyle = qs.get('style');
+  if (queryStyle && validUiStyles.has(queryStyle)) document.documentElement.dataset.uiStyle = queryStyle;
+  const queryTheme = qs.get('theme');
+  if (queryTheme === 'dark' || queryTheme === 'light' || queryTheme === 'system') {
+    document.documentElement.dataset.themeMode = queryTheme;
+    syncTheme();
+  }
+  if (qs.get('collapsed') === '1') setSidebarOpen(false);
+  if (qs.get('immersive') === '1') {
+    setImmersive(true);
+    if (qs.get('edge') === '1') wrap.classList.add('edge-near');
+  }
+}
+syncUiStyle();
 function enterWorld() {
   if (!AE.ctx) {
     AE.init();
