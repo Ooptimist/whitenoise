@@ -209,7 +209,7 @@ const POND = {
     { id: 'frogs', name: '荷塘蛙鸣', x: 145, y: 112, r: 84, base: .6, bed: [], accents: [{ type: 'croak', every: 1.9 }], color: '#a7f070',
       npc: { kind: 'frog', at: pondFrogPads.map(([x, y]) => [x, y]), perch: true }, ripple: false, tip: ['点击让它们入睡', '点击叫醒它们'] },
     { id: 'cicada', name: '树上蝉鸣', x: leanPondWillowX(54, 125), y: 125, r: 74, base: .5, bed: ['cicada'], accents: [], color: '#a49476',
-      present: fx => fx.season.summer < .5,
+      present: fx => fx.season.summer >= .5,
       npc: { kind: 'cicada', at: [[52, 119], [57, 138]].map(([x, y]) => [leanPondWillowX(x, y), y]), perch: true },
       ripple: false, fade: .6, tip: ['点击让蝉停下来', '点击让蝉叫起来'] },
     { id: 'wheel', name: '灌溉水车', x: pondWheel.x, y: pondWheel.y, r: 96, base: .6, bed: ['wheel'], accents: [{ type: 'wheel', every: .85 }],

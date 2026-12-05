@@ -52,6 +52,11 @@ function sceneReel(g,x,y,r,angle,[dark,mid,edge],spokes=5) {
 
 function sceneMomentAccent(name,item) {
   if(!item?.on||!item.src||!AE.ctx||state.muted)return;
+  const accent=item.src.acc.find(candidate=>candidate.type===name);
+  if(accent&&(accent.recording||item.def.recording?.oneShot)) {
+    playSourceAccent(item,name,AE.ctx.currentTime+.02);
+    return;
+  }
   ACCENTS[name](item.src.gain,AE.ctx.currentTime+.02);
 }
 

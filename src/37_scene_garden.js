@@ -307,8 +307,6 @@ const GARDEN = {
       accents: [{ type: 'cricket', every: 7.8 }], color: '#8fa171', ripple: false,
       activeWhen: (fx, state) => daylight(state.clock) < .48 && fx.rainI < .28,
       hit: { x: 140, y: 85, w: 13, h: 8 }, tip: ['关闭暮虫声', '打开暮虫声'] },
-    { id: 'gardenSteps', name: '砂地与踏石脚步', x: 218, y: 128, ambient: true, base: .44, bed: [], accents: [], color: '#c6c5b6',
-      hit: false },
   ],
   pets: scenePetSpawns([150, 112], [256, 150], [86, 123], [218, 156],
     [33, 160], [125, 117], [230, 116], [290, 166], [265, 170]),

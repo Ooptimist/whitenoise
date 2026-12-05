@@ -51,39 +51,46 @@ function updateSeaFishing(fishing, motor, waves, t, dt) {
 }
 
 function playShoreSound(item, strength) {
-  if (!item.on || !item.src || item.level < .012) return;
-  ACCENTS[item.def.id](item.src.gain, AE.ctx.currentTime + .025, strength);
+  if (!item.on || !item.src || item.level < (freeMode() ? .001 : .012)) return;
+  if (item.def.recording?.oneShot === false) return;
+  const start = AE.ctx.currentTime + .025;
+  const play = item.src.beds[0]?.play;
+  if (play) play(start);
+  else ACCENTS[item.def.id](item.src.gain, start, strength);
 }
 
 function updateShoreSounds(e, byId, t, dt) {
   const sound = e.sound;
+  const manual = freeMode();
   for (const name of ['pebbles', 'bell', 'grass', 'canvas']) sound[name] = Math.max(0, sound[name] - dt);
   sound.bellWait -= dt;
   sound.grassWait -= dt;
   sound.canvasWait -= dt;
+  sound.pebblesWait -= dt;
   const waves = byId.waves, swell = seaBuoySwell(t);
   const wet = waves.on && shoreWaterY(seaShingle.x, t, waves.vis) > seaShingle.y - .1;
-  if (!wet && sound.shingleCovered && waves.on) {
+  if (manual ? byId.shorePebbles.on && sound.pebblesWait <= 0 : !wet && sound.shingleCovered && waves.on) {
     sound.pebbles = .89;
+    if (manual) sound.pebblesWait = rand(4.5, 7);
     playShoreSound(byId.shorePebbles, .88);
   }
   sound.shingleCovered = wet;
-  if (waves.on && waves.vis > .5 && swell > .86 && sound.lastSwell <= .86 && sound.bellWait <= 0) {
+  const buoyMoving = waves.on && waves.vis > .5 && swell > .86 && sound.lastSwell <= .86;
+  if (sound.bellWait <= 0 && (manual ? byId.buoyBell.on : buoyMoving)) {
     sound.bell = .82;
     sound.bellWait = rand(9, 15);
     playShoreSound(byId.buoyBell, .91);
   }
   sound.lastSwell = swell;
   const wind = Math.abs(e.wind);
-  if (!byId.wind.on) return;
-  if (wind > .32 && sound.grassWait <= 0) {
+  if (byId.wind.on && wind > .32 && sound.grassWait <= 0) {
     sound.grass = 1.08;
     sound.grassWait = rand(4.1, 7.2);
     playShoreSound(byId.beachGrass, clamp(.46 + wind * .58, 0, 1));
   }
-  if (wind > .46 && sound.canvasWait <= 0) {
+  if (sound.canvasWait <= 0 && (manual ? byId.canvasFlap.on : byId.wind.on && wind > .46)) {
     sound.canvas = .68;
-    sound.canvasWait = rand(5.5, 9);
+    sound.canvasWait = rand(7, 10);
     playShoreSound(byId.canvasFlap, clamp(.38 + wind * .6, 0, 1));
   }
 }

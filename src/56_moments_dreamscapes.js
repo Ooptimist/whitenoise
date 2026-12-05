@@ -20,7 +20,10 @@ sceneMoments.glowgrove=[
       const bounce=Math.sin(Math.PI*clamp((u-.39)/.14,0,1))*7;
       return {dx:up*3,dy:-up*37+bounce,shadow:up<.2};
     },
-    events:[[.39,()=>{fx.environment.sporesAt=time;playMomentAccent('snowDust');}]],
+    events:[[.39,()=>{
+      fx.environment.sporesAt=time;
+      playScenePropSound({id:'aurora-powder-rustle-01',gain:1.21},null,AE.bus);
+    }]],
     front(g,u){
       const spread=(u-.39)/.54;
       if(spread<0||spread>1)return;
@@ -39,7 +42,7 @@ sceneMoments.clocktower=[
   momentDefinition('wind-the-small-clock','给小钟上弦','宠物靠近上弦摇柄，小钟重新走起来。',[[296,156,-1]],[],{
     duration:4.9,gestures:['reach'],preview:{clock:16.05,focus:[222,98,311,163]},
     events:[[.28,()=>sceneMomentAccent('clockTeeth',itemById.gears)],
-      [.57,()=>{fx.environment.smallStarted=true;playMomentAccent('clockBeat');}]],
+      [.57,()=>{fx.environment.smallStarted=true;playScenePropSound({id:'cabin-clock-01',gain:.12},null,AE.bus);}]],
     front(g,u) {
       if(u>.54&&u<.83)momentAccent(g,270,113,(u-.54)/.29,PAL.clockGold,6);
     },
@@ -53,7 +56,7 @@ sceneMoments.glasshall=[
       const e=fx.environment;
       e.bookFlipAt=time;
       e.bookPage=(e.bookPage+1)%hallBookLeaves.length;
-      playMomentAccent('printPaperToy');
+      playCabinPropSound('page');
     }]],
   }),
   momentDefinition('follow-stained-light','找一块彩色阳光','宠物看着彩色光斑，走到相邻的光影里坐一会儿。',[[149,151,1]],[],{

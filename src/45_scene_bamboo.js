@@ -20,7 +20,7 @@ const BAMBOO={
   wind:false,rain:false,stream:false,daynight:true,groundY:bambooGroundY,dynamicHover:true,
   skyGradient:{...FARM.skyGradient,y1:101},
   horizon:x=>bambooProfile(bambooRidges[0],x),
-  paintClouds(g,t,dn){FARM.paintClouds(g,t,dn,0);},
+  paintClouds:FARM.paintClouds,
   nightC:Object.assign(dimAll(bambooNightTones,.54),{
     lt:'#ffd98a',bm1:'#46604c',bambooHaze:'#425f66',bambooRidge:'#385860',bambooFar:'#304e56',
     bambooWater:'#254754',bambooWaterDeep:'#1b3747',bambooWaterRim:'#2e5360',bambooWaterLight:'#527779',

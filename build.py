@@ -20,8 +20,21 @@ shop_murmurs = {
     for p in sorted((SRC / "audio").glob("*.m4a"))
 }
 
+recordings = {
+    p.stem: base64.b64encode(p.read_bytes()).decode("ascii")
+    for p in sorted((SRC / "audio").glob("*.mp3"))
+    if p.stem.startswith((
+        "rain-", "campfire-", "chicken-coop-", "doghouse-", "farm-", "town-",
+        "camp-", "sea-", "cabin-", "garden-", "study-", "pond-", "train-",
+        "space-", "airship-", "laundry-", "bamboo-", "greenhouse-", "hotspring-",
+        "nightferry-", "deep-", "printshop-", "karst-", "projection-", "weatherstation-",
+        "watermill-", "aurora-", "glowgrove-", "clocktower-", "glasshall-", "kiteroof-",
+    ))
+}
+
 html = html.replace("/*@@style*/", css)
 html = html.replace("/*@@scripts*/", "const scenePreviews = " + json.dumps(thumbnails) + ";\n"
+                    + "const recordings = " + json.dumps(recordings) + ";\n"
                     + "const shopMurmurs = " + json.dumps(shop_murmurs) + ";\n" + scripts)
 assert not re.search(r"/\*@@", html), "still has placeholders"
 

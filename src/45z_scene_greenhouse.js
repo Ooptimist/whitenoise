@@ -14,6 +14,7 @@ const glassGrowLamps = [[87,45],[234,49]];
 const glassPotA = [160,134], glassTray = [160,135];
 const glassBasketPlants=[[24,67,862],[110,58,972],[209,55,312],[309,72,507]];
 const glassRainBarrel=[127,127];
+const glassMistDuration=1.36;
 const glassBenchSeats=[51,77].map((x,i)=>({caster:'glassBench',x,y:156,approach:{x,y:170},
   hit:[x-8,150,x+8,164],facing:i?-1:1}));
 const glassSeedBed=[247,151];
@@ -505,7 +506,7 @@ const GREENHOUSE={
   sources:[
     {id:'vent',name:'循环风机',x:277,y:66,r:139,base:.45,bed:['fan'],accents:[],hit:{x:263,y:53,w:28,h:26},color:'#8cb9a7',fade:1.1},
     {id:'drip',name:'叶尖滴水',x:245,y:95,r:120,base:.41,bed:[],accents:[{type:'glassLeafDrip',every:2.4}],hit:{x:231,y:82,w:31,h:25},color:'#87c3a3',petReact:false},
-    {id:'mist',name:'喷雾阀',x:69,y:78,r:131,base:.4,bed:[],accents:[{type:'greenhouseMist',every:15}],hit:{x:15,y:73,w:87,h:11},color:'#c6e1ce',petReact:false},
+    {id:'mist',name:'喷雾阀',x:69,y:78,r:131,base:.4,bed:[],accents:[{type:'greenhouseMist',every:15,recordingOffset:.12}],hit:{x:15,y:73,w:87,h:11},color:'#c6e1ce',petReact:false},
     {id:'grow',name:'育苗灯',x:87,y:46,r:142,base:.17,bed:['hum'],accents:[],hit:{x:73,y:39,w:29,h:12},color:'#f1bc7d',ripple:false},
     {id:'rainBarrel',name:'雨链落水',x:127,y:122,r:115,base:.28,bed:[],accents:[{type:'glassChainDrop',every:3.4}],
       activeWhen:fx=>fx.rainI>.20,color:'#81b8a9',petReact:false,ripple:false},
@@ -550,13 +551,13 @@ const GREENHOUSE={
       if(v>.35 && v<.8)px(g,x,y+Math.round(14*((v-.35)/.45)**2),i%2?PAL.glassPale:PAL.glassReflection);
       if(v>.8)rect(g,x-1,y+14,3,1,PAL.glassBasin);
     }
-    const mist=byId.mist.vis;
-    if(mist>.14) {
-      const phase=((t+1.5)%15)/15;
-      if(phase<.34)for(const [i,x] of [54,79].entries())for(let j=0;j<32;j++) {
+    const mist=byId.mist;
+    if(mist.on&&mist.vis>.14&&mist.bT>0) {
+      const strength=mist.vis*smooth01(mist.bT/.55);
+      for(const [i,x] of [54,79].entries())for(let j=0;j<32;j++) {
         const spread=((t*.75+j*.17+i*.35)%1);
         const y=84+spread*21,dx=Math.sin(j*8.13)*spread*12;
-        if((j%11)*.08<mist*(1-phase*2.6))px(g,x+dx,y,j%2?PAL.glassPale:PAL.glassReflection);
+        if((j%11)*.08<strength)px(g,x+dx,y,j%2?PAL.glassPale:PAL.glassReflection);
       }
     }
     const barrel=byId.rainBarrel;

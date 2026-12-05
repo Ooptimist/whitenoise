@@ -46,12 +46,17 @@ const AE = {
     const pan = C.createStereoPanner();
     gain.connect(pan); pan.connect(this.bus);
     const stops = [];
-    const beds = (def.bed || []).map(b => BEDS[b](gain, stops, def));
-    return {
-      gain, pan, stops, beds,
-      acc: (def.accents || []).map(a => ({ ...a, next: C.currentTime + rand(0.5, 2.5) })),
-      state: {},
-    };
+    const group = recordingGroup(def);
+    const usesRadioTuning = def.bed?.includes('cabinRadio');
+    const beds = group && !usesRadioTuning ? [createRecordingBed(gain, stops, group)]
+      : (def.bed || []).map(b => BEDS[b](gain, stops, def));
+    const acc = (def.accents || [])
+      .filter(a => def.recording?.oneShot !== false || def.spots || a.recording || a.keepAnimation)
+      .map(a => {
+        const recording = a.recording && createRecordedAccent(gain, stops, a.recording);
+        return { ...a, play: recording?.play, next: C.currentTime + rand(0.5, 2.5) };
+      });
+    return { gain, pan, stops, beds, acc, state: {} };
   },
   destroySource(src) {
     src.stops.forEach(n => { try { n.stop(); } catch (e) { /* 已停止 */ } });
@@ -246,12 +251,15 @@ const BEDS = {
   cabinRadio(out, stops, def) {
     const station = AE.gain(0);
     chain(station, AE.filt('highpass', 400), AE.filt('lowpass', 1850), out);
-    BEDS.shopMurmur(station, stops, def);
+    const group = recordingGroup(def);
+    const recorded = group ? createRecordingBed(station, stops, group) : null;
+    if (!recorded) BEDS.shopMurmur(station, stops, def);
     const noise = AE.noise(), filter = AE.filt('bandpass', 1750, 1.1), tuning = AE.gain(.08);
     chain(noise, filter, tuning, out);
     noise.start();
     stops.push(noise);
     return {
+      select: recorded?.select,
       tune(duration) {
         const t = AE.ctx.currentTime;
         station.gain.cancelScheduledValues(t);
@@ -556,20 +564,6 @@ const ACCENTS = {
   studyCorridorStep(out, t, { wet, strength }) {
     burst(out, t, .138, .102 * strength, wet ? 437 : 380, .65, 'lowpass');
     if (wet) burst(out, t + .027, .078, .041 * strength, 780, .87);
-  },
-  gardenFoot(out, t, { stone, wet } = {}) {
-    burst(out, t, stone ? .072 : .115, stone ? .16 : .11, stone ? 430 : 1560, .9);
-    if (wet > .23) burst(out, t + .025, .076, .06 * wet, 1150, .8);
-  },
-  cluck(out, t) {
-    const n = randi(1, 3);
-    for (let i = 0; i < n; i++) {
-      const tt = t + i * rand(0.13, 0.2), f = rand(650, 950);
-      const o = AE.osc('square', f), bp = AE.filt('bandpass', f * 1.4, 3), g = env(tt, 0.008, 0.5, 0.12);
-      o.frequency.setValueAtTime(f, tt);
-      o.frequency.exponentialRampToValueAtTime(f * 0.45, tt + 0.1);
-      chain(o, bp, g, out); o.start(tt); o.stop(tt + 0.15);
-    }
   },
   bark(out, t) {
     const n = randi(1, 2);

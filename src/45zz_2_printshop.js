@@ -417,7 +417,7 @@ const PRINTSHOP={
     {id:'type',name:'活字碰响',x:65,y:95,base:.3,r:117,bed:[],accents:[{type:'pressType',every:6}],hit:{x:28,y:85,w:73,h:35},color:'#978277'},
     {id:'paper',name:'晾纸沙沙',x:268,y:48,base:.26,r:141,bed:[],accents:[{type:'page',every:7.5}],color:'#cabb93',petReact:false},
     {id:'lamp',name:'老台灯低鸣',x:144,y:91,base:.145,r:115,bed:['hum'],accents:[],color:'#e9ba76',ripple:false},
-    {id:'clock',name:'摆钟滴答',x:171,y:49,base:.19,r:122,bed:['printClock'],accents:[],color:'#ba9a6d',ripple:false},
+    {id:'clock',name:'摆钟滴答',x:171,y:49,base:.19,r:122,bed:[],accents:[{type:'tick',every:.5/.85,steady:true}],color:'#ba9a6d',ripple:false},
     {id:'rain',name:'雨敲窗棂',x:80,y:52,base:.44,ambient:true,bed:['glassRain'],accents:[],color:'#9bbccb',fade:1,defaultOn:false},
   ],
   lights:[{x:151,y:109,r:26,rx:30,ry:16,item:'lamp',soft:true,a:.65}],

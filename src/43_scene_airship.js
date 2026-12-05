@@ -124,8 +124,10 @@ const AIRSHIP = {
   rain:false, wind:false, daynight:true, groundY:148, nightMax:.31, dynamicHover:true,
   skyGradient:{dry:airshipSky,wet:airshipSky,y0:0,y1:91},
   horizon:x=>airshipHorizonAt(x,fx.environment.travel),
-  paintClouds(g,t,dn) {
+  paintClouds(g,t,dn,cover) {
     drawAirshipBackdrop(g,t,dn,fx.environment,itemById.thunder.on?itemById.thunder.flashT:0);
+    if(cover>.25)FARM.paintClouds(g,t*.8,dn,cover*.72);
+    drawAirshipDistantRain(g,fx,t);
     drawAirshipBalloon(g,t,fx.windI,dn.table);
   },
   environment:{

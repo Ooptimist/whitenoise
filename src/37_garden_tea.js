@@ -51,7 +51,7 @@ function pourGardenTea(e) {
   if (cup < 0) return;
   e.teaPourCup = cup;
   e.tea = gardenTeaPourTime;
-  if (AE.ctx) ACCENTS.gardenTea(AE.bus, AE.ctx.currentTime + .02);
+  playGardenPropSound('gardenTea');
 }
 
 function updateGardenTeaGuests(dt, e, pets) {

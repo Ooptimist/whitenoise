@@ -10,6 +10,15 @@
   momentImages.workshopFilm=c;
 }
 
+function playPrintPaper() {
+  playScenePropSound({...cabinPropRecordings.page,gain:.42},null,AE.bus);
+}
+
+function playPrintType() {
+  const track=printshopRecordingGroups.type.tracks[0];
+  playScenePropSound({...track,gain:track.gain*.3},null,AE.bus);
+}
+
 sceneMoments.printshop=[
   momentDefinition('print-a-proof','试印一张画','宠物走到手柄旁，压版落下再抬起，留下一张新印好的小画。',[[182,144,1]],[],{
     duration:4.7,gestures:['look'],preview:{clock:15.8,focus:[165,69,271,155]},
@@ -19,7 +28,7 @@ sceneMoments.printshop=[
   momentDefinition('stamp-a-proof','给校样盖章','宠物来到工作台旁，给印好的校样盖一枚红印。',[[166,146,-1]],[],{
     duration:3.5,gestures:['look'],preview:{clock:19.2,focus:[101,77,182,155]},
     begin(){fx.environment.sealed=false;},
-    events:[[.51,()=>{fx.environment.sealed=true;playMomentAccent('printStamp');}]],
+    events:[[.51,()=>{fx.environment.sealed=true;playScenePropSound(studyPropRecordings.studyLoanStamp,null,AE.bus);}]],
   }),
   momentDefinition('print-roll-paper','拨一拨纸团','宠物把纸团拨出去，绕到另一边再把它推回来。',[[38,165,1]],[],{
     duration:3.7,gestures:['look'],preview:{clock:15.8,focus:[25,132,89,175]},commitWalk:true,
@@ -29,7 +38,7 @@ sceneMoments.printshop=[
       const nudge=smooth01(1-Math.abs(u-.24)/.09)+smooth01(1-Math.abs(u-.73)/.08);
       return {dx:Math.round(walk*36+nudge*(u<.5?2:-2)),dy:Math.round(loop*5-nudge)};
     },
-    events:[[.25,()=>playMomentAccent('printPaperToy')],[.74,()=>playMomentAccent('printPaperToy')]],
+    events:[[.25,playPrintPaper],[.74,playPrintPaper]],
   }),
   momentDefinition('print-stack-type','玩活字积木','宠物轻碰两块旧活字，看它们晃开，再轻轻拨拢。',[[86,153,1]],[],{
     duration:2.75,gestures:['look'],preview:{clock:15.8,focus:[73,125,111,160]},
@@ -37,7 +46,7 @@ sceneMoments.printshop=[
       const nudge=smooth01(1-Math.abs(u-.31)/.1)+smooth01(1-Math.abs(u-.72)/.12);
       return {dx:Math.round(nudge*3),dy:Math.round(-nudge*2)};
     },
-    events:[[.33,()=>playMomentAccent('printTypeToy')],[.73,()=>playMomentAccent('printTypeToy')]],
+    events:[[.33,playPrintType],[.73,playPrintType]],
   }),
   momentDefinition('print-paper-bird','逗一逗折纸鸟','宠物碰一下纸鸟，纸翼轻轻扇动，飞起一小圈又落回纸垫。',[[281,159,1]],[],{
     duration:3.15,gestures:['look'],preview:{clock:15.8,focus:[262,125,316,173]},
@@ -46,7 +55,7 @@ sceneMoments.printshop=[
       const hop=Math.sin(clamp((u-.47)/.23,0,1)*Math.PI);
       return {dx:Math.round(nudge*3),dy:Math.round(-nudge-hop*3)};
     },
-    events:[[.28,()=>playMomentAccent('printPaperToy')],[.82,()=>playMomentAccent('printPaperToy')]],
+    events:[[.28,playPrintPaper],[.82,playPrintPaper]],
   }),
 ];
 
@@ -78,11 +87,14 @@ sceneMoments.karst=[
         }
       }
     },
-    events:[[.35,()=>sceneMomentAccent('caveDrip',itemById.rims)]],
+    events:[[.35,()=>{
+      const pool=itemById.rims;
+      if(pool.on&&pool.src)playScenePropSound({id:'greenhouse-leaf-drip-01',gain:.7},null,pool.src.gain);
+    }]],
   }),
   momentDefinition('karst-survey-map','翻看洞穴图','宠物在勘测台旁翻开手绘洞穴图，停下来看看河道。',[[158,158,1]],[],{
     duration:3.5,gestures:['look'],preview:{clock:17.5,focus:[135,113,193,174]},
-    events:[[.34,()=>playMomentAccent('page')]],
+    events:[[.34,()=>playCabinPropSound('page')]],
   }),
 ];
 
@@ -123,7 +135,7 @@ sceneMoments.watermill=[
   }),
   momentDefinition('mill-feed-fish','给河鱼撒谷粒','宠物从岸边的篮子里抓一小撮谷粒，河鱼慢慢游过来。',[[230,153,1]],[],{
     duration:5.1,gestures:['look'],preview:{clock:15.2,focus:[199,104,269,165]},
-    events:[[.44,()=>{fx.environment.feedAt=time;playMomentAccent('caveDrip');}]],
+    events:[[.44,()=>{fx.environment.feedAt=time;playScenePropSound({id:'greenhouse-leaf-drip-01',gain:.18},null,AE.bus);}]],
     back(g,u){
       const c=PAL,p=clamp((u-.25)/.19,0,1);
       if(p<=0||p>=1)return;
@@ -133,7 +145,7 @@ sceneMoments.watermill=[
   }),
   momentDefinition('mill-launch-boat','试放小木船','宠物把木船放进岸边的回水，船漂过一小圈再回到岸边。',[[38,158,-1]],[],{
     duration:5.6,gestures:['look'],preview:{clock:15.2,focus:[8,112,75,165]},
-    events:[[.31,()=>playMomentAccent('caveDrip')]],
+    events:[[.31,()=>playGardenPropSound('gardenKoi')]],
     pose(u){
       const lean=smooth01((u-.11)/.12)*(1-smooth01((u-.34)/.14));
       return {dx:-Math.round(lean*2),dy:-Math.round(lean)};

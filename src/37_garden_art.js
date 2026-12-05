@@ -432,7 +432,7 @@ function inGardenPond(x, y) {
 
 function createGardenEffects() {
   return { cloudCover: 0, flow: 0, petals: [], petalWait: .2, rings: [], ringWait: .3, drips: [], dripWait: .1,
-    padDips: gardenPads.map(() => 0), tea: 0, feed: 0, feedSound: false, chain: [], chainWait: .16, stepTracks: new WeakMap(),
+    padDips: gardenPads.map(() => 0), tea: 0, feed: 0, feedSound: false, chain: [], chainWait: .16,
     butterfly: null, butterflyWait: rand(9, 15), teaGuests: gardenTeaSpots.map(() => null),
     teaFootfalls: new WeakMap(), teaPourCup: 0, ...createGardenProps() };
 }

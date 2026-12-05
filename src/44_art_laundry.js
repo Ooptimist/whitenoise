@@ -265,7 +265,7 @@ function drawLaundryVendMotion(g,item,showCan=true) {
   if (!item.on) return;
   px(g,296,105,p.l);
   if (!showCan||item.vendT<=0) return;
-  const y=Math.min(140,133+Math.round((2.2-item.vendT)*18));
+  const y=Math.round(lerp(133,140,laundryVendDropProgress(2.2-item.vendT)));
   g.save();
   g.beginPath();g.rect(...laundryTray);g.clip();
   drawLaundryCan(g,274,y);

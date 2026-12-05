@@ -57,7 +57,7 @@ function updateAirshipPlay(play,dt) {
     pet.facing=station.facing;
     pet.react=0;
     if (key==='chart' && job.age<.42 && job.age+dt>=.42 && AE.ctx) {
-      ACCENTS.page(AE.bus,AE.ctx.currentTime+.02,{volume:.28});
+      playScenePropSound({...cabinPropRecordings.page,gain:.45},'page',AE.bus);
     }
     job.age+=dt;
     if (job.age>=station.duration) {

@@ -110,25 +110,18 @@ function drawGardenPlanting(g) {
   }
 }
 
-function gardenPetSurface(x, y) {
-  const onStone = ([cx, cy, w, h]) =>
-    ((x - cx) / (w * .53)) ** 2 + ((y - cy + 1) / (h + 1)) ** 2 <= 1;
-  if (gardenPavers.some(onStone) || gardenCrossing.some(onStone)) return 'stone';
-  return x >= gardenBrook(y)[1] + 5 && y >= 89 ? 'sand' : null;
-}
-
 function updateGardenAccents(dt, fx, byId, pets) {
   const e = fx.environment;
   e.tea = Math.max(0, e.tea - dt);
   updateGardenTeaGuests(dt, e, pets);
-  if (byId.rainChain.on && fx.rainI > .23 && (e.chainWait -= dt) <= 0) {
+  if (byId.rainChain.on && (freeMode() || fx.rainI > .23) && (e.chainWait -= dt) <= 0) {
     e.chainWait = rand(.24, .62) / (.4 + fx.rainI);
     e.chain.push({ age: 0 });
   }
   const impact = Math.sqrt((gardenRainChain.basin - gardenRainChain.hook) / 100);
   for (const drop of e.chain) {
     if (drop.age < impact && drop.age + dt >= impact && byId.rainChain.on && byId.rainChain.src) {
-      ACCENTS.gardenDrip(byId.rainChain.src.gain, AE.ctx.currentTime + .02);
+      playSourceAccent(byId.rainChain, 'gardenDrip', AE.ctx.currentTime + .02);
     }
     drop.age += dt;
   }
@@ -150,27 +143,13 @@ function updateGardenAccents(dt, fx, byId, pets) {
         e.rings.push({ x: fish.x, y: fish.y, age: 0, landing: true });
         if (!e.feedSound && AE.ctx) {
           e.feedSound = true;
-          ACCENTS.gardenKoi(AE.bus, AE.ctx.currentTime + .02);
+          playGardenPropSound('gardenKoi');
         }
       }
     }
     if (e.feed === 0) for (const fish of fx.koi) fish.gardenRise = 0;
   }
 
-  const steps = byId.gardenSteps;
-  for (const p of pets) {
-    const track = e.stepTracks.get(p) || { x: p.x, y: p.y, stride: 0 };
-    const move = Math.hypot(p.x - track.x, p.y - track.y), surface = gardenPetSurface(p.x, p.y);
-    track.x = p.x; track.y = p.y;
-    if (p.on && p.state === 'walk' && move > 0 && move < 3 && surface) {
-      if ((track.stride += move) >= 4.3) {
-        track.stride -= 4.3;
-        if (steps.on && steps.src) ACCENTS.gardenFoot(steps.src.gain, AE.ctx.currentTime + .02,
-          { stone: surface === 'stone', wet: fx.wet });
-      }
-    } else track.stride = 0;
-    e.stepTracks.set(p, track);
-  }
 }
 
 function drawGardenFeed(g, remaining) {

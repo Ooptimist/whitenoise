@@ -137,9 +137,11 @@ function updatePondEffects(dt, fx, byId, pets, t, clock) {
   e.spills = e.spills.filter(drip => drip.age < .86);
   const boat = byId.boat;
   e.boatKnockWait -= dt;
-  if (e.boatKnockWait <= 0 && pondBoatPose(t, e.barkSway).nearPost) {
+  if (boat.on && e.boatKnockWait <= 0 && (freeMode() || pondBoatPose(t, e.barkSway).nearPost)) {
     e.boatKnockWait = rand(16, 27);
-    if (boat.on && boat.src && accentPower(boat) > .04) ACCENTS.pondBoatKnock(boat.src.gain, AE.ctx.currentTime + .012);
+    if (boat.src && (freeMode() ? boat.vol > 0 : accentPower(boat) > .04)) {
+      playSourceAccent(boat, 'pondBoatKnock', AE.ctx.currentTime + .012);
+    }
   }
   updatePondWheat(e, pets, dt);
   updatePondDragonfly(e, dt, t, daylight(clock) > .51, pets);
@@ -277,9 +279,9 @@ function pondTone(dn, key) {
 }
 
 function paintPondClouds(g, t, dn, cover) {
-  FARM.paintClouds(g, t, dn, 0);
-  if (cover < .012) return;
-  const opacity = smooth01(cover / .28);
+  FARM.paintClouds(g,t,dn,cover);
+  if (Math.max(cover,fx.environment.cloudCover)<.012) return;
+  const opacity = Math.max(smooth01(cover/.28),smooth01(fx.environment.cloudCover/.28));
   const flash = clamp((itemById.thunder.flashT - .53) * 3.4, 0, 1);
   const far = pondTone(dn, 'studyOvercast'), low = pondTone(dn, 'studyStorm'), rim = pondTone(dn, 'studyFar');
   g.save();

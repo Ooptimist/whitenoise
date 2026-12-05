@@ -526,9 +526,9 @@ const FARM = {
   },
   sources: [
     { id: 'rain', name: '雨声', x: 160, y: 90, base: 0.55, ambient: true, bed: ['rain'], accents: [], color: '#73a0c0', fade: 0.9, tip: ['点击让雨停下', '点击开始下雨'] },
-    { id: 'fire', name: '篝火', x: 206, y: 134, r: 54, base: 0.8, bed: ['fire'], accents: [{ type: 'crackle', every: 0.12 }], color: '#ef7d57', hit: { x: 197, y: 116, w: 18, h: 22 }, fire: { big: false }, fade: 0.5, tip: ['熄灭', '点燃'] },
-    { id: 'hen', name: '鸡舍', x: 272, y: 122, r: 46, base: 0.7, bed: [], accents: [{ type: 'cluck', every: 2.2 }], color: '#ffcd75', hit: { x: 258, y: 110, w: 28, h: 22 }, npc: { kind: 'chickens', n: 3, area: { x: 240, y: 112, w: 68, h: 30 } }, tip: ['点击让它们入睡', '点击叫醒它们'] },
-    { id: 'dog', name: '狗屋', x: 110, y: 132, r: 50, base: 0.7, bed: [], accents: [{ type: 'bark', every: 3.5 }], color: '#c98b5e', hit: { x: 101, y: 120, w: 18, h: 16 }, npc: { kind: 'dog', x: 110, y: 134, flip: true }, tip: ['点击让它入睡', '点击叫醒它'] },
+    { id: 'fire', name: '篝火', x: 206, y: 134, r: 54, base: 0.8, bed: ['campfire'], accents: [], color: '#ef7d57', hit: { x: 197, y: 116, w: 18, h: 22 }, fire: { big: false }, fade: 0.5, tip: ['熄灭', '点燃'] },
+    { id: 'hen', name: '鸡舍', x: 272, y: 122, r: 46, base: 0.5, bed: ['chicken-coop'], accents: [], color: '#ffcd75', hit: { x: 258, y: 110, w: 28, h: 22 }, npc: { kind: 'chickens', n: 3, area: { x: 240, y: 112, w: 68, h: 30 } }, tip: ['点击让它们入睡', '点击叫醒它们'] },
+    { id: 'dog', name: '狗屋', x: 110, y: 132, r: 50, base: 0.45, bed: ['doghouse'], accents: [], color: '#c98b5e', hit: { x: 101, y: 120, w: 18, h: 16 }, npc: { kind: 'dog', x: 110, y: 134, flip: true }, tip: ['点击让它入睡', '点击叫醒它'] },
     { id: 'cat', name: '窗台的猫', x: 30, y: 74, r: 60, base: 0.6, bed: [], accents: [{ type: 'meow', every: 4.5 }], color: '#e597a8', hit: { x: 22, y: 62, w: 16, h: 16 }, npc: { kind: 'cat', x: 30, y: 75, flip: true }, tip: ['点击让它入睡', '点击叫醒它'] },
     { id: 'well', name: '水井', x: 161, y: 114, r: 40, base: 0.6, bed: [], accents: [{ type: 'drip', every: 1.6 }], color: '#41a6f6', hit: { x: 148, y: 100, w: 26, h: 28 }, splash: [161, 116], fade: 0.2, tip: ['点击止住滴水', '点击让它滴水'] },
     { id: 'chime', name: '风铃', x: 262, y: 92, r: 46, base: 0.6, bed: [], accents: [{ type: 'chime', every: 5 }], color: '#a7f070', hit: { x: 253, y: 74, w: 18, h: 22 }, chime: true, fade: 0.8, tip: ['静音', '恢复铃声'] },
@@ -1045,7 +1045,7 @@ const CAMP = {
   },
   sources: [
     { id: 'rain', name: '林间雨声', x: 160, y: 96, ambient: true, base: .53, defaultOn: false, bed: ['rain'], accents: [], color: '#73a0c0', fade: .9, tip: ['点击让雨停下', '点击开始下雨'] },
-    { id: 'fire', name: '篝火', x: 160, y: 134, r: 62, base: 0.85, bed: ['fire'], accents: [{ type: 'crackle', every: 0.1 }], color: '#ef7d57', hit: { x: 150, y: 112, w: 20, h: 26 }, fire: { big: true }, fade: 0.5, tip: ['点击熄灭篝火', '点击点燃篝火'] },
+    { id: 'fire', name: '篝火', x: 160, y: 134, r: 62, base: 0.85, bed: ['campfire'], accents: [], color: '#ef7d57', hit: { x: 150, y: 112, w: 20, h: 26 }, fire: { big: true }, fade: 0.5, tip: ['点击熄灭篝火', '点击点燃篝火'] },
     { id: 'stream', name: '小溪', x: 160, y: 170, seg: [0, 170, 320, 170], r: 44, base: 0.6, bed: ['stream'], accents: [], color: '#41a6f6', fade: 0.7, ripple: false, tip: ['点击让溪水停住', '点击让溪水流起来'] },
     { id: 'owl', name: '猫头鹰', x: campOwl.x, y: campOwl.y + 5, r: 60, base: 0.6, bed: [], accents: [{ type: 'owl', every: 6 }], color: '#c98b5e', hit: { x: campOwl.x - 5, y: campOwl.y, w: 10, h: 11 }, npc: { kind: 'owl', ...campOwl, hang: true, perch: true }, tip: ['点击让它入睡', '点击叫醒它'] },
     { id: 'cricket', name: '草丛虫鸣', x: 303, y: 124, r: 46, base: 0.55, bed: [], accents: [{ type: 'cricket', every: 0.6 }], color: '#a7f070', hit: { x: 290, y: 108, w: 26, h: 20 }, fade: 0.2, tip: ['点击让虫子安静', '点击听虫子唱歌'] },

@@ -594,6 +594,7 @@ const CLOCK_TOWER={
   overlay(g,layer,{raw,t,fx,dn,clock}){
     if(layer!=='back')return false;
     drawTowerExterior(raw,dn,t);
+    drawWeatherWindow(raw,scene,fx,dn,t);
     const e=fx.environment;
     drawTowerDial(g,towerDial,clock);
     towerGears.forEach(def=>drawTowerGear(g,def,e.angle));

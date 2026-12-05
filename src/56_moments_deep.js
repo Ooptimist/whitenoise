@@ -46,6 +46,10 @@ function drawDeepTorchPool(g,u,job) {
   }
 }
 
+function playDeepCableReel() {
+  playScenePropSound({id:'deep-cable-reel-01',gain:0.45},null,AE.bus);
+}
+
 sceneMoments.deep=[
   momentDefinition('log-deep-jelly','记录发光水母','宠物靠近记录台，水母游近玻璃，屏幕收录一段回波。',[[272,149,-1]],[],{
     duration:5.4,gestures:['look'],preview:{clock:20.25,focus:[162,45,302,159]},
@@ -72,7 +76,7 @@ sceneMoments.deep=[
       const e=fx.environment;
       e.guidePage=1-e.guidePage;
       e.guideAt=time;
-      playMomentAccent('page');
+      playCabinPropSound('page');
     }]],
   }),
   momentDefinition('deep-inspect-sample','查看海底样本','宠物从靠墙的托架拿起一瓶沉积物，端详一下，再轻轻放回原处。',[[219,142,-1]],[
@@ -82,15 +86,14 @@ sceneMoments.deep=[
       [.84,...deepSampleSlot,0],[.88,...deepSampleSlot,0,1,0]),
   ],{
     duration:5.2,gestures:['look'],preview:{clock:20.25,focus:[187,98,248,157]},
-    events:[[.87,()=>playMomentAccent('deepSampleTap')]],
+    events:[[.87,()=>playScenePropSound({id:'deep-sample-jar-01',gain:0.15},null,AE.bus)]],
   }),
   momentDefinition('deep-coil-cable','两只宠物一起收线','两只宠物分站卷线盘两侧，松开的缆线逐渐被卷回盘上。',[[46,174,1],[88,170,-1]],[],{
     duration:6.1,gestures:['look','look'],preview:{clock:20.25,focus:[29,137,105,180]},
     pose(u,i){
       return i===0?{dx:3*deepMomentReach(u,.09,.95),dy:-2*deepMomentReach(u,.09,.95)}:{dx:-3*deepCableWork(u)};
     },
-    events:[[.30,()=>playMomentAccent('deepCableClick')],[.51,()=>playMomentAccent('deepCableClick')],
-      [.71,()=>playMomentAccent('deepCableClick')]],
+    events:[[.30,playDeepCableReel],[.51,playDeepCableReel],[.71,playDeepCableReel]],
     front(g,u){
       if(u<=.11||u>=.89)return;
       const slack=1-deepCableWork(u);

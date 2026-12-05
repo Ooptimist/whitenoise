@@ -93,6 +93,10 @@ try { if (localStorage.getItem('wn-theme') === 'dark') document.documentElement.
         <div class="sound-heading">
           <h2 id="soundHeading"><svg class="icon" aria-hidden="true"><use href="#i-wave"/></svg>环境音</h2>
           <button id="soundHelp" type="button" popovertarget="hint" aria-label="环境音操作说明" title="环境音操作说明"><svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg></button>
+          <div class="bulk-switch" id="soundSwitch" role="group" aria-label="环境音总开关">
+            <button type="button">全开</button>
+            <button type="button">全关</button>
+          </div>
         </div>
         <div id="mode" role="group" aria-label="听觉模式">
           <button data-m="pet" title="宠物靠近哪里，哪里的声音就大">宠物听觉</button>
@@ -134,7 +138,14 @@ try { if (localStorage.getItem('wn-theme') === 'dark') document.documentElement.
           </div>
         </div>
         <div class="setting-row">
-          <span><svg class="icon" aria-hidden="true"><use href="#i-pet"/></svg>宠物</span><div id="pets"></div>
+          <span class="pet-heading">
+            <svg class="icon" aria-hidden="true"><use href="#i-pet"/></svg>宠物
+            <span class="bulk-switch" id="petSwitch" role="group" aria-label="宠物总开关">
+              <button type="button">全开</button>
+              <button type="button">全关</button>
+            </span>
+          </span>
+          <div id="pets"></div>
         </div>
         <label class="setting-row">
           <span>自由活动</span><input type="checkbox" id="roam" checked>

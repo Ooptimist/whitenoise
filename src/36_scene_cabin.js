@@ -223,7 +223,7 @@ const CABIN = {
   animals: [cabinPenguin],
   rain: false, wind: false, wetBg: true,
   /* 雪是这个场景的「天气」：下雪时窗外是阴天，雪停了窗外放晴。雪花只落在窗户里 */
-  weather: 'snow', snow: [48, 37, 58, 43],
+  snow: [48, 37, 58, 43],
   daynight: true, groundY: 130, indoor: true, nightMax: 0.7,
   skyGradient: { dry: ['E', 'V', 'Y'], wet: ['k', 'm', 'L'], y0: 37, y1: 80 },
   environment: {
@@ -261,7 +261,7 @@ const CABIN = {
         const book = fx.environment.book;
         if (book.turn) return;
         book.turn = .001;
-        if (AE.ctx) ACCENTS.page(AE.bus, AE.ctx.currentTime + .02, { volume: .21 });
+        playCabinPropSound('page', { volume: .21 });
       },
       outline(g, fx) { drawCabinBook(g, fx.environment.book); },
     },
@@ -272,7 +272,7 @@ const CABIN = {
       activate(fx) {
         if (fx.environment.pluck > .72) return;
         fx.environment.pluck = cabinGuitar.duration;
-        if (AE.ctx) ACCENTS.cabinGuitar(AE.bus, AE.ctx.currentTime + .02);
+        playCabinPropSound('cabinGuitar');
       },
       outline(g, fx) { drawCabinGuitar(g, fx.environment.pluck); },
     },
@@ -283,7 +283,7 @@ const CABIN = {
       activate(fx) {
         if (fx.environment.grind > 0) return;
         fx.environment.grind = cabinCoffeeStand.duration;
-        if (AE.ctx) ACCENTS.cabinGrinder(AE.bus, AE.ctx.currentTime + .02);
+        playCabinPropSound('cabinGrinder');
       },
       outline(g, fx) { drawCabinGrinder(g, fx.environment.grind); },
     },
@@ -337,7 +337,7 @@ const CABIN = {
     w: '#9aa6d0', L: '#7a86ae', sr1: '#978a7b', sr2: '#756a62',
     coastWash: '#557477',
   },
-  subs: { snow: ['风雪正紧', '雪过天晴'] },
+  sub: '木屋窗景',
   walk: { x0: 8, y0: 134, x1: 312, y1: 176 },
   walkBehind: true,
   obstacles: [
@@ -470,7 +470,7 @@ const CABIN = {
   sources: [
     { id: 'fire', name: '壁炉', x: 250, y: 125, r: 92, base: 0.8, bed: ['fire'], accents: [{ type: 'crackle', every: 0.12 }], color: '#ef7d57', hit: { x: 226, y: 86, w: 48, h: 42 }, fire: { big: true }, fade: 0.5, tip: ['点击熄灭壁炉', '点击点燃壁炉'] },
     { id: 'kettle', name: '烧水壶', x: 238, y: 120, r: 60, base: 0.4, bed: [], accents: [{ type: 'kettle', every: 11 }], color: '#c9d3d9', hit: { x: 230, y: 110, w: 14, h: 16 }, fade: 0.3, steam: [233, 117], heatedBy: 'fire', tip: ['点击把水壶挪开', '点击烧水'] },
-    { id: 'clock', name: '挂钟', x: 162, y: 80, r: 56, base: 0.5, bed: [], accents: [{ type: 'tick', every: 1 }], color: '#ffcd75', hit: { x: 150, y: 50, w: 24, h: 58 }, fade: 0.2, tip: ['点击让钟摆停下', '点击让钟摆摆动'] },
+    { id: 'clock', name: '挂钟', x: 162, y: 80, r: 56, base: 0.5, bed: [], accents: [{ type: 'tick', every: 1, steady: true }], color: '#ffcd75', hit: { x: 150, y: 50, w: 24, h: 58 }, fade: 0.2, tip: ['点击让钟摆停下', '点击让钟摆摆动'] },
     { id: 'cat', name: '炉边的猫', x: cabinCatHome.x, y: cabinCatHome.y, r: 52, base: 0.6, bed: [], accents: [{ type: 'purr', every: 5 }], color: '#e597a8', npc: { kind: 'cat', ...cabinCatHome, flip: true }, tip: ['点击让它睡觉', '点击叫醒它'] },
     { id: 'chair', name: '摇椅', x: 140, y: 150, r: 60, base: 0.5, bed: [], accents: [{ type: 'creak', every: 3.2 }], color: '#c98b5e', hit: { x: 118, y: 116, w: 44, h: 44 }, fade: 0.3, tip: ['点击让摇椅停下', '点击让它摇起来'] },
     { id: 'snow', name: '窗外风雪', x: 77, y: 58, ambient: true, base: 0.5, bed: ['snow'], accents: [], color: '#c9d3d9', fade: 1.2, hit: { x: 44, y: 33, w: 66, h: 54 }, tip: ['点击让雪停下', '点击开始下雪'] },

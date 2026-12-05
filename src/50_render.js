@@ -111,8 +111,10 @@ function drawBg(scene, level, table, tkey, skyRain = level / 16, dn) {
 
 /* ---------- 每个场景一份的效果状态 ---------- */
 function createEffects(scene) {
-  const wet = scene.sources.find(def => def.id === (scene.weather || 'rain'))?.defaultOn === false ? 0 : 1;
+  const rain=scene.sources.find(def=>def.id==='rain');
+  const wet=rain&&rain.defaultOn!==false?1:0;
   const fx = { drops: [], splashes: [], sparks: [], smoke: [], flies: [], leaves: [], ripples: [], notes: [], chirps: [], snow: [], petals: [], koi: [], wet, rainI: wet, windI: 1 };
+  fx.snowfall=0;fx.weatherView=createWeatherView(scene.weatherProfile);
   fx.animals = createSceneAnimals(scene.animals);
   if (scene.id === 'farm') {
     fx.rainI = 0;
@@ -173,8 +175,7 @@ function updateEffects(fx, scene, dt, t) {
   }
   for (let i = fx.splashes.length - 1; i >= 0; i--) if ((fx.splashes[i].t += dt) > 0.24) fx.splashes.splice(i, 1);
   if (fx.snow.length) {
-    /* 下雪：雪势（rainI）决定有多少片在飘；被风一吹会斜着落 */
-    const box = scene.snow, n = Math.round(fx.snow.length * fx.rainI);
+    const box = scene.snow, n = Math.round(fx.snow.length * fx.snowfall);
     for (const f of fx.snow) {
       if (f.i >= n && f.y < 0) continue;
       if (f.i < n && f.y < -box[3]) Object.assign(f, newFlake(false, f.i, box));

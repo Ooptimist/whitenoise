@@ -113,7 +113,7 @@ function createShoreEffects() {
     fishing: { travel: 0, pose: seaFishingStart, wake: [], wakeWait: 0 },
     grillSmoke: .16, grillRefill: seaGrillSkewers.map(() => 0),
     sound: { pebbles: 0, bell: 0, grass: 0, canvas: 0, shingleCovered: false, lastSwell: 0,
-      bellWait: 1.3, grassWait: 1.6, canvasWait: 3.1 },
+      pebblesWait: 0, bellWait: 1.3, grassWait: 1.6, canvasWait: 3.1 },
     crab: createShoreCrab(), gullFlight: null, gullWait: rand(8, 13), gullVisit: 0 };
 }
 function updateShoreEffects(dt, fx, byId, pets, t, clock) {

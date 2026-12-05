@@ -29,12 +29,19 @@ function glassWateringClimb(u) {
   return smooth01((u-.035)/.16)*smooth01((.99-u)/.16);
 }
 
+const glassSeedSounds = [
+  {phase:.365,offset:.08,duration:.29,gain:.65},
+  {phase:.476,offset:.37,duration:.47,gain:.6},
+  {phase:.517,offset:.84,duration:.68,gain:.62},
+];
+
 sceneMoments.greenhouse=[
   momentDefinition('water-seedling','给育苗盆浇水','两只宠物跳到育苗盆旁，水壶倾斜，水缓缓浇进盆土。',[[149,154,1],[179,154,-1]],[
     momentTrack('wateringCan',[0,...glassWateringCanRest,0],[.26,...glassWateringCanRest,0],
       [.27,...glassWateringCanRest],[.36,176,119,0],[.44,172,117,-.56],[.64,172,117,-.56],
       [.74,176,119,0],[.82,...glassWateringCanRest],[.83,...glassWateringCanRest,0],[1,...glassWateringCanRest,0]),
   ],{duration:5.0,gestures:['look','look'],auto:true,preview:{clock:20.4,rain:true,focus:[125,97,197,159]},
+    events:[[.42,()=>playGardenPropSound('gardenTea')]],
     pose(u,i){
       const climb=glassWateringClimb(u);
       return {dy:-Math.round((i?24:22)*climb+Math.sin(climb*Math.PI)*3),shadow:climb<.18};
@@ -73,6 +80,8 @@ sceneMoments.greenhouse=[
     momentTrack('seedPacket',[0,263,141,0,.9,0],[.12,263,141,0,.9,1],[.24,'a',-7,-10,-.2,.9],
       [.35,260,133,-1.3,.9],[.64,237,133,-1.3,.9],[.77,'a',-7,-8,-.4,.9],[.95,263,141,0,.9,0]),
   ],{duration:4.8,gestures:['reach'],preview:{clock:20.4,rain:true,focus:[208,114,295,177]},
+    events:glassSeedSounds.map(({phase,...track})=>
+      [phase,()=>playScenePropSound({id:'greenhouse-seed-sowing-01',...track},null,AE.bus)]),
     finish(){
       if(fx.environment.plantedAt===null)fx.environment.plantedAt=time;
     },

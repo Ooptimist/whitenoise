@@ -183,7 +183,7 @@ function updateGardenProps(dt, fx, byId, pets, t) {
   const nextSway = gardenPlaqueSway(t, wind.vis);
   if (wind.on && wind.vis > .72 && (e.plaqueWait -= dt) <= 0 && nextSway >= 2.35 && gardenPlaqueSway(t - dt, wind.vis) < 2.35) {
     e.plaqueWait = rand(21, 45);
-    if (wind.src) ACCENTS.gardenPlaque(wind.src.gain, AE.ctx.currentTime + .02);
+    if (wind.src) playGardenPropSound('gardenPlaque', wind.src.gain);
   }
 
   for (const pet of pets) {

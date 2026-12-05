@@ -11,14 +11,14 @@ const freeVol = {};
 const freeMode = () => state.mode === 'free';
 const HINTS = {
   pet: '点击声源名称或场景内的物体，可开关声音。点击图钉固定后，该声音会持续播放。',
-  free: '拖动滑条调节音量，拖到最左可关闭。点名称可重新开启。',
+  free: '可单独开关每个声源，不受天气或其他声源影响。滑条拖到最左可关闭。',
 };
 
 const canvas = document.getElementById('view');
 const ctx = canvas.getContext('2d');
 ctx.imageSmoothingEnabled = false;
 
-let scene = null, items = [], itemById = {}, pets = [], fx = null, time = 0, weather = null;
+let scene = null, items = [], itemById = {}, pets = [], fx = null, time = 0, weather = null, snowWeather = null;
 let petNavigation;
 let hover = null, dragPet = null, downPos = null, downTarget = null, moved = false, marker = null;
 let pointerInStage = false;
@@ -98,17 +98,26 @@ function makeNpcs(def) {
     perch: !!n.perch, hang: !!n.hang, pop: 0, phase: rand(3) }];
 }
 function tickAccents(it) {
-  if (fx.farm && (it === itemById.chime || it === itemById.well)) return;
+  const manual = freeMode();
+  // 水井仍跟落水画面同步；风铃在手动模式下按自己的间隔响。
+  if (fx.farm && (it === itemById.well || (!manual && it === itemById.chime))) return;
   const now = AE.ctx.currentTime;
   for (const a of it.src.acc) {
     if (now < a.next || (a.type === 'train' && it.trainT > 0)) continue;
-    const p = it.on ? accentPower(it) : 0;
-    a.next = now + Math.min(40, a.every * rand(0.6, 1.4) / Math.max(0.08, Math.pow(p, 0.8)));
+    const p = it.on ? (manual ? Number(it.vol > 0) : accentPower(it)) : 0;
+    a.next = a.steady ? Math.max(now, a.next) + a.every
+      : now + Math.min(40, a.every * rand(0.6, 1.4) / Math.max(0.08, Math.pow(p, 0.8)));
     if (p > 0.05) {
-      ACCENTS[a.type](it.src.gain, now + 0.02, { item: it, state: it.src.state });
+      playSourceAccent(it, a.type, now + 0.02);
       accentFx(a.type, it);
     }
   }
+}
+
+function scheduleSourceAccents(it) {
+  if (!it.on || !it.src) return;
+  const start = AE.ctx.currentTime + .18;
+  for (const a of it.src.acc) a.next = Math.min(a.next, start);
 }
 /* 一次性音效在画面上的对应动作：门铃响了门就开、虫叫了草丛就闪 */
 function accentFx(type, it) {
@@ -135,10 +144,22 @@ function accentFx(type, it) {
   else if (type === 'duneCopperChime' || type === 'ferryBuoyBell' || type === 'aurTrailBell') it.aT = 1.15;
   else if (type === 'thump') it.flashT = 0.6;
   else if (type === 'hiss') it.bT = 2.2;
+  else if (type === 'greenhouseMist' && scene === GREENHOUSE) it.bT = glassMistDuration;
   else if (type === 'beep') it.aT = 0.5;
   else if (type === 'radio') it.aT = 1.4;
   else if (type === 'servo') it.bT = 2.2;
   else if (type === 'coin') it.vendT = 1.6;
+}
+function playSourceAccent(it, type, t) {
+  const accent = it.src.acc.find(a => a.type === type);
+  if (accent?.play) {
+    accent.play(t, accent.recordingOffset);
+    return;
+  }
+  if (it.def.recording?.oneShot === false) return; // 循环录音替代合成音，原事件仍可驱动画面。
+  const recorded = it.src.beds[0]?.play;
+  if (recorded) recorded(t, accent?.recordingOffset);
+  else ACCENTS[type](it.src.gain, t, { item: it, state: it.src.state });
 }
 function triggerItem(it, loud) {
   it.excite = 1.4;
@@ -146,8 +167,8 @@ function triggerItem(it, loud) {
   if (!it.src) return;
   const a = it.src.acc[0];
   if (a?.type === 'train' && it.trainT > 0) return;
-  if (a) { ACCENTS[a.type](it.src.gain, AE.ctx.currentTime + 0.02, { item: it, state: it.src.state }); accentFx(a.type, it); }
-  else if (it.def.fire) for (let i = 0; i < 6; i++) ACCENTS.crackle(it.src.gain, AE.ctx.currentTime + i * 0.06);
+  if (a) { playSourceAccent(it, a.type, AE.ctx.currentTime + 0.02); accentFx(a.type, it); }
+  else if (it.def.fire && !it.def.recording) for (let i = 0; i < 6; i++) ACCENTS.crackle(it.src.gain, AE.ctx.currentTime + i * 0.06);
 }
 /* 一次性音效（叫声、门铃）的响度依据：手动模式看进度条，宠物模式看远近 */
 function accentPower(it) {
@@ -163,13 +184,23 @@ function setManualVol(it, v) {
   syncItem(it);
 }
 /* 开关一个声源：声音按 def.fade 给的节奏淡入淡出，画面上的变化在 update 里跟着 vis 走 */
-function setItemOn(it, on) {
+function setItemOn(it, on, linkedWeather = false) {
   if (on && freeMode() && it.vol <= 0) {
     /* 打开时如果进度条在最左，恢复到上次的音量（没调过就是满） */
     it.vol = it.lastVol || freeVol[state.sceneId + ':' + it.def.id] || 1;
   }
   if (it.on === on) return;
   it.on = on;
+  const manual = freeMode();
+  if (on && (manual || it.def.playOnEnable)) scheduleSourceAccents(it);
+  if (!linkedWeather) {
+    if(it===snowWeather){
+      fx.weatherView.snowAllowed=on;
+      if(!manual&&on&&weather?.on&&(scene.weatherProfile.cold||fx.season.winter>.15))setItemOn(weather,false);
+    }else if(!manual&&it===weather&&snowWeather){
+      setItemOn(snowWeather,!on&&fx.weatherView.snowAllowed,true);
+    }
+  }
   if (!on && scene?.petProps) for (const p of pets) {
     if (p.interaction?.item !== it && p.listening !== it) continue;
     p.listening = null;
@@ -179,6 +210,7 @@ function setItemOn(it, on) {
   }
   it.k = 1.6 / (it.def.fade || 0.35);
   syncItem(it);
+  syncBulkSwitch(soundSwitch, items);
 }
 
 /* ---------- 宠物（宠物即听觉主体） ---------- */
@@ -278,6 +310,7 @@ function updatePet(p, i, dt) {
     }
     p.state = p.route.length ? 'walk' : 'idle';
     p.anim += dt;
+    soundSceneFootstep(p,dt,Math.hypot(p.x-startX,p.y-startY));
     scene.environment?.petWalked?.(p, fx, dt, startX, startY);
     if (!p.route.length) {
       const seat = p.seatTarget;
@@ -356,6 +389,7 @@ function setPetOn(p, on) {
   if (!on) { state.px = p.x; state.py = p.y; }
   if (!activePet()) setActive(pets.findIndex(q => q.on));
   syncPet(p);
+  syncBulkSwitch(petSwitch, pets);
 }
 
 /* ---------- 场景加载 ---------- */
@@ -372,19 +406,27 @@ function loadScene(id) {
   state.sceneId = id;
   paintScene(scene);
   scene.sources.forEach(d => { if (!d.ambient) d.reach = computeReach(d); });
-  items = scene.sources.map(def => ({
-    def: scene.movingSources?.includes(def.id) ? { ...def } : def,
-    on: def.defaultOn !== false, pinned: false, prox: 0, level: 0, disp: 0, excite: 0, rippleT: 0, smokeT: 0, trainT: 0, doorT: 0, kph: 0, flashT: 0, pageT: 0, annT: 0, vendT: 0, aT: 0, bT: 0,
-    /* vis 是画面上的状态（雨势、火势、灯亮不亮），k 是声音淡入淡出的速度 */
-    vis: def.defaultOn === false ? 0 : 1, k: 8, ember: def.fire ? 1 : 0, vol: freeVol[id + ':' + def.id] ?? 1,
-    npcs: makeNpcs(def), src: AE.ctx ? AE.createSource(def) : null, ui: null,
-  }));
+  const sceneRecordings = sceneRecordingGroups[id];
+  items = scene.sources.map(sourceDef => {
+    const recording = sceneRecordings?.[sourceDef.id];
+    const def = recording ? { ...sourceDef, recording }
+      : scene.movingSources?.includes(sourceDef.id) ? { ...sourceDef } : sourceDef;
+    return {
+      def,
+      on: def.defaultOn !== false, pinned: false, prox: 0, level: 0, disp: 0, excite: 0, rippleT: 0, smokeT: 0, trainT: 0, doorT: 0, kph: 0, flashT: 0, pageT: 0, annT: 0, vendT: 0, aT: 0, bT: 0,
+      /* vis 是画面上的状态（雨势、火势、灯亮不亮），k 是声音淡入淡出的速度 */
+      vis: def.defaultOn === false ? 0 : 1, k: 8, ember: def.fire ? 1 : 0, vol: freeVol[id + ':' + def.id] ?? 1,
+      npcs: makeNpcs(def), src: AE.ctx ? AE.createSource(def) : null, ui: null,
+    };
+  });
   itemById = {};
   items.forEach(it => { itemById[it.def.id] = it; });
-  /* weather：管天气的那个声源（雨、雪）。没有的话就是晴天场景 */
-  weather = itemById[scene.weather || 'rain'] || null;
+  weather = itemById.rain || null;
+  snowWeather = itemById.snow || null;
   pets = scene.pets.map(makePet);
   fx = createEffects(scene);
+  fx.weatherView.snowAllowed=!!snowWeather?.on;
+  if(weather?.on&&snowWeather){snowWeather.on=false;snowWeather.vis=0;}
   fx.season = farmSeasonAt(state.season);
   fx.snowCover = fx.season.winter;
   fx.season.snowCover = fx.snowCover;
@@ -424,6 +466,10 @@ function updateSub() {
     const it = itemById[key];
     if (it) sub = scene.subs[key][it.on ? 0 : 1];
   }
+  if(scene.weatherProfile?.rain&&fx.rainI>.24){
+    const rain=scene.weatherProfile.muffled?'屋顶雨声':scene.indoor?'窗外有雨':'下雨';
+    sub=[sub,rain].filter(Boolean).join(' · ');
+  }
   if (fx.season?.snowfall > .60) sub = scene === FARM ? '飘雪' : [sub, scene.indoor ? '窗外飘雪' : '飘雪'].filter(Boolean).join(' · ');
   if (scene.daynight) sub += ' · ' + dayPart(state.clock);
   if (sub === state.sub) return;
@@ -433,12 +479,40 @@ function updateSub() {
 }
 
 /* ---------- 界面 ---------- */
+const soundSwitch = document.getElementById('soundSwitch');
+const petSwitch = document.getElementById('petSwitch');
+
+function syncBulkSwitch(control, entries) {
+  const [enable, disable] = control.children;
+  enable.disabled = disable.disabled = entries.length === 0;
+  enable.setAttribute('aria-pressed', entries.length > 0 && entries.every(entry => entry.on));
+  disable.setAttribute('aria-pressed', entries.length > 0 && entries.every(entry => !entry.on));
+}
+
+function setAllSounds(on) {
+  // 批量设置雨雪声源时，交给天气系统按实际降水决定音量。
+  if (snowWeather) fx.weatherView.snowAllowed = on;
+  for (const it of items) setItemOn(it, on, true);
+}
+
+function setAllPets(on) {
+  for (const map of SCENES) {
+    for (const pet of map.pets) petOn[pet.spr] = on;
+  }
+  for (const pet of pets) setPetOn(pet, on);
+}
+
+soundSwitch.children[0].addEventListener('click', () => setAllSounds(true));
+soundSwitch.children[1].addEventListener('click', () => setAllSounds(false));
+petSwitch.children[0].addEventListener('click', () => setAllPets(true));
+petSwitch.children[1].addEventListener('click', () => setAllPets(false));
+
 function syncItem(it) {
   const { row, toggle, pin, slider } = it.ui;
   row.classList.toggle('off', !it.on);
   toggle.title = it.on ? '点击关闭' : '点击开启';
   toggle.setAttribute('aria-pressed', it.on);
-  pin.hidden = !!it.def.ambient || freeMode();
+  pin.hidden = freeMode() || (it.def.ambient && it.def.id !== 'rain');
   pin.title = it.pinned ? '取消固定' : '固定音量';
   pin.setAttribute('aria-pressed', it.pinned);
   slider.tabIndex = freeMode() ? 0 : -1;
@@ -453,11 +527,15 @@ function syncItem(it) {
 }
 /* 切换听觉模式：pet = 宠物靠近哪里哪里响；free = 宠物只管活动，音量由拖进度条决定 */
 function setMode(m) {
+  const enteringManual = m === 'free' && !freeMode();
   state.mode = m;
   document.querySelectorAll('#mode button').forEach(b => b.setAttribute('aria-pressed', b.dataset.m === m));
   document.getElementById('mixer').classList.toggle('free', m === 'free');
   document.getElementById('hint').textContent = HINTS[m];
-  for (const it of items) it.ui && syncItem(it);
+  for (const it of items) {
+    if (enteringManual) scheduleSourceAccents(it);
+    if (it.ui) syncItem(it);
+  }
 }
 function buildMixer() {
   const box = document.getElementById('mixer');
@@ -468,6 +546,13 @@ function buildMixer() {
     b.className = 'src';
     b.innerHTML = `<button class="source-toggle"><svg class="icon wave" aria-hidden="true" style="--source-color:${it.def.color}"><use href="#i-wave"/></svg><span class="nm">${it.def.name}</span></button><span class="meter" aria-label="${it.def.name}音量"><i></i></span><button class="pin" aria-label="固定${it.def.name}"><svg class="icon" aria-hidden="true"><use href="#i-pin"/></svg></button>`;
     const toggle = b.querySelector('.source-toggle'), pin = b.querySelector('.pin');
+    const group = recordingGroup(it.def);
+    if (group || scene.id === 'desert') {
+      const name = document.createElement('div');
+      name.className = 'recording-source-name';
+      toggle.replaceWith(name);
+      name.append(toggle, ...buildRecordingPicker(it, group));
+    }
     toggle.addEventListener('click', () => setItemOn(it, !it.on));
     pin.addEventListener('click', () => { it.pinned = !it.pinned; syncItem(it); });
     /* 进度条：宠物模式下只显示音量；手动模式下可以直接拖，拖到最左等于关闭 */
@@ -493,6 +578,7 @@ function buildMixer() {
     it.ui = { row: b, toggle, pin, slider: m, meter: m.firstElementChild };
     syncItem(it);
   });
+  syncBulkSwitch(soundSwitch, items);
 }
 function syncPet(p) {
   p.ui.classList.toggle('off', !p.on);
@@ -525,6 +611,7 @@ function buildPets() {
     syncPet(p);
   });
   setActive(pets.findIndex(q => q.on));
+  syncBulkSwitch(petSwitch, pets);
 }
 
 /* ---------- 输入 ---------- */
@@ -708,7 +795,7 @@ canvas.addEventListener('pointerleave', () => {
 /* ---------- 更新 ---------- */
 function playFarmAccent(it, type) {
   if (!it.on || !it.src || accentPower(it) <= 0.05) return;
-  ACCENTS[type](it.src.gain, AE.ctx.currentTime + 0.02, { item: it, state: it.src.state });
+  playSourceAccent(it, type, AE.ctx.currentTime + 0.02);
 }
 
 function updateFarmWeather(dt, snowfall) {
@@ -744,7 +831,7 @@ function updateFarmWeather(dt, snowfall) {
   ground.wind += (gust - ground.wind) * (1 - Math.exp(-dt * 4));
   ground.chimeBend += (ground.wind * .85 - ground.chimeBend) * (1 - Math.exp(-dt * 3));
   ground.chimeCooldown -= dt;
-  if (Math.abs(ground.chimeBend) > .53 && ground.chimeCooldown <= 0) {
+  if (!freeMode() && Math.abs(ground.chimeBend) > .53 && ground.chimeCooldown <= 0) {
     playFarmAccent(itemById.chime, 'chime');
     ground.chimeCooldown = 3.5;
   }
@@ -856,12 +943,12 @@ function drawFarmWell(g) {
 
 function update(dt) {
   const season = farmSeasonAt(state.season);
-  const cabinSnow = scene === CABIN ? season.winter : 1;
   fx.season = season;
   const snowDifference=season.winter-fx.snowCover;
   fx.snowCover=Math.abs(snowDifference)<.002?season.winter:
     fx.snowCover+snowDifference*(1-Math.exp(-dt/(snowDifference>0?.55:.37)));
   season.snowCover=fx.snowCover;
+  updateScenePrecipitation(scene,fx,weather,snowWeather,season,dt);
   updateEffects(fx, scene, dt, time);
   tickSceneMoment(dt);
   updatePetSocial(dt);
@@ -888,6 +975,7 @@ function update(dt) {
   state.ear.y += (ty - state.ear.y) * Math.min(1, dt * 14);
   const EX = state.ear.x, EY = state.ear.y;
   const now = AE.ctx ? AE.ctx.currentTime : 0;
+  const manual = freeMode();
 
   for (const it of items) {
     const d = it.def;
@@ -895,9 +983,14 @@ function update(dt) {
       (!d.heatedBy || itemById[d.heatedBy].vis > .12) && (!d.present || d.present(fx)) && (!d.activeWhen || d.activeWhen(fx, state));
     it.excite = Math.max(0, it.excite - dt);
     /* 手动模式下邻近度按宠物所在位置算，宠物靠过去照样会互动；宠物模式下跟着听觉位置走 */
-    it.prox = proxOf(d, freeMode() && L ? L.x : EX, freeMode() && L ? L.y : EY);
-    const shape = freeMode() ? it.vol : (d.ambient || it.pinned) ? 1 : Math.pow(it.prox, 1.4);
-    it.level = it.on && ready ? d.base * shape * (it === weather ? cabinSnow : 1) : 0;
+    it.prox = proxOf(d, manual && L ? L.x : EX, manual && L ? L.y : EY);
+    const shape = manual ? it.vol : (d.ambient || it.pinned) ? 1 : Math.pow(it.prox, 1.4);
+    const weatherMix=manual?1:it===weather?fx.weatherView.rainGain:it===snowWeather?season.snowfall:
+      it===itemById.runoff?fx.weatherView.runoff:1;
+    const footstepLoop = d.id === 'footsteps' && d.recording?.oneShot === false;
+    const isMoving = !footstepLoop || time - (it.src?.state.lastFootstep ?? -Infinity) < .18;
+    const canPlay = manual || ready;
+    it.level = it.on && canPlay && isMoving ? d.base * shape * weatherMix : 0;
     it.k += (8 - it.k) * Math.min(1, dt * 0.6);
     it.disp += (it.level - it.disp) * Math.min(1, dt * it.k);
     it.vis += ((it.on ? 1 : 0) - it.vis) * Math.min(1, dt / (d.fade || 0.35));
@@ -922,11 +1015,11 @@ function update(dt) {
     }
     if (it.src) {
       /* 左右定位：宠物模式按宠物和声源的相对位置；手动模式声源固定从它在画面里的一侧传过来 */
-      const pan = freeMode()
+      const pan = manual
         ? clamp((d.x / W - 0.5) * 1.6, -1, 1) * 0.8
         : d.ambient ? 0 : clamp((d.x - EX) / (d.r || 60), -1, 1) * 0.8;
       AE.setSource(it.src, it.disp, pan);
-      if (ready) tickAccents(it);
+      if (canPlay) tickAccents(it);
     }
     /* 篝火：烧着时柴堆是旺的炭火；熄灭后先冒一阵白烟，炭火十几秒内慢慢冷成灰 */
     if (d.fire) {
@@ -991,7 +1084,10 @@ function update(dt) {
       it.kph += dt * (0.35 + 0.65 * it.vis);
       if (it.kph >= d.knock) {
         it.kph = 0;
-        if (it.src && accentPower(it) > 0.05) { ACCENTS[d.knockAcc](it.src.gain, now + 0.02, { item: it, state: it.src.state }); accentFx(d.knockAcc, it); }
+        if (it.src && (manual ? it.vol > 0 : accentPower(it) > 0.05)) {
+          playSourceAccent(it, d.knockAcc, now + 0.02);
+          accentFx(d.knockAcc, it);
+        }
       }
     }
     /* 冒热气的东西（烧水壶）：开着的时候从 def.steam [x, y] 冒白汽 */
@@ -1008,24 +1104,15 @@ function update(dt) {
       }
     }
   }
-  /* 天气：先阴下来再下（雨 / 雪），先停、天再晴、水洼最后干 */
-  if (weather) {
-    fx.wet += ((weather.on ? cabinSnow : 0) - fx.wet) * Math.min(1, dt / (weather.on ? 1.2 : 3.2));
-    const cloudCover = fx.farm?.cloudCover ?? fx.environment?.cloudCover;
-    const cloudRain = cloudCover === undefined ? 1 : smooth01((cloudCover - .28) / .45);
-    const ti = weather.on ? clamp((fx.wet - 0.25) / 0.5, 0, 1) * cloudRain : 0;
-    fx.rainI += (ti - fx.rainI) * Math.min(1, dt / 0.35);
-  }
-  // 飘雪是冬季雨停后的天气，积雪仍由季节控制。
-  const snowfall = scene === SPACE || scene === CABIN || scene.seasons.snowfall===false
-    ? 0 : season.winter * (1 - (weather?.vis ?? 0));
-  season.snowfall = snowfall;
-  if (fx.farm) updateFarmWeather(dt, snowfall);
+  if (fx.farm) updateFarmWeather(dt, season.snowfall);
   scene.environment?.update?.(dt, fx, itemById, pets, time, state.clock);
   updatePetWetSteps(dt);
   updateSceneAnimals(fx.animals, dt, state.clock);
-  const wind = itemById.wind;
-  if (wind) fx.windI += ((wind.on ? 1 : 0) - fx.windI) * Math.min(1, dt / 0.9);
+  const wind=itemById.wind,lightWind=itemById.yardWind??itemById.roofWind??itemById.mountainWind??itemById.streetWind;
+  if(wind||lightWind){
+    const strength=wind?(wind.on?1:0):lightWind.on?1:.38;
+    fx.windI=lerp(fx.windI,strength,Math.min(1,dt/.9));
+  }
   /* 烟囱 */
   if (scene.id === 'farm') {
     fx.chimT = (fx.chimT || 0) - dt;
@@ -1035,7 +1122,7 @@ function update(dt) {
 
   for (const it of items) it.ui.meter.style.width = Math.round(clamp(it.disp / it.def.base, 0, 1) * 100) + '%';
   /* 昼夜：没有昼夜的场景 dn 为空。页面底色也跟着变暗，夜里不会一圈亮边包着画面 */
-  const overcast = Math.max(weather ? fx.rainI : 0, snowfall * .32);
+  const overcast = Math.max(scene.weatherProfile?.muffled?0:fx.rainI,season.snowfall*.32);
   const sunHour = scene.lightingHour ?? seasonalSunHour(state.clock, season);
   const light = scene.daynight ? dayNight(sunHour, overcast, scene) : null;
   const dn = state.dn = light ? sceneSeasonLight(light, scene, season, fx.snowCover) : null;
@@ -1253,7 +1340,7 @@ function render() {
   if (fx.farm) prepareFarmSeasonTree(fx, dn.season);
   if (scene===CAMP) prepareCampSeasonTrees(dn.season);
   const treeSkyMask = scene === GARDEN || scene === POND ? prepareSeasonTreeCaster(scene,dn.season) : null;
-  const cloudCover = fx.farm?.cloudCover ?? fx.environment?.cloudCover;
+  const cloudCover = scene.weatherProfile?.wet?fx.weatherView.cloud:fx.farm?.cloudCover??fx.environment?.cloudCover;
   drawBg(scene, scene.wetBg ? Math.round(fx.wet * 16) : 16, dn?.table,
     dn && Math.round(dn.h * 6) + '|' + dn.season.key + '|' + (dn.snowLevel ?? 0), cloudCover, dn);
   ctx.drawImage(bg.c, 0, 0);
@@ -1264,11 +1351,14 @@ function render() {
   }
   scene.environment?.ground?.(ctx, fx, itemById, time, dn);
   if (dn) {
+    drawWeatherShade(ctx,scene,fx,dn);
     /* 日月星星画在单独一层，被房子和树挡住的部分擦掉，所以太阳是从屋顶后面升起来的 */
     const sg = skyLayer.g;
     sg.clearRect(0, 0, W, H);
     drawSkyBodies(sg, scene, dn, time);
     if (scene.paintClouds) scene.paintClouds(sg, time, dn, cloudCover ?? 0);
+    else if(scene.weatherProfile?.wet&&cloudCover>.02)FARM.paintClouds(sg,time,dn,cloudCover);
+    drawWeatherThunder(sg,scene,itemById.thunder?.flashT??0);
     sg.globalCompositeOperation = 'destination-out';
     sg.drawImage(skyMask.c, 0, 0);
     if (fx.farm) sg.drawImage(fx.farm.seasonTreeMask.image, 0, 0);
@@ -1291,7 +1381,9 @@ function render() {
       ctx.globalAlpha = 1;
     }
   }
+  if(scene===CABIN||scene===GLASS_HALL)drawWeatherWindow(ctx,scene,fx,dn,time);
   drawOverlay('back');
+  drawWeatherSurfaces(ctx,scene,fx,time);
   paintSceneMoment(ctx,'back');
   if (scene===POND) drawPondSeasonSnow(ctx,dn);
   if (fx.farm) {
@@ -1388,11 +1480,12 @@ function render() {
     ctx.globalAlpha = 1;
   }
   drawEffects(ctx, scene, fx, time);
+  drawWeatherRain(ctx,scene,fx,time);
   if (fx.farm) drawFarmSeasonAir(ctx, dn, time, fx.farm.snowfall);
   else if (fx.seasonSteps) {
     drawSeasonLeaves(ctx,scene,dn,time,fx.windI);
-    drawSceneSnowfall(ctx,dn,time,fx.season.snowfall*(scene.seasons.snowfallScale ?? (scene===SEA?.66:scene===AIRSHIP?.57:1)));
-  }
+    drawSceneSnowfall(ctx,dn,time,fx.season.snowfall*(scene.seasons.snowfallScale??1));
+  }else if(scene.weatherProfile?.cold)drawSceneSnowfall(ctx,dn,time,fx.season.snowfall*.70);
   scene.environment?.front?.(ctx, fx, itemById, time, dn);
   drawPetInteractionEffects(ctx);
   paintSceneMoment(ctx,'front');
@@ -1473,6 +1566,7 @@ function closeDrawer(returnFocus = false) {
   if (!openDrawer) return;
   const previousButton = openButton;
   soundHelp.hidePopover();
+  openDrawer.querySelector('.recording-picker:popover-open')?.hidePopover();
   openDrawer.hidden = true;
   previousButton.setAttribute('aria-expanded', 'false');
   openButton = openDrawer = null;
@@ -1495,7 +1589,7 @@ panel.querySelectorAll('[aria-controls]').forEach(button => {
   });
 });
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape' && openDrawer && !soundHelp.matches(':popover-open')) {
+  if (e.key === 'Escape' && openDrawer && !openDrawer.querySelector('.recording-picker:popover-open') && !soundHelp.matches(':popover-open')) {
     e.preventDefault();
     closeDrawer(true);
   }

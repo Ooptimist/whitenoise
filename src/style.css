@@ -140,6 +140,16 @@ body {
 #momentStatus { margin: 4px 0; font-size: .82em; }
 #momentStatus:empty { display: none; }
 .sound-heading { display: flex; align-items: center; gap: 8px; }
+.sound-heading .bulk-switch { margin-left: auto; }
+.bulk-switch {
+  display: inline-flex; flex: none; gap: 2px; padding: 2px;
+  border: 1px solid var(--line); border-radius: 8px; white-space: nowrap;
+}
+.bulk-switch button {
+  min-height: 28px; padding: 0 6px; border: 0; border-radius: 5px; background: transparent;
+}
+.bulk-switch button:hover { background: var(--line); }
+#panel .bulk-switch button[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); }
 #soundHelp { anchor-name: --sound-help; }
 #hint {
   position: fixed; inset: auto auto 18px 18px; margin: 0; padding: 10px 12px;
@@ -314,3 +324,36 @@ html.raw #stage { width: auto !important; height: auto !important; border-radius
 }
 #enter:hover { transform: translateY(-2px); }
 
+
+/* 选择按钮和声源名称共用一列，音量条与图钉沿用混音器的列宽。 */
+.recording-source-name { display: flex; min-width: 0; }
+.recording-source-name .source-toggle { min-width: 0; }
+.recording-source-name .wave { flex: none; }
+#panel .recording-choice {
+  flex: 0 0 32px; min-height: 36px; padding: 0;
+  border: 0; border-radius: 8px; background: transparent; color: var(--accent);
+}
+#panel .recording-choice:hover, #panel .recording-choice:has(+ .recording-picker:popover-open) { background: var(--line); }
+.recording-picker {
+  position: fixed; inset: auto; margin: 0; width: 116px; padding: 4px;
+  bottom: calc(100% - var(--recording-choice-top) + 6px);
+  left: clamp(8px, calc(var(--recording-choice-right) - 116px), calc(100% - 124px));
+  border: 1px solid var(--line); border-radius: 9px;
+  background: #23343d; color: var(--text); box-shadow: var(--shadow);
+}
+@supports (bottom: anchor(top)) {
+  .recording-picker {
+    bottom: calc(anchor(top) + 6px);
+    left: clamp(8px, calc(anchor(right) - 116px), calc(100% - 124px));
+    position-try-fallbacks: flip-block;
+  }
+}
+.recording-picker:popover-open { display: grid; gap: 2px; }
+.recording-picker button {
+  min-height: 30px; padding: 0 10px; text-align: left;
+  border: 0; border-radius: 5px; background: transparent;
+}
+.recording-picker button:hover { background: var(--line); }
+.recording-picker button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
+.recording-picker button:has(.recording-description) { padding-block: 4px; }
+.recording-description { display: block; color: var(--muted); font-size: 11px; }

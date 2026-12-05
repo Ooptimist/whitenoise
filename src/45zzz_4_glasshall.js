@@ -621,7 +621,7 @@ const hallPrismAction={
   },
   tip:()=>'点击拨动棱镜',
   outline:g=>drawHallPrism(g,hallPrismAngle(fx.environment,time)),
-  activate(){fx.environment.prismAt=time;playMomentAccent('deepSampleTap');},
+  activate(){fx.environment.prismAt=time;playScenePropSound({id:'deep-sample-jar-01',gain:.15},null,AE.bus);},
 };
 
 const hallOrganAction={
@@ -633,7 +633,7 @@ const hallOrganAction={
     const e=fx.environment;
     if(time-e.organAt<.65)return;
     e.organAt=time;
-    playMomentAccent('hallOrganChord');
+    playScenePropSound({id:'glasshall-small-organ-chord-01',gain:0.63},null,AE.bus);
   },
 };
 

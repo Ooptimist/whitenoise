@@ -13,7 +13,8 @@ function createStudyDetails() {
 }
 
 function playStudyAccent(kind) {
-  if (AE.ctx) ACCENTS[kind](AE.bus, AE.ctx.currentTime + .02);
+  const recording = kind === 'studyPour' ? gardenPropRecordings.gardenTea : studyPropRecordings[kind];
+  playScenePropSound(recording, kind, AE.bus);
 }
 
 function startStudyPour(e) {
@@ -253,7 +254,9 @@ function updateStudyWalker(dt, fx, item) {
   if (item.on && item.src) {
     const distance = Math.abs(studyWalkerX(walker) - studyCorridor.x);
     const strength = .24 + .48 * clamp(1 - distance / 63, 0, 1);
-    ACCENTS.studyCorridorStep(item.src.gain, AE.ctx.currentTime + .015, { wet, strength });
+    const track = studyPropRecordings[wet ? 'corridorWet' : 'corridorDry'];
+    const recording = track ? { ...track, gain: track.gain * strength } : null;
+    playScenePropSound(recording, 'studyCorridorStep', item.src.gain, { wet, strength });
   }
 }
 

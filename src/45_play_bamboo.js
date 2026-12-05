@@ -2,6 +2,7 @@
 
 const bambooCopper={x:bambooHallAxis+50,y:72};
 const bambooBrush={x:174,y:151,approach:{x:173,y:156},work:{x:160,y:166},pan:{x:144,y:170}};
+const bambooSweepRecording={id:'bamboo-leaf-sweep-01',gain:2.8};
 const bambooScripture={x:201,y:137};
 const bambooStele={x:288,y:168};
 const bambooMat={
@@ -230,10 +231,8 @@ function updateBambooSweep(e,dt,wind) {
     const strokeFill=smooth01((progress-strokeIndex)/.63);
     e.leavesPacked=lerp(job.initial,1,clamp((strokeIndex+strokeFill)/3,0,1));
     const stroke=Math.max(0,Math.floor((job.age-.21)/.72)+1);
-    if(stroke>job.stroke&&stroke<=3&&AE.ctx) {
-      const t=AE.ctx.currentTime+.02;
-      burst(AE.bus,t,.17,.042,1320,.8);
-      burst(AE.bus,t+.07,.11,.027,2350,.85);
+    if(stroke>job.stroke&&stroke<=3) {
+      playScenePropSound(bambooSweepRecording,null,AE.bus);
     }
     job.stroke=stroke;
     if(job.age<2.34)return;
@@ -253,20 +252,20 @@ function updateBambooSweep(e,dt,wind) {
 }
 
 function createBambooInteractions() {
-  return {lampOn:true,lampGlow:1,chimeRest:3.5,chimeRing:0,bookOpen:false,
+  return {lampOn:true,lampGlow:1,chimeOn:true,chimeRest:3.5,chimeRing:0,bookOpen:false,
     sweep:null,leavesPacked:0,leavesRest:0};
 }
 
 function updateBambooInteractions(e,dt,byId,wind) {
   e.lampGlow=lerp(e.lampGlow,e.lampOn?1:0,1-Math.exp(-dt/.36));
   e.chimeRing=Math.max(0,e.chimeRing-dt);
-  const chime=byId.chime;
-  if(chime.on&&wind>.24&&(e.chimeRest-=dt*wind)<=0) {
+  const chime=byId.chime,manual=freeMode(),chimeRate=manual?1:wind;
+  if(manual&&chime.on&&!e.chimeOn)e.chimeRest=.2;
+  e.chimeOn=chime.on;
+  if(chime.on&&chimeRate>.24&&(e.chimeRest-=dt*chimeRate)<=0) {
     e.chimeRest=rand(9,20);
     if(chime.src&&accentPower(chime)>.05) {
-      const t=AE.ctx.currentTime+.02,f=rand(1250,1450);
-      tone(chime.src.gain,t,f,1.1,.115,[1,2.55,4.62],.4);
-      if(wind>.72)tone(chime.src.gain,t+.22,f*1.035,.87,.078,[1,2.55,4.62],.4);
+      playSourceAccent(chime,'bell',AE.ctx.currentTime+.02);
       e.chimeRing=.84;
     }
   }

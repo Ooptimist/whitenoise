@@ -7,7 +7,16 @@ const laundrySockColors=['washCoral','washMint','washSteelLight','washOak'];
 const laundrySockSpots=[[82,170],[99,165],[109,169],[72,174]];
 const laundryFoldBounds=[211,149,37,16], laundryLostBounds=[laundryLostBasket.x,laundryLostBasket.y,18,13];
 const laundryTray=[261,137,27,5];
+const laundryVendDropStart=.22, laundryVendDropTime=.72;
 const laundryTakeTime=.36, laundrySipTimes=[.85,1.49,2.13];
+const laundryFoldSounds=[
+  {at:.43,offset:.22,duration:.43,gain:2.9},
+  {at:1.1,offset:.93,duration:.65,gain:.59},
+];
+
+function laundryVendDropProgress(age) {
+  return clamp((age-laundryVendDropStart)/(laundryVendDropTime-laundryVendDropStart),0,1);
+}
 
 function createLaundryPlay() {
   return {
@@ -110,9 +119,9 @@ function updateLaundryPlay(fx,dt,vendor) {
       }
     } else if (job.phase==='fold') {
       pet.facing=-1;
-      for (const crease of [.57,1.29]) {
-        if (!walking&&previous<crease&&job.age>=crease&&AE.ctx&&AE.bus) {
-          burst(AE.bus,AE.ctx.currentTime+.01,.13,.05,850,.65);
+      for (const foldSound of laundryFoldSounds) {
+        if (!walking&&previous<foldSound.at&&job.age>=foldSound.at) {
+          playScenePropSound({id:'laundry-towel-fold-01',...foldSound},null,AE.bus);
         }
       }
       if (job.age>=2.2) {
@@ -220,8 +229,8 @@ function drawLaundryPlay(g,play) {
   }
   drawLaundryTowel(g,fold,jobs.fold);
   const drink=jobs.drink;
-  if (drink&&(drink.phase==='approach'&&drink.age>.22||drink.phase==='drink'&&drink.age<laundryTakeTime)) {
-    const drop=drink.phase==='drink'?1:clamp((drink.age-.22)/.50,0,1);
+  if (drink&&(drink.phase==='approach'&&drink.age>laundryVendDropStart||drink.phase==='drink'&&drink.age<laundryTakeTime)) {
+    const drop=drink.phase==='drink'?1:laundryVendDropProgress(drink.age);
     g.save();
     g.beginPath();g.rect(...laundryTray);g.clip();
     drawLaundryCan(g,270+Math.round(4*drop),135+Math.round(drop*5),drop>.35&&drop<.87);

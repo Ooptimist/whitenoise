@@ -473,8 +473,8 @@ const NIGHTFERRY={
   sources:[
     {id:'rope',name:'缆绳与浮桥',x:231,y:136,r:127,base:.44,bed:[],accents:[{type:'dockRope',every:8.6}],hit:{x:225,y:123,w:13,h:20},color:'#c7ad98',ripple:false},
     {id:'lamp',name:'码头雾灯',x:146,y:99,r:125,base:.15,bed:['hum'],accents:[],hit:{x:138,y:88,w:14,h:19},color:'#f1bd82',ripple:false},
-    {id:'bellBuoy',name:'浮标低铃',x:167,y:121,r:134,base:.24,bed:[],accents:[{type:'ferryBuoyBell',every:11.2}],
-      color:'#cba282',petReact:false,ripple:false},
+    {id:'bellBuoy',name:'浮标低铃',x:167,y:121,r:184,base:.3,bed:[],accents:[{type:'ferryBuoyBell',every:11.2}],
+      color:'#cba282',petReact:false,ripple:false,playOnEnable:true},
     {id:'ferry',name:'往返渡船',x:218,y:109,r:174,base:.37,bed:['motor'],accents:[],color:'#9eb6c9',fade:1.8,ripple:false,petReact:false,
       activeWhen:fx=>{const p=ferryTripPose(fx.environment.travel);return p.x>-20&&p.x<W+20&&p.velocity>.06;}},
     {id:'water',name:'水拍石阶',x:167,y:131,ambient:true,base:.65,bed:['dockWater'],accents:[],color:'#93b5c5',fade:1.4},

@@ -15,6 +15,7 @@ python build.py
 ## 目录
 
 - `src/`：页面、样式、场景代码及运行所需的音频和缩略图。
+- [音效提示词档案](src/audio/PROMPTS.md)：素材文件对应的中英文提示词、生成设置和历史版本。
 - `build.py`：将源码和素材内联为单个 HTML 文件，无第三方 Python 依赖。
 - `tools/`：开发截图与互动预览工具；部分工具需要 Pillow、Playwright 或本机 Chrome。
 

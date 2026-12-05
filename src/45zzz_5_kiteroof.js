@@ -387,7 +387,7 @@ const KITE_ROOF={
     const work=runner?lerp(.18,.87,smooth01((runner.x-170)/48)):
       sceneWorkshopPull(fx,'fly-a-kite-together',.17,.48,.93,1.08);
     e.flight=lerp(e.flight,work,1-Math.exp(-dt*(work>e.flight?2.6:.40)));
-    e.windAge+=dt*(.31+.69*byId.cloth.vis);
+    e.windAge+=dt*(.23+.53*byId.cloth.vis+.24*byId.roofWind.vis);
   }},
   overlay(g,layer,{t,fx,byId}){
     if(layer!=='back')return false;
