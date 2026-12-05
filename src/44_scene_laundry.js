@@ -247,13 +247,13 @@ const LAUNDRY={
     return true;
   },
   sources:[
-    {id:'drum',name:'滚筒洗衣机',x:137,y:122,r:92,base:.6,bed:['washer'],accents:[],color:'#76a3ad',hit:{x:115,y:83,w:44,h:68},fade:1.6,tip:['点击让洗衣机停下','点击开始洗']},
+    {id:'drum',name:'滚筒洗衣',x:137,y:122,r:92,base:.6,bed:['washer'],accents:[],color:'#76a3ad',hit:{x:115,y:83,w:44,h:68},fade:1.6,tip:['点击让洗衣机停下','点击开始洗']},
     {id:'spin',name:'甩干',x:182,y:122,r:92,base:.6,bed:['spin'],accents:[],color:'#a7b5b6',hit:{x:160,y:83,w:44,h:68},fade:2.6,tip:['点击停止甩干','点击开始甩干']},
     {id:'dryer',name:'烘干机',x:227,y:122,r:92,base:.55,bed:['dryer'],accents:[],color:'#b47065',hit:{x:205,y:83,w:44,h:68},fade:2,tip:['点击关掉烘干机','点击打开烘干机']},
     {id:'rain',name:'雨打玻璃',x:40,y:86,ambient:true,base:.55,bed:['rain'],accents:[{type:'drop',every:1.2}],color:'#73a0c0',fade:.9,tip:['点击让雨停下','点击开始下雨']},
     {id:'light',name:'日光灯',x:160,y:10,ambient:true,base:.4,bed:['hum'],accents:[],color:'#f4f4f4',fade:.5,tip:['点击关灯','点击开灯']},
     {id:'bell',name:'门铃',x:84,y:100,r:100,base:.55,bed:[],accents:[{type:'bell',every:11}],color:'#ffcd75',fade:.2,tip:['点击让门铃安静','点击听门铃响']},
-    {id:'coin',name:'自动售货机',x:277,y:122,r:92,base:.4,bed:['hum'],
+    {id:'coin',name:'售货机',x:277,y:122,r:92,base:.4,bed:['hum'],
       accents:[{type:'vend',every:17,recording:trainVendorDispense,recordingOffset:.57}],color:'#b47065',hit:{x:252,y:82,w:55,h:69},fade:.6,tip:['点击关掉售货机','点击打开售货机']},
   ],
   pets:scenePetSpawns([92,168],[264,168],[73,172],[226,167],

@@ -377,9 +377,9 @@ const KITE_ROOF={
   },cloth:(g,_it,fx)=>drawRoofShade(g,fx.environment.windAge,itemById.cloth.vis,false,fx.snowCover),
     birds:g=>{drawRoofPigeon(g,263,103,1,0);drawRoofPigeon(g,279,103,-1,0);}},
   sources:[
-    {id:'line',name:'风筝线轻振',x:170,y:63,base:.24,ambient:true,bed:[],accents:[{type:'kiteLine',every:8.3}],color:'#d9bea3',petReact:false,ripple:false},
-    {id:'cloth',name:'遮阳布轻拍',x:64,y:115,r:147,base:.33,bed:['air'],accents:[{type:'kiteCloth',every:6.4}],color:'#d9a890',petReact:false},
-    {id:'birds',name:'远处鸽子咕咕',x:272,y:101,r:151,base:.24,bed:[],accents:[{type:'coo',every:11}],hit:{x:255,y:94,w:31,h:10},color:'#b6b2ad',ripple:false},
+    {id:'line',name:'筝线轻振',x:170,y:63,base:.24,ambient:true,bed:[],accents:[{type:'kiteLine',every:8.3}],color:'#d9bea3',petReact:false,ripple:false},
+    {id:'cloth',name:'遮布轻拍',x:64,y:115,r:147,base:.33,bed:['air'],accents:[{type:'kiteCloth',every:6.4}],color:'#d9a890',petReact:false},
+    {id:'birds',name:'远处鸽鸣',x:272,y:101,r:151,base:.24,bed:[],accents:[{type:'coo',every:11}],hit:{x:255,y:94,w:31,h:10},color:'#b6b2ad',ripple:false},
   ],
   lights:[{x:157,y:130,r:64,rx:75,ry:48,halo:true,haloA:.21,soft:true}],
   environment:{create:()=>({flight:0,windAge:0}),ground:drawRoofParapetSnow,update(dt,fx,byId){

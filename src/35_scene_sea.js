@@ -1093,11 +1093,11 @@ const SEA = {
     if (layer === 'glow') drawSeaOptics(env.raw, t, fx, byId, env.dn);
   },
   sources: [
-    { id: 'shorePebbles', name: '碎石退潮声', x: seaShingle.x, y: seaShingle.y, r: 105, base: .54, bed: [], accents: [],
+    { id: 'shorePebbles', name: '退潮碎石', x: seaShingle.x, y: seaShingle.y, r: 105, base: .54, bed: [], accents: [],
       color: '#a0bccc', fade: .65, ripple: false, tip: ['点击关闭碎石声', '点击听退潮时的碎石声'] },
     { id: 'gulls', name: '海鸥', x: 196, y: 126, r: 44, base: 0.6, bed: [], accents: [{ type: 'gull', every: 5 }], color: '#f4f4f4', hit: { x: 166, y: 114, w: 62, h: 20 }, npc: { kind: 'gull', n: 2, area: { x: 170, y: 120, w: 52, h: 12 } }, tip: ['点击让它们入睡', '点击叫醒它们'] },
     { id: 'bonfire', name: '沙滩篝火', x: 150, y: 142, r: 54, base: 0.8, bed: ['campfire'], accents: [], color: '#ef7d57', hit: { x: 140, y: 122, w: 20, h: 24 }, fire: { big: false }, fade: 0.5, tip: ['点击熄灭篝火', '点击点燃篝火'] },
-    { id: seaGrill.id, name: '烤串滋滋声', x: seaGrill.x, y: seaGrill.y - 9, r: 61, base: .55,
+    { id: seaGrill.id, name: '烤串滋滋', x: seaGrill.x, y: seaGrill.y - 9, r: 61, base: .55,
       bed: ['grillSizzle'], accents: [{ type: 'grillPop', every: 1.6 }], color: '#d99a72', fade: .65, ripple: false,
       tip: ['点击关掉烧烤架', '点击开始烤串'] },
     { id: 'foghorn', name: '灯塔雾笛', x: seaTower.x, y: seaTower.lensY, r: 70, base: 0.6, bed: [], accents: [{ type: 'foghorn', every: 17 }], color: '#fff2b0', hit: { x: 252, y: 32, w: 28, h: 86 }, fade: 0.3, ripple: false, tip: ['点击让灯塔熄灯', '点击点亮灯塔'] },
@@ -1109,7 +1109,7 @@ const SEA = {
     { id: 'beachGrass', name: '滨海草声', x: 280, y: 170, seg: [249, 175, 315, 169], r: 112, base: .57, bed: [], accents: [],
       activeWhen: () => itemById.wind.on,
       color: '#a7c74f', fade: .68, ripple: false, tip: ['点击关闭草叶声', '点击听阵风扫过草叶'] },
-    { id: 'canvasFlap', name: '旧帆布轻拍', x: seaSkiff.x + 14, y: seaSkiff.y - 10, r: 145, base: .61, bed: [], accents: [],
+    { id: 'canvasFlap', name: '帆布轻拍', x: seaSkiff.x + 14, y: seaSkiff.y - 10, r: 145, base: .61, bed: [], accents: [],
       color: '#e8d5b0', fade: .66, ripple: false, tip: ['点击关闭帆布声', '点击听帆布轻拍小艇'] },
     { id: 'wind', name: '海风椰棕', x: 52, y: 100, ambient: true, base: 0.4, bed: ['wind'], accents: [], color: '#94b0c2', fade: 0.9, hit: { x: 19, y: 60, w: 78, h: 66 }, tip: ['点击让风停下', '点击起风'] },
     { id: 'waves', name: '海浪', x: 160, y: 100, ambient: true, base: 0.6, bed: ['waves'], accents: [], color: '#7fd0f2', fade: 0.9, hit: { x: 0, y: 74, w: 320, h: 38 }, tip: ['点击让海浪平静', '点击让海浪起伏'] },

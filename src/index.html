@@ -5,7 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>像素白噪音 · Demo</title>
 <script>
-try { if (localStorage.getItem('wn-theme') === 'dark') document.documentElement.setAttribute('data-theme', 'dark'); } catch (e) {}
+{
+  const root = document.documentElement;
+  let saved;
+  try { saved = localStorage.getItem('wn-theme'); } catch (e) {}
+  const mode = saved === 'dark' || saved === 'light' ? saved : 'system';
+  root.dataset.themeMode = mode;
+  root.dataset.theme = mode === 'system' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : mode;
+}
 </script>
 <style>
 /*@@style*/
@@ -54,64 +61,59 @@ try { if (localStorage.getItem('wn-theme') === 'dark') document.documentElement.
   <symbol id="i-snow" viewBox="0 0 24 24"><path d="M12 2v20M3.34 7l17.32 10M3.34 17 20.66 7M9 4l3 3 3-3M9 20l3-3 3 3M4 10l4-.95-.95-4M20 14l-4 .95.95 4M4 14l4 .95-.95 4M20 10l-4-.95.95-4"/></symbol>
   <symbol id="i-pet" viewBox="0 0 24 24"><path d="M7 16c0-2 2-5 5-5s5 3 5 5c0 3-3 3-5 2-2 1-5 1-5-2Z"/><path d="M5 9h.01M9 6h.01m6 0h.01m4 3h.01" stroke-width="3"/></symbol>
   <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v6m0 4h.01"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="m10 3-.7 2.6-2 .9-2.4-1.1-2 3.4 2.1 1.8v2.8l-2.1 1.8 2 3.4 2.4-1.1 2 .9.7 2.6h4l.7-2.6 2-.9 2.4 1.1 2-3.4-2.1-1.8v-2.8l2.1-1.8-2-3.4-2.4 1.1-2-.9L14 3z"/></symbol>
+  <symbol id="i-system" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M12 17v4m-4 0h8"/></symbol>
   <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
 </svg>
 <div id="wrap" inert>
-  <div id="stage">
-    <canvas id="view" width="320" height="180"></canvas>
-    <div id="orbitControls" role="group" aria-label="行星跃迁" hidden></div>
-  </div>
-  <div id="tip"><span id="tipName"></span><span id="tipAction"></span></div>
-
-  <section id="panel" aria-label="场景与声音控制">
-    <div class="toolbar">
-      <button class="bar-button" id="sceneButton" aria-controls="scenePanel" aria-expanded="false">
+  <aside id="panel" aria-label="侧栏控制">
+    <button class="bar-button" id="sidebarToggle" type="button" aria-controls="sidebarContent"
+            aria-expanded="true" aria-label="收起侧栏" title="收起侧栏">
+      <svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg>
+    </button>
+    <div class="sidebar-top">
+      <div class="scene-heading">
         <svg class="icon" aria-hidden="true"><use id="sceneIcon" href="#i-farm"/></svg>
-        <span id="sceneName"></span><span class="caret" aria-hidden="true"></span>
-      </button>
-      <span id="sceneSub"></span>
-      <div class="bar-spacer"></div>
-      <input type="range" id="vol" min="0" max="100" value="80" aria-label="总音量">
-      <button class="bar-button" id="mute" aria-label="静音" aria-pressed="false" title="静音">
-        <svg class="icon" aria-hidden="true"><use id="muteIcon" href="#i-speaker"/></svg>
-      </button>
-      <button class="bar-button" id="controlsButton" aria-controls="soundPanel" aria-expanded="false">
-        <svg class="icon" aria-hidden="true"><use href="#i-mix"/></svg><span>声音与设置</span>
-      </button>
-    </div>
-
-    <section class="drawer" id="scenePanel" aria-label="选择场景" hidden>
-      <div class="gallery-head">
-        <h2>选择场景</h2>
-        <button id="previousScenes" class="gallery-arrow" aria-label="向前浏览场景" title="向前浏览"><svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg></button>
-        <button id="nextScenes" class="gallery-arrow" aria-label="向后浏览场景" title="向后浏览"><svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg></button>
+        <div><span id="sceneName"></span><span id="sceneSub"></span></div>
       </div>
-      <nav id="tabs" aria-label="全部场景"></nav>
-    </section>
-    <section class="drawer" id="soundPanel" aria-label="声音与设置" hidden>
-      <section class="sound-options" aria-labelledby="soundHeading">
-        <div class="sound-heading">
-          <h2 id="soundHeading"><svg class="icon" aria-hidden="true"><use href="#i-wave"/></svg>环境音</h2>
-          <button id="soundHelp" type="button" popovertarget="hint" aria-label="环境音操作说明" title="环境音操作说明"><svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg></button>
-          <div class="bulk-switch" id="soundSwitch" role="group" aria-label="环境音总开关">
-            <button type="button">全开</button>
-            <button type="button">全关</button>
-          </div>
+      <button class="bar-button" id="themeButton" type="button" popovertarget="themePopover"
+              aria-label="界面设置" title="界面设置">
+        <svg class="icon" aria-hidden="true"><use href="#i-gear"/></svg>
+      </button>
+      <div id="themePopover" popover>
+        <span id="themeLabel">界面主题</span>
+        <div id="themeModes" role="group" aria-labelledby="themeLabel">
+          <button class="bar-button" type="button" data-theme-mode="dark" aria-label="夜晚" title="夜晚" aria-pressed="false">
+            <svg class="icon" aria-hidden="true"><use href="#i-moon"/></svg>
+          </button>
+          <button class="bar-button" type="button" data-theme-mode="light" aria-label="白天" title="白天" aria-pressed="false">
+            <svg class="icon" aria-hidden="true"><use href="#i-sun"/></svg>
+          </button>
+          <button class="bar-button" type="button" data-theme-mode="system" aria-label="跟随系统" title="跟随系统" aria-pressed="false">
+            <svg class="icon" aria-hidden="true"><use href="#i-system"/></svg>
+          </button>
         </div>
-        <div id="mode" role="group" aria-label="听觉模式">
-          <button data-m="pet" title="宠物靠近哪里，哪里的声音就大">宠物听觉</button>
-          <button data-m="free" title="每个声音的音量由你调节">手动音量</button>
+      </div>
+    </div>
+    <div id="sidebarContent">
+      <div class="sidebar-tabs" role="tablist" aria-label="侧栏内容">
+        <button class="bar-button" id="sceneButton" type="button" role="tab" aria-controls="scenePanel" aria-selected="true">
+          地图选择场景
+        </button>
+        <button class="bar-button" id="controlsButton" type="button" role="tab" aria-controls="soundPanel" aria-selected="false" tabindex="-1">
+          声音与设置
+        </button>
+        <button class="bar-button" id="petButton" type="button" role="tab" aria-controls="petPanel" aria-selected="false" tabindex="-1">
+          选择宠物
+        </button>
+      </div>
+      <section class="drawer" id="scenePanel" role="tabpanel" aria-labelledby="sceneButton">
+        <div class="map-scroll">
+          <nav id="tabs" aria-label="全部场景"></nav>
         </div>
-        <p id="hint" popover></p>
-        <div id="mixer"></div>
-      </section>
-      <section class="scene-options" aria-labelledby="settingsHeading">
-        <h2 id="settingsHeading"><svg class="icon" aria-hidden="true"><use href="#i-mix"/></svg>场景设置</h2>
-        <div class="setting-row" id="time">
-          <span id="clockTitle"><svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg>场景时间</span>
-          <span id="seasonTitle" hidden><svg class="icon" aria-hidden="true"><use href="#i-spring"/></svg>场景季节</span>
+        <div id="time" role="group" aria-label="时间与季节">
           <div class="time-dials">
-            <div id="clockDial" role="slider" tabindex="0" aria-labelledby="clockTitle" aria-valuemin="0" aria-valuemax="1439" aria-valuenow="900" aria-valuetext="15:00">
+            <div id="clockDial" role="slider" tabindex="0" aria-label="场景时间" aria-valuemin="0" aria-valuemax="1439" aria-valuenow="900" aria-valuetext="15:00">
               <span class="clock-tick clock-north" aria-hidden="true">00</span>
               <span class="clock-tick clock-east" aria-hidden="true">06</span>
               <span class="clock-tick clock-south" aria-hidden="true">12</span>
@@ -137,6 +139,33 @@ try { if (localStorage.getItem('wn-theme') === 'dark') document.documentElement.
             </div>
           </div>
         </div>
+      </section>
+      <section class="drawer" id="soundPanel" role="tabpanel" aria-labelledby="controlsButton" hidden>
+        <div class="master-volume">
+          <label for="vol">总音量</label>
+          <input type="range" id="vol" min="0" max="100" value="80">
+          <button class="bar-button" id="mute" aria-label="静音" aria-pressed="false" title="静音">
+            <svg class="icon" aria-hidden="true"><use id="muteIcon" href="#i-speaker"/></svg>
+          </button>
+        </div>
+        <section class="sound-options" aria-labelledby="soundHeading">
+          <div class="sound-heading">
+            <h2 id="soundHeading"><svg class="icon" aria-hidden="true"><use href="#i-wave"/></svg>环境音</h2>
+            <button id="soundHelp" type="button" popovertarget="hint" aria-label="环境音操作说明" title="环境音操作说明"><svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg></button>
+            <div class="bulk-switch" id="soundSwitch" role="group" aria-label="环境音总开关">
+              <button type="button">全开</button>
+              <button type="button">全关</button>
+            </div>
+          </div>
+          <div id="mode" role="group" aria-label="听觉模式">
+            <button data-m="pet" title="宠物靠近哪里，哪里的声音就大">宠物听觉</button>
+            <button data-m="free" title="每个声音的音量由你调节">手动音量</button>
+          </div>
+          <p id="hint" popover></p>
+          <div id="mixer"></div>
+        </section>
+      </section>
+      <section class="drawer" id="petPanel" role="tabpanel" aria-labelledby="petButton" hidden>
         <div class="setting-row">
           <span class="pet-heading">
             <svg class="icon" aria-hidden="true"><use href="#i-pet"/></svg>宠物
@@ -162,13 +191,17 @@ try { if (localStorage.getItem('wn-theme') === 'dark') document.documentElement.
           </div>
           <p id="momentStatus" role="status"></p>
         </details>
-        <div class="setting-row">
-          <span><svg class="icon" aria-hidden="true"><use href="#i-moon"/></svg>界面主题</span>
-          <button id="themeToggle" aria-pressed="false">深色模式</button>
-        </div>
       </section>
-    </section>
-  </section>
+    </div>
+  </aside>
+
+  <main id="stageArea" aria-label="当前场景">
+    <div id="stage">
+      <canvas id="view" width="320" height="180"></canvas>
+      <div id="orbitControls" role="group" aria-label="行星跃迁" hidden></div>
+    </div>
+  </main>
+  <div id="tip"><span id="tipName"></span><span id="tipAction"></span></div>
 </div>
 <div id="gate">
   <div class="card">

@@ -424,11 +424,11 @@ const DESERT={
   sources:[
     {id:'copperChime',name:'铜风铃',x:148,y:122,r:129,base:.22,bed:[],accents:[{type:'duneCopperChime',every:9.5}],
       activeWhen:()=>itemById.wind.vis>.1,color:'#e4af76',petReact:false,ripple:false,fade:1},
-    {id:'cloth',name:'遮阳布翻动',x:100,y:102,r:138,base:.36,bed:[],accents:[{type:'canopyRustle',every:9}],color:'#d88967',fade:1},
+    {id:'cloth',name:'遮布翻动',x:100,y:102,r:138,base:.36,bed:[],accents:[{type:'canopyRustle',every:9}],color:'#d88967',fade:1},
     {id:'jar',name:'陶罐滴水',x:261,y:143,r:120,base:.42,bed:[],accents:[{type:'clayDrop',every:3.4}],hit:{x:249,y:134,w:44,h:19},color:'#d99d78'},
     {id:'lamp',name:'驿站油灯',x:211,y:114,r:100,base:.18,bed:[],accents:[{type:'crackle',every:2.4}],hit:{x:205,y:109,w:14,h:17},color:'#f2c18a',ripple:false},
     {id:'wind',name:'风穿风塔',x:248,y:65,ambient:true,base:.61,bed:['towerAir'],accents:[],color:'#d1b496',fade:1.8},
-    {id:'sand',name:'细沙扫过石板',x:155,y:168,ambient:true,base:.42,bed:['driftingSand'],accents:[],color:'#e0b783',fade:1.5},
+    {id:'sand',name:'细沙扫石',x:155,y:168,ambient:true,base:.42,bed:['driftingSand'],accents:[],color:'#e0b783',fade:1.5},
   ],
   lights:[{x:211,y:123,r:61,rx:51,ry:59,item:'lamp',dark:true,soft:true,halo:true,haloA:.24,flicker:true}],
   overlay(g,layer,{t,dn,byId,fx}) {

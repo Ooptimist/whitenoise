@@ -6,11 +6,11 @@ const petOn = {};
 const sceneSeasons = {};
 const sceneClocks = {};
 let sharedSceneClock;
-/* 手动音量模式下每个声源的音量，按「场景:声源」记，换场景再回来还是调过的值 */
-const freeVol = {};
+/* 两种听觉模式共用声源音量，按「场景:声源」记住上次的非零值。 */
+const sourceVolumes = {};
 const freeMode = () => state.mode === 'free';
 const HINTS = {
-  pet: '点击声源名称或场景内的物体，可开关声音。点击图钉固定后，该声音会持续播放。',
+  pet: '拖动滑条调节声源音量，最左为关闭。旁边的小格显示宠物与声源的远近，越近亮得越多。点击图钉可让该声音不随距离衰减。',
   free: '可单独开关每个声源，不受天气或其他声源影响。滑条拖到最左可关闭。',
 };
 
@@ -174,20 +174,20 @@ function triggerItem(it, loud) {
 function accentPower(it) {
   return freeMode() ? it.vol : (it.pinned ? 0.7 : it.prox);
 }
-/* 手动模式下拖进度条：0 = 关（雨停、火灭），大于 0 = 开，音量就是拖到的位置 */
-function setManualVol(it, v) {
+/* 滑条设定声源音量，拖到最左关闭声源。 */
+function setSourceVolume(it, v) {
   v = clamp(v, 0, 1);
   if (v < 0.04) v = 0; else if (v > 0.96) v = 1;
   it.vol = v;
-  if (v > 0) { it.lastVol = v; freeVol[state.sceneId + ':' + it.def.id] = v; }
+  if (v > 0) { it.lastVol = v; sourceVolumes[state.sceneId + ':' + it.def.id] = v; }
   setItemOn(it, v > 0);
   syncItem(it);
 }
 /* 开关一个声源：声音按 def.fade 给的节奏淡入淡出，画面上的变化在 update 里跟着 vis 走 */
 function setItemOn(it, on, linkedWeather = false) {
-  if (on && freeMode() && it.vol <= 0) {
+  if (on && it.vol <= 0) {
     /* 打开时如果进度条在最左，恢复到上次的音量（没调过就是满） */
-    it.vol = it.lastVol || freeVol[state.sceneId + ':' + it.def.id] || 1;
+    it.vol = it.lastVol || sourceVolumes[state.sceneId + ':' + it.def.id] || 1;
   }
   if (it.on === on) return;
   it.on = on;
@@ -415,7 +415,7 @@ function loadScene(id) {
       def,
       on: def.defaultOn !== false, pinned: false, prox: 0, level: 0, disp: 0, excite: 0, rippleT: 0, smokeT: 0, trainT: 0, doorT: 0, kph: 0, flashT: 0, pageT: 0, annT: 0, vendT: 0, aT: 0, bT: 0,
       /* vis 是画面上的状态（雨势、火势、灯亮不亮），k 是声音淡入淡出的速度 */
-      vis: def.defaultOn === false ? 0 : 1, k: 8, ember: def.fire ? 1 : 0, vol: freeVol[id + ':' + def.id] ?? 1,
+      vis: def.defaultOn === false ? 0 : 1, k: 8, ember: def.fire ? 1 : 0, vol: sourceVolumes[id + ':' + def.id] ?? 1,
       npcs: makeNpcs(def), src: AE.ctx ? AE.createSource(def) : null, ui: null,
     };
   });
@@ -445,11 +445,8 @@ function loadScene(id) {
     if (selected) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current');
   });
   state.sub = null; state.pageKey = '';
-  document.getElementById('time').hidden = false;
-  document.getElementById('time').classList.toggle('seasonal', !!scene.seasons);
-  document.getElementById('clockTitle').hidden = !scene.daynight;
+  document.getElementById('time').hidden = !scene.daynight && !scene.seasons;
   clockDial.hidden = !scene.daynight;
-  document.getElementById('seasonTitle').hidden = !!scene.daynight;
   seasonDial.hidden = !scene.seasons;
   if(scene.defaultClock!==undefined)setClock(sceneClocks[id]??scene.defaultClock);
   else if(previous?.defaultClock!==undefined&&sharedSceneClock!==undefined)setClock(sharedSceneClock);
@@ -515,15 +512,10 @@ function syncItem(it) {
   pin.hidden = freeMode() || (it.def.ambient && it.def.id !== 'rain');
   pin.title = it.pinned ? '取消固定' : '固定音量';
   pin.setAttribute('aria-pressed', it.pinned);
-  slider.tabIndex = freeMode() ? 0 : -1;
-  if (freeMode()) {
-    slider.setAttribute('role', 'slider');
-    slider.setAttribute('aria-valuenow', it.on ? Math.round(it.vol * 100) : 0);
-    slider.removeAttribute('aria-hidden');
-  } else {
-    slider.removeAttribute('role');
-    slider.setAttribute('aria-hidden', 'true');
-  }
+  const volume = it.on ? Math.round(it.vol * 100) : 0;
+  slider.setAttribute('aria-valuenow', volume);
+  slider.setAttribute('aria-valuetext', volume + '%');
+  slider.style.setProperty('--source-volume', volume + '%');
 }
 /* 切换听觉模式：pet = 宠物靠近哪里哪里响；free = 宠物只管活动，音量由拖进度条决定 */
 function setMode(m) {
@@ -544,38 +536,36 @@ function buildMixer() {
   items.forEach(it => {
     const b = document.createElement('div');
     b.className = 'src';
-    b.innerHTML = `<button class="source-toggle"><svg class="icon wave" aria-hidden="true" style="--source-color:${it.def.color}"><use href="#i-wave"/></svg><span class="nm">${it.def.name}</span></button><span class="meter" aria-label="${it.def.name}音量"><i></i></span><button class="pin" aria-label="固定${it.def.name}"><svg class="icon" aria-hidden="true"><use href="#i-pin"/></svg></button>`;
+    b.innerHTML = `<button class="source-toggle"><svg class="icon wave" aria-hidden="true" style="--source-color:${it.def.color}"><use href="#i-wave"/></svg><span class="nm">${it.def.name}</span></button><span class="meter" role="slider" tabindex="0" aria-label="${it.def.name}音量" aria-valuemin="0" aria-valuemax="100"><i aria-hidden="true"></i></span><span class="proximity" role="meter" aria-label="${it.def.name}靠近强度" aria-valuemin="0" aria-valuemax="4" aria-valuenow="0"><i></i><i></i><i></i><i></i></span><button class="pin" aria-label="固定${it.def.name}"><svg class="icon" aria-hidden="true"><use href="#i-pin"/></svg></button>`;
     const toggle = b.querySelector('.source-toggle'), pin = b.querySelector('.pin');
     const group = recordingGroup(it.def);
-    if (group || scene.id === 'desert') {
-      const name = document.createElement('div');
-      name.className = 'recording-source-name';
-      toggle.replaceWith(name);
-      name.append(toggle, ...buildRecordingPicker(it, group));
-    }
+    if (group || scene.id === 'desert') toggle.after(...buildRecordingPicker(it, group));
     toggle.addEventListener('click', () => setItemOn(it, !it.on));
     pin.addEventListener('click', () => { it.pinned = !it.pinned; syncItem(it); });
-    /* 进度条：宠物模式下只显示音量；手动模式下可以直接拖，拖到最左等于关闭 */
+    const proximity = b.querySelector('.proximity');
+    proximity.hidden = !!it.def.ambient;
+    proximity.title = '靠近强度 0/4';
     const m = b.querySelector('.meter');
     const fromPointer = e => {
       const r = m.getBoundingClientRect();
-      if (r.width) setManualVol(it, (e.clientX - r.left) / r.width);
+      if (r.width) setSourceVolume(it, (e.clientX - r.left) / r.width);
     };
     m.addEventListener('pointerdown', e => {
-      if (!freeMode()) return;
-      e.preventDefault(); try { m.setPointerCapture(e.pointerId); } catch (err) { /* 个别环境不支持指针捕获，仍可拖动 */ }
+      if (e.button !== 0) return;
+      e.preventDefault();
+      m.focus({ preventScroll: true });
+      try { m.setPointerCapture(e.pointerId); } catch (err) { /* 个别环境不支持指针捕获，仍可拖动 */ }
       fromPointer(e);
     });
     m.addEventListener('pointermove', e => { if (m.hasPointerCapture && m.hasPointerCapture(e.pointerId)) fromPointer(e); });
     m.addEventListener('keydown', e => {
-      if (!freeMode()) return;
       const step = { ArrowLeft: -0.1, ArrowDown: -0.1, ArrowRight: 0.1, ArrowUp: 0.1, Home: -1, End: 1 }[e.key];
       if (step === undefined) return;
       e.preventDefault();
-      setManualVol(it, e.key === 'Home' ? 0 : e.key === 'End' ? 1 : (it.on ? it.vol : 0) + step);
+      setSourceVolume(it, e.key === 'Home' ? 0 : e.key === 'End' ? 1 : (it.on ? it.vol : 0) + step);
     });
     box.appendChild(b);
-    it.ui = { row: b, toggle, pin, slider: m, meter: m.firstElementChild };
+    it.ui = { row: b, toggle, pin, slider: m, proximity };
     syncItem(it);
   });
   syncBulkSwitch(soundSwitch, items);
@@ -820,7 +810,7 @@ function updateFarmWeather(dt, snowfall) {
   const ground = fx.farm;
   ground.snowfall = snowfall;
   const raining = weather.on;
-  const cloudTarget = raining ? 1 : snowfall * .33;
+  const cloudTarget = raining ? 1 : 0;
   ground.cloudCover += (cloudTarget - ground.cloudCover) * (1 - Math.exp(-dt / (cloudTarget > ground.cloudCover ? 2.4 : 3.1)));
   const rainOnRoof = raining ? fx.rainI : 0;
   ground.roofWet += (rainOnRoof - ground.roofWet) * (1 - Math.exp(-dt / (raining ? 0.7 : 1.25)));
@@ -1002,13 +992,21 @@ function update(dt) {
     it.excite = Math.max(0, it.excite - dt);
     /* 手动模式下邻近度按宠物所在位置算，宠物靠过去照样会互动；宠物模式下跟着听觉位置走 */
     it.prox = proxOf(d, manual && L ? L.x : EX, manual && L ? L.y : EY);
-    const shape = manual ? it.vol : (d.ambient || it.pinned) ? 1 : Math.pow(it.prox, 1.4);
+    const distanceGain = manual || d.ambient || it.pinned ? 1 : Math.pow(it.prox, 1.4);
+    if (!manual && !d.ambient) {
+      const strength = Math.ceil(it.prox * 4);
+      const indicator = it.ui.proximity;
+      if (+indicator.getAttribute('aria-valuenow') !== strength) {
+        indicator.setAttribute('aria-valuenow', strength);
+        indicator.title = '靠近强度 ' + strength + '/4';
+      }
+    }
     const weatherMix=manual?1:it===weather?fx.weatherView.rainGain:it===snowWeather?season.snowfall:
       it===itemById.runoff?fx.weatherView.runoff:1;
     const footstepLoop = d.id === 'footsteps' && d.recording?.oneShot === false;
     const isMoving = !footstepLoop || time - (it.src?.state.lastFootstep ?? -Infinity) < .18;
     const canPlay = manual || ready;
-    it.level = it.on && canPlay && isMoving ? d.base * shape * weatherMix : 0;
+    it.level = it.on && canPlay && isMoving ? d.base * it.vol * distanceGain * weatherMix : 0;
     it.k += (8 - it.k) * Math.min(1, dt * 0.6);
     it.disp += (it.level - it.disp) * Math.min(1, dt * it.k);
     it.vis += ((it.on ? 1 : 0) - it.vis) * Math.min(1, dt / (d.fade || 0.35));
@@ -1138,7 +1136,6 @@ function update(dt) {
   }
   if (marker && (marker.t += dt) > 0.6) marker = null;
 
-  for (const it of items) it.ui.meter.style.width = Math.round(clamp(it.disp / it.def.base, 0, 1) * 100) + '%';
   /* 昼夜：没有昼夜的场景 dn 为空。页面底色也跟着变暗，夜里不会一圈亮边包着画面 */
   const overcast = Math.max(scene.weatherProfile?.muffled?0:fx.rainI,season.snowfall*.32);
   const sunHour = scene.lightingHour ?? seasonalSunHour(state.clock, season);
@@ -1572,109 +1569,75 @@ function frame(now) {
   update(dt); render(); frames++;
   requestAnimationFrame(frame);
 }
-const panel = document.getElementById('panel');
-const stage = document.getElementById('stage');
 const wrap = document.getElementById('wrap');
-const sceneButton = document.getElementById('sceneButton');
 const tabs = document.getElementById('tabs');
+const sidebarToggle = document.getElementById('sidebarToggle');
+const sidebarContent = document.getElementById('sidebarContent');
+const sidebarTabs = [...sidebarContent.querySelectorAll('[role="tab"]')];
 const soundHelp = document.getElementById('hint');
-let openButton = null, openDrawer = null;
+const themePopover = document.getElementById('themePopover');
 
-function closeDrawer(returnFocus = false) {
-  if (!openDrawer) return;
-  const previousButton = openButton;
+function closeSidebarPopovers() {
   soundHelp.hidePopover();
-  openDrawer.querySelector('.recording-picker:popover-open')?.hidePopover();
-  openDrawer.hidden = true;
-  previousButton.setAttribute('aria-expanded', 'false');
-  openButton = openDrawer = null;
-  if (returnFocus) previousButton.focus();
+  themePopover.hidePopover();
+  sidebarContent.querySelector('.recording-picker:popover-open')?.hidePopover();
 }
 
-panel.querySelectorAll('[aria-controls]').forEach(button => {
-  const drawer = document.getElementById(button.getAttribute('aria-controls'));
-  button.addEventListener('click', () => {
-    if (openButton === button) { closeDrawer(true); return; }
-    closeDrawer();
-    openButton = button;
-    openDrawer = drawer;
-    drawer.hidden = false;
-    button.setAttribute('aria-expanded', 'true');
-    drawer.scrollTop = 0;
-    const first = drawer.querySelector('[aria-current="true"], [aria-pressed="true"]')
-      || drawer.querySelector('button, input');
-    first?.focus();
+function setSidebarOpen(open) {
+  if (!open) closeSidebarPopovers();
+  sidebarContent.hidden = !open;
+  sidebarToggle.setAttribute('aria-expanded', open);
+  sidebarToggle.title = open ? '收起侧栏' : '展开侧栏';
+  sidebarToggle.setAttribute('aria-label', sidebarToggle.title);
+}
+
+function selectSidebarTab(selected) {
+  closeSidebarPopovers();
+  for (const tab of sidebarTabs) {
+    const active = tab === selected;
+    tab.tabIndex = active ? 0 : -1;
+    tab.setAttribute('aria-selected', active);
+    document.getElementById(tab.getAttribute('aria-controls')).hidden = !active;
+  }
+}
+
+setSidebarOpen(!matchMedia('(max-width: 760px)').matches);
+sidebarToggle.addEventListener('click', () => setSidebarOpen(sidebarContent.hidden));
+sidebarTabs.forEach((tab, index) => {
+  tab.addEventListener('click', () => selectSidebarTab(tab));
+  tab.addEventListener('keydown', e => {
+    const count = sidebarTabs.length;
+    const destinations = { ArrowLeft: (index + count - 1) % count, ArrowRight: (index + 1) % count, Home: 0, End: count - 1 };
+    const next = sidebarTabs[destinations[e.key]];
+    if (!next) return;
+    e.preventDefault();
+    selectSidebarTab(next);
+    next.focus();
   });
 });
-document.addEventListener('keydown', e => {
-  if (e.key === 'Escape' && openDrawer && !openDrawer.querySelector('.recording-picker:popover-open') && !soundHelp.matches(':popover-open')) {
-    e.preventDefault();
-    closeDrawer(true);
-  }
+document.getElementById('panel').addEventListener('keydown', e => {
+  if (e.key !== 'Escape' || sidebarContent.hidden ||
+      sidebarContent.querySelector(':is(.recording-picker:popover-open, select:open)') ||
+      soundHelp.matches(':popover-open') || themePopover.matches(':popover-open')) return;
+  e.preventDefault();
+  setSidebarOpen(false);
+  sidebarToggle.focus();
 });
-
-function fit() {
-  const gap = 10, margin = 12;
-  const maxWidth = Math.max(0, innerWidth - margin * 2);
-  const scale = Math.max(0, Math.min(maxWidth / W, (innerHeight - panel.offsetHeight - gap - margin * 2) / H));
-  const panelWidth = Math.min(maxWidth, Math.max(640, W * scale));
-  panel.style.width = panelWidth + 'px';
-  panel.classList.toggle('wide', panelWidth >= 640);
-  panel.classList.toggle('split-mixer', panelWidth >= 830);
-  stage.style.width = W * scale + 'px';
-  stage.style.height = H * scale + 'px';
-}
-addEventListener('resize', fit);
 
 SCENES.forEach(s => {
   const b = document.createElement('button');
   const preview = document.createElement('img');
   if(scenePreviews[s.id])preview.src=scenePreviews[s.id];
   preview.alt = '';
-  b.append(preview);
-  b.append(s.name);
+  preview.draggable = false;
+  const name = document.createElement('span');
+  name.textContent = s.name;
+  b.append(preview, name);
   b.dataset.id = s.id;
   b.addEventListener('click', () => {
     if (s.id !== state.sceneId) loadScene(s.id);
   });
   tabs.appendChild(b);
-});
-[[-1, 'previousScenes'], [1, 'nextScenes']].forEach(([direction, id]) => {
-  document.getElementById(id).addEventListener('click', () => {
-    const step = tabs.firstElementChild.offsetWidth + 8;
-    const count = Math.max(1, Math.floor(tabs.clientWidth / step) - 1);
-    tabs.scrollBy({ left: direction * step * count, behavior: 'smooth' });
-  });
-});
-let galleryDrag = null, draggedGallery = false;
-tabs.addEventListener('pointerdown', e => {
-  draggedGallery = false;
-  if (e.pointerType !== 'mouse' || e.button !== 0) return;
-  galleryDrag = { id: e.pointerId, x: e.clientX, scroll: tabs.scrollLeft };
-});
-tabs.addEventListener('pointermove', e => {
-  if (!galleryDrag || e.pointerId !== galleryDrag.id) return;
-  const distance = e.clientX - galleryDrag.x;
-  if (!draggedGallery) {
-    if (Math.abs(distance) < 6) return;
-    draggedGallery = true;
-    tabs.setPointerCapture(e.pointerId);
-    tabs.classList.add('dragging');
-  }
-  tabs.scrollLeft = galleryDrag.scroll - distance;
-});
-for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) {
-  window.addEventListener(event, e => {
-    if (galleryDrag?.id !== e.pointerId) return;
-    galleryDrag = null;
-    tabs.classList.remove('dragging');
-  });
-}
-tabs.addEventListener('click', e => {
-  if (draggedGallery && e.detail > 0) e.stopImmediatePropagation();
-}, true);
-tabs.addEventListener('dragstart', e => {
-  e.preventDefault();
 });
 setMode(state.mode);
 document.getElementById('roam').addEventListener('change', e => { state.roam = e.target.checked; });
@@ -1859,14 +1822,24 @@ muteButton.addEventListener('click', () => {
   state.muted = !state.muted;
   syncMasterVolume(true);
 });
-const themeToggle = document.getElementById('themeToggle');
-themeToggle.setAttribute('aria-pressed', document.documentElement.dataset.theme === 'dark');
-themeToggle.addEventListener('click', () => {
-  const r = document.documentElement, dark = r.dataset.theme === 'dark';
-  if (dark) r.removeAttribute('data-theme'); else r.setAttribute('data-theme', 'dark');
-  themeToggle.setAttribute('aria-pressed', !dark);
-  try { localStorage.setItem('wn-theme', dark ? 'light' : 'dark'); } catch (err) { /* 忽略 */ }
-});
+const systemTheme = matchMedia('(prefers-color-scheme: dark)');
+const themeButtons = document.querySelectorAll('#themeModes button');
+function syncTheme() {
+  const root = document.documentElement;
+  const mode = root.dataset.themeMode;
+  root.dataset.theme = mode === 'system' ? (systemTheme.matches ? 'dark' : 'light') : mode;
+  for (const button of themeButtons) button.setAttribute('aria-pressed', button.dataset.themeMode === mode);
+}
+for (const button of themeButtons) {
+  button.addEventListener('click', () => {
+    const mode = button.dataset.themeMode;
+    document.documentElement.dataset.themeMode = mode;
+    syncTheme();
+    try { localStorage.setItem('wn-theme', mode); } catch (err) { /* 忽略 */ }
+  });
+}
+systemTheme.addEventListener('change', syncTheme);
+syncTheme();
 function enterWorld() {
   if (!AE.ctx) {
     AE.init();
@@ -1874,7 +1847,7 @@ function enterWorld() {
   } else AE.ctx.resume();
   const gate = document.getElementById('gate');
   wrap.inert = false;
-  if (gate.contains(document.activeElement)) sceneButton.focus();
+  if (gate.contains(document.activeElement)) sidebarToggle.focus();
   gate.inert = true;
   gate.classList.add('hide');
 }
@@ -1883,7 +1856,6 @@ document.getElementById('enter').addEventListener('click', enterWorld);
 /* 支持用 #farm / #town / #camp 直接打开某个场景 */
 bindMomentControls();
 loadScene(SCENES.some(s => s.id === location.hash.slice(1)) ? location.hash.slice(1) : 'farm');
-fit();
 if (location.search.includes('nogate')) {
   /* 截图核对用：&raw=倍数 表示只显示画布本身（见 style.css 的 html.raw） */
   const rm = location.search.match(/raw=(\d+)/);
@@ -1937,14 +1909,14 @@ if (location.search.includes('nogate')) {
     const fire0 = itemById.fire || items[1];
     setMode('free'); state.px = 300; state.py = 170; run(20);
     const allFull = lv();
-    setManualVol(fire0, 0.3); run(90);
+    setSourceVolume(fire0, 0.3); run(90);
     const slider = lv();
     state.ear.x = 20; state.ear.y = 150;
     if (activePet()) { standPet(activePet()); activePet().x = 20; activePet().y = 150; }
     run(10);
     const movedEar = lv();
     /* 拖到最左 = 关；再点开 = 恢复到上次的 30%；点关再点开也恢复 30% */
-    setManualVol(fire0, 0); run(30);
+    setSourceVolume(fire0, 0); run(30);
     const dragOff = fire0.on + '/' + lv();
     setItemOn(fire0, true); run(90);
     const reOn = fire0.on + '/' + lv();

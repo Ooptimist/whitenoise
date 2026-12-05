@@ -413,10 +413,10 @@ const PRINTSHOP={
     clock:g=>drawPrintClock(g,state.clock),rain:g=>{g.fillStyle=PAL.w;g.fill(printWindowPath);},
   },
   sources:[
-    {id:'press',name:'印刷机节拍',x:249,y:105,base:.36,r:144,bed:['pressRhythm'],accents:[],hit:{x:228,y:65,w:46,h:67},color:'#b89668',petReact:false,fade:.65},
+    {id:'press',name:'印刷节拍',x:249,y:105,base:.36,r:144,bed:['pressRhythm'],accents:[],hit:{x:228,y:65,w:46,h:67},color:'#b89668',petReact:false,fade:.65},
     {id:'type',name:'活字碰响',x:65,y:95,base:.3,r:117,bed:[],accents:[{type:'pressType',every:6}],hit:{x:28,y:85,w:73,h:35},color:'#978277'},
     {id:'paper',name:'晾纸沙沙',x:268,y:48,base:.26,r:141,bed:[],accents:[{type:'page',every:7.5}],color:'#cabb93',petReact:false},
-    {id:'lamp',name:'老台灯低鸣',x:144,y:91,base:.145,r:115,bed:['hum'],accents:[],color:'#e9ba76',ripple:false},
+    {id:'lamp',name:'台灯低鸣',x:144,y:91,base:.145,r:115,bed:['hum'],accents:[],color:'#e9ba76',ripple:false},
     {id:'clock',name:'摆钟滴答',x:171,y:49,base:.19,r:122,bed:[],accents:[{type:'tick',every:.5/.85,steady:true}],color:'#ba9a6d',ripple:false},
     {id:'rain',name:'雨敲窗棂',x:80,y:52,base:.44,ambient:true,bed:['glassRain'],accents:[],color:'#9bbccb',fade:1,defaultOn:false},
   ],

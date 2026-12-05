@@ -686,9 +686,9 @@ const GLASS_HALL={
     echo:g=>drawHallPillar(g,hallPillars[0]),
   },
   sources:[
-    {id:'air',name:'长廊穿堂风',x:161,y:75,base:.48,ambient:true,bed:['air'],accents:[],fade:1.1,color:'#b8b4c9'},
+    {id:'air',name:'长廊过风',x:161,y:75,base:.48,ambient:true,bed:['air'],accents:[],fade:1.1,color:'#b8b4c9'},
     {id:'window',name:'彩窗轻响',x:260,y:81,r:127,base:.22,bed:[],accents:[{type:'kiteLine',every:16}],color:'#ce91a1',ripple:false},
-    {id:'echo',name:'远处脚步回声',x:16,y:102,r:144,base:.24,bed:[],accents:[{type:'hallEcho',every:13}],hit:{x:7,y:34,w:18,h:90},color:'#b9a794',petReact:false},
+    {id:'echo',name:'脚步回声',x:16,y:102,r:144,base:.24,bed:[],accents:[{type:'hallEcho',every:13}],hit:{x:7,y:34,w:18,h:90},color:'#b9a794',petReact:false},
   ],
   lights:[{x:294,y:131,r:50,rx:48,ry:39,halo:true,haloA:.21,soft:true,flicker:true,
       strength:fx=>Math.sqrt(fx.environment.candlePower/hallCandles.length)}],

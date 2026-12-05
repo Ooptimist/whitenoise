@@ -478,7 +478,7 @@ const CABIN = {
     { id: 'radio', name: '老收音机', x: 260, y: 72, r: 190, base: .57, bed: ['cabinRadio'], murmur: 'town-cafe',
       accents: [], defaultOn: false, color: '#e0b45a', fade: .34, ripple: false,
       hit: { x: cabinRadio.x, y: cabinRadio.y - 6, w: cabinRadio.w, h: cabinRadio.h + 6 }, tip: ['点击关闭收音机', '点击打开收音机'] },
-    { id: 'radiator', name: '铸铁暖气片', x: 79, y: 117, r: 130, base: .48, bed: ['cabinRadiator'],
+    { id: 'radiator', name: '暖气片', x: 79, y: 117, r: 130, base: .48, bed: ['cabinRadiator'],
       accents: [], defaultOn: false, color: '#c4bdb2', fade: 1.1, ripple: false, hit: cabinRadiator,
       tip: ['点击关掉暖气', '点击打开暖气'] },
   ],

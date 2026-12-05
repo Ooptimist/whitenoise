@@ -60,10 +60,10 @@ const WEATHERSTATION={
     station:drawMetHut,air:drawMetTower,
   },
   sources:[
-    {id:'wind',name:'高原穿堂风',x:199,y:56,base:.49,r:187,bed:['wind'],accents:[],color:'#dde2cf',petReact:false,fade:1.4},
-    {id:'cups',name:'风速杯轻响',x:259,y:33,base:.25,r:149,bed:[],accents:[{type:'metFlag',every:8.1}],
+    {id:'wind',name:'高原风声',x:199,y:56,base:.49,r:187,bed:['wind'],accents:[],color:'#dde2cf',petReact:false,fade:1.4},
+    {id:'cups',name:'风杯轻响',x:259,y:33,base:.25,r:149,bed:[],accents:[{type:'metFlag',every:8.1}],
       hit:{x:244,y:27,w:30,h:11},color:'#d39c81',petReact:false},
-    {id:'station',name:'观测灯电流',x:93,y:112,base:.14,r:117,bed:['hum'],accents:[],color:'#dbbc89',ripple:false,petReact:false},
+    {id:'station',name:'观测灯鸣',x:93,y:112,base:.14,r:117,bed:['hum'],accents:[],color:'#dbbc89',ripple:false,petReact:false},
     {id:'air',name:'塔架风鸣',x:265,y:83,base:.2,r:113,bed:['air'],accents:[],color:'#a4c1c5',petReact:false},
   ],
   lights:[

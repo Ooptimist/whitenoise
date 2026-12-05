@@ -579,9 +579,9 @@ const CLOCK_TOWER={
     beams:g=>rect(g,133,24,7,91,PAL.w),
   },
   sources:[
-    {id:'gears',name:'铜齿轮轻啮',x:208,y:78,r:152,base:.30,bed:[],accents:[{type:'clockTeeth',every:6}],color:'#e0af77',petReact:false},
+    {id:'gears',name:'铜轮轻啮',x:208,y:78,r:152,base:.30,bed:[],accents:[{type:'clockTeeth',every:6}],color:'#e0af77',petReact:false},
     {id:'pendulum',name:'钟摆滴答',x:225,y:123,r:160,base:.21,bed:[],accents:[{type:'clockBeat',every:1.1}],color:'#d1b593',ripple:false},
-    {id:'beams',name:'老木梁轻响',x:136,y:53,r:174,base:.14,bed:[],accents:[{type:'creak',every:15}],color:'#ad9189',petReact:false,ripple:false},
+    {id:'beams',name:'木梁轻响',x:136,y:53,r:174,base:.14,bed:[],accents:[{type:'creak',every:15}],color:'#ad9189',petReact:false,ripple:false},
   ],
   lights:[{x:145,y:88,r:81,rx:70,ry:66,halo:true,haloA:.20,soft:true},
     {x:303,y:108,r:47,rx:45,ry:57,halo:true,haloA:.14,soft:true}],

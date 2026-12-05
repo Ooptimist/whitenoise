@@ -317,10 +317,10 @@ const PROJECTION={
   },
   hoverShapes:{projector:g=>drawFilmMachine(g),film:g=>drawFilmCases(g),vent:g=>drawProjectionVent(g),screen:g=>drawProjectionScreen(g)},
   sources:[
-    {id:'projector',name:'放映机齿轮',x:182+filmMachineOffsetX,y:91+filmMachineOffsetY,base:.42,r:152,bed:['projectorRoll'],accents:[],color:'#dfbd87',petReact:false,fade:.65},
+    {id:'projector',name:'放映齿轮',x:182+filmMachineOffsetX,y:91+filmMachineOffsetY,base:.42,r:152,bed:['projectorRoll'],accents:[],color:'#dfbd87',petReact:false,fade:.65},
     {id:'film',name:'胶片沙沙',x:filmReelBox[0],y:filmReelBox[1],base:.26,r:110,bed:[],accents:[{type:'filmFlutter',every:5.4}],color:'#ce9e8b'},
-    {id:'vent',name:'排风扇低转',x:277,y:58,base:.22,r:126,bed:['fan'],accents:[],hit:{x:258,y:48,w:39,h:28},color:'#97a8b1',petReact:false},
-    {id:'screen',name:'银幕后的电流',x:filmScreenCenterX,y:filmScreenCenterY,base:.12,r:113,bed:['hum'],accents:[],color:'#c8b8a0',ripple:false,petReact:false},
+    {id:'vent',name:'排风扇',x:277,y:58,base:.22,r:126,bed:['fan'],accents:[],hit:{x:258,y:48,w:39,h:28},color:'#97a8b1',petReact:false},
+    {id:'screen',name:'幕后电流',x:filmScreenCenterX,y:filmScreenCenterY,base:.12,r:113,bed:['hum'],accents:[],color:'#c8b8a0',ripple:false,petReact:false},
   ],
   lights:[{x:filmLens[0],y:filmLens[1],r:29,rx:29,ry:20,item:'projector',halo:true,haloA:.13,soft:true},
     {x:filmScreenCenterX,y:filmScreenCenterY,r:65,rx:54,ry:89,item:'projector',a:.87,soft:true,

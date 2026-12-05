@@ -604,9 +604,9 @@ const SPACE = {
   },
   sources:[
     {id:'air',name:'循环风',x:139,y:19,ambient:true,base:.45,bed:['air'],accents:[],color:'#94b0c2',tip:['点击关掉循环风','点击打开循环风']},
-    {id:'beep',name:'仪器提示音',x:263,y:154,r:100,base:.5,bed:[],accents:[{type:'beep',every:3.6}],color:'#73eff7',fade:.2,tip:['点击让仪器安静','点击让仪器响起来']},
+    {id:'beep',name:'仪器提示',x:263,y:154,r:100,base:.5,bed:[],accents:[{type:'beep',every:3.6}],color:'#73eff7',fade:.2,tip:['点击让仪器安静','点击让仪器响起来']},
     {id:'pump',name:'气泵',x:27,y:84,r:96,base:.55,bed:[],accents:[],knock:1.5,knockAcc:'pump',color:'#c9d3d9',tip:['点击让气泵停下','点击启动气泵']},
-    {id:'meteor',name:'陨石敲舱壁',x:132,y:76,r:110,base:.6,bed:[],accents:[{type:'thump',every:9}],color:'#ef7d57',fade:.2,tip:['点击让陨石停一停','点击听陨石敲舱壁']},
+    {id:'meteor',name:'陨石敲舱',x:132,y:76,r:110,base:.6,bed:[],accents:[{type:'thump',every:9}],color:'#ef7d57',fade:.2,tip:['点击让陨石停一停','点击听陨石敲舱壁']},
     {id:'comm',name:'通讯静电',x:235,y:118,ambient:true,base:.45,bed:['static'],accents:[{type:'radio',every:7,keepAnimation:true}],color:'#a7f070',fade:.6,tip:['点击关掉通讯','点击接通通讯']},
     {id:'coffee',name:'咖啡机',x:158,y:144,r:80,base:.5,bed:[],accents:[{type:'hiss',every:16}],color:'#c98b5e',fade:.3,tip:['点击让咖啡机歇一会儿','点击煮一杯咖啡']},
     {id:'arm',name:'机械臂',x:300,y:38,r:130,base:.5,bed:[],accents:[{type:'servo',every:6}],color:'#ffcd75',fade:.4,tip:['点击让机械臂停下','点击让机械臂干活'],

@@ -512,9 +512,9 @@ const GLOW_GROVE={
     insects:g=>drawGroveLeaf(g,280,153,25,11,1),wind:g=>drawGroveLeaf(g,10,159,25,14,1)},
   sources:[
     {id:'dew',name:'叶尖落水',x:142,y:132,r:123,base:.33,bed:[],accents:[{type:'caveDrip',every:5.6}],color:'#89c7c4',petReact:false},
-    {id:'insects',name:'苔藓间虫鸣',x:281,y:146,r:108,base:.22,bed:[],accents:[{type:'cricket',every:9}],hit:{x:278,y:141,w:29,h:15},color:'#b0c48a',ripple:false},
+    {id:'insects',name:'苔间虫鸣',x:281,y:146,r:108,base:.22,bed:[],accents:[{type:'cricket',every:9}],hit:{x:278,y:141,w:29,h:15},color:'#b0c48a',ripple:false},
     {id:'wind',name:'叶片窸窣',x:23,y:147,r:123,base:.24,bed:['air'],accents:[{type:'kiteCloth',every:12}],hit:{x:9,y:143,w:28,h:17},color:'#89a6a0'},
-    {id:'lantern',name:'菌灯与细虫',x:53,y:82,base:.13,ambient:true,bed:[],accents:[{type:'cricket',every:13}],
+    {id:'lantern',name:'菌灯细虫',x:53,y:82,base:.13,ambient:true,bed:[],accents:[{type:'cricket',every:13}],
       color:'#efbc9b',ripple:false,tip:['熄灭菌灯','点亮菌灯']},
   ],
   lights:groveCaps.flatMap(({x,y,r,h})=>[

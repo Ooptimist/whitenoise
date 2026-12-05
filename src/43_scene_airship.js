@@ -247,7 +247,7 @@ const AIRSHIP = {
     {id:'bell',name:'船钟',x:149,y:118,r:90,base:.55,bed:[],accents:[{type:'shipbell',every:8}],color:'#ffcd75',fade:.2,ripple:false,tip:['点击让船钟安静','点击敲响船钟']},
     {id:'pigeons',name:'信鸽',x:152,y:122,r:80,base:.6,bed:[],accents:[{type:'coo',every:5}],color:'#c9d3d9',
       npc:{kind:'pigeon',n:2,area:{x:114,y:122,w:78,h:0},perch:true},fade:.3,ripple:false,tip:['点击让它们入睡','点击叫醒它们']},
-    {id:'thunder',name:'云层里的闷雷',x:200,y:108,ambient:true,base:.6,bed:[],accents:[{type:'thunder',every:15}],color:'#94b0c2',fade:1.2,tip:['点击让雷声远去','点击听云层里的雷']},
+    {id:'thunder',name:'云中闷雷',x:200,y:108,ambient:true,base:.6,bed:[],accents:[{type:'thunder',every:15}],color:'#94b0c2',fade:1.2,tip:['点击让雷声远去','点击听云层里的雷']},
     {id:'vane',name:'风向标',x:72,y:70,r:170,base:.5,bed:[],accents:[{type:'squeak',every:3.3}],color:'#b13e53',fade:.2,ripple:false,tip:['点击给风向标上点油','点击听风向标吱呀']},
   ],
   pets:scenePetSpawns([150,168],[216,166],[124,163],[280,169],[106,173],[174,158],[247,174],[306,170],[202,171]),

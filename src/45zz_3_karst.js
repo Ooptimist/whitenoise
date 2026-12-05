@@ -256,7 +256,7 @@ function paintKarst(g,R,_dry,only) {
 
 const KARST={
   id:'karst',name:'钟乳石洞与地下河',seed:452,pageBg:'#3c5660',defaultClock:18.6,daynight:true,indoor:true,groundY:145,
-  subs:{water:['地下河缓流','洞底静水']},
+  subs:{water:['地下河流','洞底静水']},
   castShadows:false,nightMax:.23,stream:false,walkBehind:true,
   nightC:{caveAbyss:'#18202e',caveVoid:'#242838',caveFar:'#394453',caveDepth:'#2a3b50',caveSlate:'#414a5d',
     caveShelf:'#515565',caveRock:'#433c50',caveBrow:'#645567',caveRoot:'#55485b',caveStone:'#646579',caveRib:'#77727e',
@@ -285,11 +285,11 @@ const KARST={
     lantern:g=>state.px<150?drawCaveLantern(g):drawCaveGuideLantern(g),
     echo:drawCaveEchoSpire,rims:drawCaveRimstone},
   sources:[
-    {id:'drips',name:'钟乳石滴水',x:152,y:65,base:.36,r:150,bed:[],accents:[{type:'caveDrip',every:3.6}],color:'#bfa093',petReact:false,ripple:false},
+    {id:'drips',name:'溶洞滴水',x:152,y:65,base:.36,r:150,bed:[],accents:[{type:'caveDrip',every:3.6}],color:'#bfa093',petReact:false,ripple:false},
     {id:'lantern',name:'洞灯火苗',x:45,y:132,base:.16,r:108,bed:['fire'],accents:[],color:'#ffbc7d',ripple:false},
     {id:'echo',name:'洞壁回响',x:270,y:85,base:.22,r:146,bed:[],accents:[{type:'caveStoneTap',every:18.9}],color:'#9884a8',petReact:false,ripple:false},
     {id:'rims',name:'石池漫水',x:62,y:125,base:.27,r:115,bed:['caveTrickle'],accents:[],color:'#87b8ac',fade:1,ripple:false},
-    {id:'water',name:'地下河缓流',x:169,y:119,ambient:true,base:.58,bed:['caveFlow'],accents:[],color:'#659a9d',fade:1.15},
+    {id:'water',name:'地下河流',x:169,y:119,ambient:true,base:.58,bed:['caveFlow'],accents:[],color:'#659a9d',fade:1.15},
   ],
   lights:[{x:45,y:133,r:63,rx:71,ry:51,item:'lantern',soft:true,halo:true,haloA:.20,flicker:true},
     {x:289,y:132,r:51,rx:59,ry:51,item:'lantern',soft:true,halo:true,haloA:.23,flicker:true}],

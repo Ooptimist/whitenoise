@@ -131,7 +131,7 @@ const STUDY = {
     return true;
   },
   sources: [
-    { id: 'corridor', name: '窗外连廊的脚步', x: studyCorridor.x, y: studyCorridor.y, ambient: true, base: .43,
+    { id: 'corridor', name: '连廊脚步', x: studyCorridor.x, y: studyCorridor.y, ambient: true, base: .43,
       bed: [], accents: [], color: '#96afba', fade: .3, tip: ['点击关闭连廊脚步', '点击打开连廊脚步'] },
     { id: 'rain', name: '雨打窗户', x: 248, y: 60, ambient: true, base: 0.55, bed: ['rain'], accents: [{ type: 'drop', every: 1.3 }], color: '#73a0c0', fade: 0.9, tip: ['点击让雨停下', '点击开始下雨'] },
     { id: 'lamp', name: '台灯', x: studyLamp.x, y: 106, r: 74, base: 0.35, bed: ['hum'], accents: [], color: '#ffcd75', hit: { x: 131, y: 89, w: 33, h: 32 }, fade: 0.3, ripple: false, tip: ['点击关灯', '点击开灯'] },
@@ -139,7 +139,7 @@ const STUDY = {
     { id: 'pen', name: '写字', x: studyNotebook.x, y: 113, r: 70, base: 0.5, bed: [], accents: [{ type: 'scribble', every: 2.2 }], color: '#c98b5e', hit: { x: 250, y: 102, w: 29, h: 20 }, fade: 0.2, ripple: false, tip: ['点击放下笔', '点击接着写'] },
     { id: 'fan', name: '老式风扇', x: studyFan.x, y: studyFan.y, r: 76, base: 0.5, bed: ['fan'], accents: [], color: '#9fd8c8', fade: 1.6, ripple: false, tip: ['点击让风扇停下', '点击打开风扇'] },
     { id: 'clock', name: '挂钟', x: studyClock.x, y: 56, r: 72, base: 0.5, bed: [], accents: [{ type: 'tick', every: 1, steady: true }], color: '#ffcd75', hit: { x: 154, y: 20, w: 24, h: 61 }, fade: 0.2, ripple: false, tip: ['点击让钟摆停下', '点击让钟摆摆动'] },
-    { id: 'piano', name: '楼下的钢琴', x: studyVentSoundX, y: studyVent.y, r: 64, base: 0.6, bed: [], accents: [{ type: 'note', every: 0.62 }], color: '#e597a8', hit: studyVentBounds, spots: [[studyVentSoundX, studyVent.y]], fade: 0.3, ripple: false, tip: ['点击让琴声停下', '点击继续弹'] },
+    { id: 'piano', name: '楼下钢琴', x: studyVentSoundX, y: studyVent.y, r: 64, base: 0.6, bed: [], accents: [{ type: 'note', every: 0.62 }], color: '#e597a8', hit: studyVentBounds, spots: [[studyVentSoundX, studyVent.y]], fade: 0.3, ripple: false, tip: ['点击让琴声停下', '点击继续弹'] },
   ],
   pets: scenePetSpawns([96, 168], [210, 166], [146, 169], [260, 165],
     [52, 172], [116, 159], [178, 173], [292, 169], [74, 164]),

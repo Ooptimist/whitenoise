@@ -88,7 +88,7 @@ const WATERMILL={
   hoverShapes:{river:drawMillRiverOutline,wheel:(g,it,fx)=>drawMillWheel(g,fx.environment.spin),
     stone:drawMillHouse,grain:drawMillSacks},
   sources:[
-    {id:'wheel',name:'木水轮转动',x:160,y:110,base:.41,r:141,bed:['wheel'],accents:[{type:'millCog',every:7.8,recording:watermillCogRecording}],
+    {id:'wheel',name:'木水轮',x:160,y:110,base:.41,r:141,bed:['wheel'],accents:[{type:'millCog',every:7.8,recording:watermillCogRecording}],
       color:'#bd9675',petReact:false},
     {id:'stone',name:'石磨低响',x:96,y:105,base:.25,r:126,bed:['motor'],accents:[],color:'#adab9c',petReact:false},
     {id:'grain',name:'谷袋窸窣',x:286,y:147,base:.2,r:100,bed:[],accents:[{type:'page',every:7.6}],color:'#dbbf91'},

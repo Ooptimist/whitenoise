@@ -377,8 +377,8 @@ const AURORA_LAKE={
   hoverShapes:{wind:g=>{g.fillStyle=PAL.w;g.fill(aurSkyClip);},ice:drawAurListener,shelter:drawAurLantern,
     trailBell(g){drawAurBellFrame(g);drawAurBell(g,aurBellSwing(itemById.trailBell,time));}},
   sources:[
-    {id:'wind',name:'冰湖上的雪风',x:159,y:98,base:.59,ambient:true,bed:['iceWind'],accents:[{type:'snowDust',every:11.5,recording:auroraDustRecording}],color:'#b0c8e2',fade:1.4},
-    {id:'ice',name:'冰层深处低鸣',x:161,y:148,base:.33,ambient:true,bed:[],accents:[{type:'iceGroan',every:24}],
+    {id:'wind',name:'冰湖雪风',x:159,y:98,base:.59,ambient:true,bed:['iceWind'],accents:[{type:'snowDust',every:11.5,recording:auroraDustRecording}],color:'#b0c8e2',fade:1.4},
+    {id:'ice',name:'冰层低鸣',x:161,y:148,base:.33,ambient:true,bed:[],accents:[{type:'iceGroan',every:24}],
       hit:aurListenHit,color:'#8dabe0',ripple:false,petReact:false},
     {id:'shelter',name:'雪岸灯火',x:278,y:137,base:.17,r:108,bed:['fire'],accents:[],hit:{x:270,y:130,w:16,h:17},color:'#ffcd93',ripple:false},
     {id:'trailBell',name:'雪岸铜铃',x:102,y:135,base:.31,r:81,bed:[],accents:[{type:'aurTrailBell',every:9}],
