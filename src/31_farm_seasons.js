@@ -12,6 +12,7 @@ const farmGroundColorKeys=[
 ];
 const farmSeasonColorKeys=[
   'farmRidgeFar','farmRidgeFacet','farmRidgeMid','farmRidgeMidFacet','farmRidgeNear',
+  'millRidgeMist','millSlopeLight','pondHaze','millRidgeFace',
   ...farmGroundColorKeys,
   'farmLeafDark','farmLeafTone','farmLeafShade','farmLeafLight','farmLeafGlint','farmLeafDust',
   'E','V','Y','k','gr','L',
@@ -19,16 +20,19 @@ const farmSeasonColorKeys=[
 const farmSeasonColors=[
   farmSeasonColorKeys.map(key=>PAL[key]),
   ['#6bafa2','#60a08e','#549951','#468e57','#347858',
+    '#9cb9bf','#7e9ea0','#91bfa5','#5b8d83',
     '#4c985b','#37754d','#76b864','#72a865','#2c6342',
     '#aa8456','#d3ad72','#a98e57','#e0bf7f',
     '#1c4837','#33814a','#245e41','#509d48','#83bc50','#67a84f',
     '#4795cb','#b2e1ee','#e4eed8','#57798d','#99acb5','#c4d8d9'],
   ['#c0ac7b','#bd9c71','#b89b5a','#a88b4c','#927b4b',
+    '#cfc4a8','#b9ab8d','#d7c494','#9f835c',
     '#a79d59','#837c46','#b4a45e','#c19b5b','#635f3d',
     '#97653d','#bf9461','#926644','#d4aa74',
     '#795035','#b2753f','#925539','#c79242','#e4b652','#d89745',
     '#6f9dcb','#c5ddde','#ece5c7','#69798a','#a4a5a4','#dcd1bc'],
   ['#a8c0ca','#d7e4e5','#b2cbd3','#e0e9e9','#a5bfca',
+    '#cbdbe3','#b4c9d4','#e6eff0','#8fa9ba',
     '#d7e6e6','#b5cbd1','#e9f1ed','#cddcdd','#a7bdc5',
     '#aec4cc','#c4d5d8','#a6bec8','#d8e4e6',
     '#556a69','#859b9d','#657b80','#99aeaf','#c0d3d4','#b4c6c9',

@@ -1,15 +1,26 @@
 'use strict';
 /* ---------- 画面：动态效果全部由程序生成 ---------- */
+// 相同 RGB 只查找一次最近颜色；重复颜色仍取调色板中首次出现的位置。
+const quantizedColors = new Map();
+PAL_RGB.forEach((p, k) => {
+  const rgb = (p[0] << 16) | (p[1] << 8) | p[2];
+  if (!quantizedColors.has(rgb)) quantizedColors.set(rgb, k);
+});
 function quantize(g) {
   const img = g.getImageData(0, 0, W, H), d = img.data;
   for (let i = 0; i < d.length; i += 4) {
     if (d[i + 3] === 0) continue;
     if (d[i + 3] < 128) { d[i + 3] = 0; continue; }
-    let best = 0, bd = Infinity;
-    for (let k = 0; k < PAL_RGB.length; k++) {
-      const p = PAL_RGB[k];
-      const dd = (p[0] - d[i]) ** 2 + (p[1] - d[i + 1]) ** 2 + (p[2] - d[i + 2]) ** 2;
-      if (dd < bd) { bd = dd; best = k; }
+    const rgb = (d[i] << 16) | (d[i + 1] << 8) | d[i + 2];
+    let best = quantizedColors.get(rgb);
+    if (best === undefined) {
+      let bd = Infinity;
+      for (let k = 0; k < PAL_RGB.length; k++) {
+        const p = PAL_RGB[k];
+        const dd = (p[0] - d[i]) ** 2 + (p[1] - d[i + 1]) ** 2 + (p[2] - d[i + 2]) ** 2;
+        if (dd < bd) { bd = dd; best = k; }
+      }
+      quantizedColors.set(rgb, best);
     }
     const p = PAL_RGB[best];
     d[i] = p[0]; d[i + 1] = p[1]; d[i + 2] = p[2]; d[i + 3] = 255;
@@ -26,15 +37,19 @@ const bg = makeCanvas(W, H), bgWet = makeCanvas(W, H), bgDry = makeCanvas(W, H);
 const skyLayer = makeCanvas(W, H), skyMask = makeCanvas(W, H);
 let wetImg = null, dryImg = null, wetIdx = null, dryIdx = null, outImg = null, bgKey = '';
 let skyPixels = null;
+// 仅保留最近六个场景的静态底图，昼夜、天气和季节仍由 drawBg 实时计算。
+const scenePaintCache = new Map();
 
 function toIndex(g) {
   const d = g.getImageData(0, 0, W, H).data, idx = new Uint16Array(W * H), exact = new Map();
   PAL_RGB.forEach((p, k) => exact.set((p[0] << 16) | (p[1] << 8) | p[2], k));
   for (let i = 0, n = 0; i < d.length; i += 4, n++) {
-    let k = exact.get((d[i] << 16) | (d[i + 1] << 8) | d[i + 2]);
+    const rgb = (d[i] << 16) | (d[i + 1] << 8) | d[i + 2];
+    let k = exact.get(rgb);
     if (k === undefined) {
       let bd = Infinity; k = 0;
       PAL_RGB.forEach((p, j) => { const dd = (p[0] - d[i]) ** 2 + (p[1] - d[i + 1]) ** 2 + (p[2] - d[i + 2]) ** 2; if (dd < bd) { bd = dd; k = j; } });
+      exact.set(rgb, k);
     }
     idx[n] = k;
   }
@@ -42,6 +57,15 @@ function toIndex(g) {
 }
 
 function paintScene(scene) {
+  const cached = scenePaintCache.get(scene);
+  if (cached) {
+    scenePaintCache.delete(scene);
+    scenePaintCache.set(scene, cached);
+    ({ wetImg, dryImg, wetIdx, dryIdx, skyPixels } = cached);
+    if (cached.mask) skyMask.g.putImageData(cached.mask, 0, 0);
+    bgKey = '';
+    return;
+  }
   const R = () => seeded(scene.seed);
   bgWet.g.clearRect(0, 0, W, H);
   scene.paint(bgWet.g, R(), false);
@@ -62,6 +86,9 @@ function paintScene(scene) {
   if (scene.petOcclusion && !scene.petMasks) {
     scene.petMasks = buildPetMasks(scene).filter(mask => !scene.seasons || mask.id !== 'tree');
   }
+  scenePaintCache.set(scene, { wetImg, dryImg, wetIdx, dryIdx, skyPixels,
+    mask: scene.daynight ? skyMask.g.getImageData(0, 0, W, H) : null });
+  if (scenePaintCache.size > 6) scenePaintCache.delete(scenePaintCache.keys().next().value);
   bgKey = '';
 }
 /* level：0 全晴，16 全雨。table 是这个时刻的颜色表（tkey 用来判断表有没有变），不传就用调色板原色 */

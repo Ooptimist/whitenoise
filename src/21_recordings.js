@@ -417,8 +417,7 @@ function recordingGroup(def) {
 
 function loadRecordingBuffer(context, id) {
   if (!recordingBuffers.has(id)) {
-    const bytes = Uint8Array.from(atob(recordings[id]), char => char.charCodeAt(0));
-    const decoding = context.decodeAudioData(bytes.buffer);
+    const decoding = decodeEmbeddedAudio(context, recordings[id]);
     recordingBuffers.set(id, decoding);
     decoding.catch(() => recordingBuffers.delete(id));
   }

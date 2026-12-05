@@ -71,17 +71,29 @@ function tree(g, x, baseY, r, leafDark, leaf, leafLight) {
   pixCircle(g, x + k * 0.6, cy - r * 0.55 + 4, Math.round(r * 0.28), leafLight);
   px(g, x - 7, cy + 2, leafLight); px(g, x + 9, cy - 1, leafLight); px(g, x + 1, cy - 12, leafLight);
 }
-/* 栅栏：尖头木桩加两道横杆，上亮下暗 */
+/* 栅栏：略有高低错落的木桩、两道纹理横杆与缠绕小藤蔓 */
 function fence(g, x0, x1, y) {
-  for (let x = x0; x < x1; x += 10) {
-    px(g, x + 1, y - 10, PAL.q);
-    rect(g, x, y - 9, 3, 10, PAL.T);
-    rect(g, x + 2, y - 9, 1, 9, PAL.B);
+  let idx = 0;
+  for (let x = x0; x < x1; x += 10, idx++) {
+    const h = idx % 3 === 1 ? 11 : 10;
+    px(g, x + 1, y - h, PAL.q);
+    rect(g, x, y - h + 1, 3, h, PAL.T);
+    rect(g, x, y - h + 2, 1, h - 2, PAL.q);
+    rect(g, x + 2, y - h + 1, 1, h - 1, PAL.wd2);
+    px(g, x + 1, y - 6, PAL.wd3);
+    px(g, x + 1, y - 2, PAL.wd3);
   }
   rect(g, x0, y - 7, x1 - x0, 1, PAL.q);
   rect(g, x0, y - 6, x1 - x0, 1, PAL.B);
   rect(g, x0, y - 3, x1 - x0, 1, PAL.T);
-  rect(g, x0, y - 2, x1 - x0, 1, PAL.B);
+  rect(g, x0, y - 2, x1 - x0, 1, PAL.wd2);
+  for (const [vx, vy] of [[x0 + 12, y - 6], [x0 + 42, y - 7], [x0 + 68, y - 4]]) {
+    if (vx >= x1 - 4) continue;
+    rect(g, vx - 2, vy, 5, 2, PAL.farmLeafTone);
+    px(g, vx - 1, vy - 1, PAL.farmLeafLight);
+    px(g, vx + 2, vy + 2, PAL.farmLeafShade);
+    px(g, vx + 1, vy, PAL.farmLeafGlint);
+  }
 }
 function stones(g, cx, cy) {
   for (let i = 0; i < 10; i++) {
@@ -123,31 +135,190 @@ function farmRidge(points) {
   }
   return heights;
 }
+const farmMistRidge = farmRidge([
+  [0, 66], [28, 61], [58, 63], [88, 53], [104, 51], [122, 57], [156, 61],
+  [175, 52], [190, 54], [218, 62], [254, 55], [272, 48], [289, 53], [320, 60],
+]);
 const farmFarRidge = farmRidge([
-  [0, 68], [22, 61], [41, 49], [51, 52], [72, 66], [94, 71], [116, 62], [134, 57],
-  [158, 66], [177, 63], [201, 50], [212, 45], [224, 50], [247, 66], [271, 62], [292, 53], [320, 62],
+  [0, 67], [18, 60], [34, 50], [45, 47], [56, 51], [74, 64], [96, 69],
+  [115, 62], [131, 55], [142, 56], [160, 65], [182, 62], [202, 48],
+  [214, 43], [226, 48], [244, 62], [268, 61], [290, 50], [303, 52], [320, 60],
 ]);
 const farmMiddleRidge = farmRidge([
-  [0, 77], [21, 71], [42, 73], [63, 62], [78, 60], [94, 65], [120, 74], [142, 70],
-  [158, 67], [179, 76], [198, 73], [223, 62], [242, 59], [260, 66], [282, 75], [320, 72],
+  [0, 76], [22, 70], [42, 72], [62, 62], [79, 59], [96, 64], [119, 73],
+  [141, 69], [160, 65], [181, 74], [201, 71], [224, 60], [243, 57],
+  [262, 64], [283, 73], [304, 70], [320, 71],
 ]);
 const farmNearRidge = farmRidge([
-  [0, 81], [33, 76], [61, 81], [85, 77], [108, 80], [134, 85], [161, 83],
-  [190, 79], [218, 82], [246, 78], [275, 80], [300, 76], [320, 78],
+  [0, 81], [31, 77], [60, 81], [86, 77], [112, 80], [136, 83], [164, 81],
+  [192, 78], [220, 81], [248, 77], [276, 79], [301, 76], [320, 78],
 ]);
 const farmGrassY = 88;
-function paintFarmLand(g) {
-  for (let x = 0; x < W; x++) {
-    const far = farmFarRidge[x], middle = farmMiddleRidge[x], near = farmNearRidge[x];
-    rect(g, x, far, 1, farmGrassY - far, PAL.farmRidgeFar);
-    const facet = (x >= 41 && x < 72) || (x >= 212 && x < 247) || x >= 292;
-    if (facet) rect(g, x, far + 2, 1, farmGrassY - far - 2, PAL.farmRidgeFacet);
-    rect(g, x, middle, 1, farmGrassY - middle, PAL.farmRidgeMid);
-    if ((x >= 78 && x < 120) || (x >= 242 && x < 282)) {
-      rect(g, x, middle + 2, 1, farmGrassY - middle - 2, PAL.farmRidgeMidFacet);
-    }
-    rect(g, x, near, 1, farmGrassY - near, PAL.farmRidgeNear);
+function farmPoly(g, pts, color) {
+  g.fillStyle = color;
+  g.beginPath();
+  g.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length; i++) g.lineTo(pts[i][0], pts[i][1]);
+  g.closePath();
+  g.fill();
+}
+function farmClipRidge(g, ridge, bottom) {
+  g.beginPath();
+  g.moveTo(0, bottom);
+  for (let x = 0; x < W; x++) g.lineTo(x, ridge[x]);
+  g.lineTo(W, bottom);
+  g.closePath();
+  g.clip();
+}
+function farmHillTree(g, x, baseY, h, dark, mid, lit) {
+  for (let i = 0; i < h; i++) {
+    const t = (i + 1) / h;
+    const hw = Math.max(1, Math.round(t * (h * .44)));
+    const y = baseY - h + i;
+    const indent = (i % 3 === 2 && hw > 2) ? 1 : 0;
+    const w = Math.max(1, hw - indent);
+    rect(g, x - w, y, w * 2, 1, dark);
+    rect(g, x - w, y, Math.max(1, w), 1, i < h * .4 ? lit : mid);
   }
+}
+function farmHillGrove(g, cx, baseY, rx, ry, dark, mid, lit) {
+  farmOval(g, cx + 1, baseY, rx, ry, dark);
+  farmOval(g, cx, baseY - 1, Math.max(2, rx - 1), ry, mid);
+  farmOval(g, cx - 1, baseY - Math.max(1, ry >> 1), Math.max(2, rx - 3), Math.max(1, ry - 1), lit);
+}
+function farmBushCluster(g, cx, cy, rx, ry, flowers = false) {
+  farmOval(g, cx + 1, cy + 2, rx, Math.max(2, ry - 1), PAL.farmLeafDark);
+  farmOval(g, cx, cy, rx, ry, PAL.farmLeafShade);
+  farmOval(g, cx - 1, cy - 1, Math.max(2, rx - 2), Math.max(2, ry - 1), PAL.farmLeafTone);
+  farmOval(g, cx - Math.round(rx * .25), cy - Math.round(ry * .42), Math.max(2, Math.round(rx * .55)), Math.max(1, Math.round(ry * .5)), PAL.farmLeafLight);
+  px(g, cx - Math.round(rx * .3), cy - Math.round(ry * .55), PAL.farmLeafGlint);
+  px(g, cx + Math.round(rx * .2), cy - Math.round(ry * .3), PAL.farmLeafLight);
+  if (flowers) {
+    px(g, cx - Math.round(rx * .4), cy - 1, PAL.P);
+    px(g, cx + Math.round(rx * .25), cy - Math.round(ry * .4), PAL.y);
+  }
+}
+const farmBackRailY = farmGrassY + 1;
+const farmSideBushes = [
+  [6, 90, 9, 5, true], [13, 92, 6, 4, false],
+  [244, 92, 8, 4, false], [313, 92, 9, 5, true],
+];
+const farmBackBushes = [
+  [106, 89, 8, 4, true], [116, 88, 10, 5, false], [128, 90, 7, 4, true],
+  [144, 89, 9, 4, false], [156, 88, 11, 5, true], [170, 90, 8, 4, false],
+  [194, 89, 10, 5, true], [207, 88, 9, 4, false], [218, 90, 8, 4, true],
+  [229, 89, 7, 4, false],
+];
+function drawFarmBackRail(g) {
+  const railY = farmBackRailY;
+  rect(g, 104, railY - 4, 134, 1, PAL.T);
+  rect(g, 104, railY - 3, 134, 1, PAL.wd2);
+  rect(g, 104, railY - 1, 134, 1, PAL.wd2);
+  for (let rx = 108; rx <= 232; rx += 14) {
+    rect(g, rx, railY - 6, 2, 7, PAL.wd2);
+    px(g, rx, railY - 6, PAL.q);
+  }
+}
+function drawFarmHaystack(g, withGround = true) {
+  if (withGround) farmOval(g, 248, 102, 9, 2, PAL.farmGroundDark);
+  farmOval(g, 248, 99, 8, 4, PAL.farmGroundWorn);
+  farmOval(g, 247, 97, 7, 4, PAL.q);
+  farmOval(g, 246, 96, 5, 3, PAL.br1);
+  for (const [hx, hy] of [[242, 98], [245, 95], [249, 96], [252, 99], [246, 100]]) {
+    rect(g, hx, hy, 2, 1, PAL.y);
+  }
+}
+function paintFarmLand(g) {
+  /* 第一层：极远薄雾淡峰（采用柔和雾青色，昼夜黄昏过渡自然不发荧光） */
+  for (let x = 0; x < W; x++) {
+    const y = farmMistRidge[x];
+    rect(g, x, y, 1, farmGrassY - y, PAL.millRidgeMist);
+  }
+  g.save();
+  farmClipRidge(g, farmMistRidge, farmGrassY);
+  for (const poly of [
+    [[104, 51], [122, 57], [138, 69], [112, 69], [100, 58]],
+    [[175, 52], [194, 55], [216, 65], [186, 67], [174, 58]],
+    [[272, 48], [292, 54], [308, 68], [278, 68], [269, 55]],
+  ]) farmPoly(g, poly, PAL.millSlopeLight);
+  g.restore();
+
+  /* 第二层：主远山脉（斜向山脊折面、背阴山谷与柔和受光坡面） */
+  for (let x = 0; x < W; x++) {
+    const y = farmFarRidge[x];
+    rect(g, x, y, 1, farmGrassY - y, PAL.farmRidgeFar);
+  }
+  g.save();
+  farmClipRidge(g, farmFarRidge, farmGrassY);
+  // 受光左上山肩柔和提亮
+  for (const lit of [
+    [[16, 62], [34, 50], [45, 47], [43, 52], [31, 56], [19, 66]],
+    [[114, 63], [131, 55], [130, 59], [117, 67]],
+    [[193, 56], [204, 48], [214, 43], [212, 48], [202, 55], [191, 63]],
+    [[272, 60], [290, 50], [289, 55], [276, 64]],
+  ]) farmPoly(g, lit, PAL.pondHaze);
+  // 背阴斜坡大折面（沿山脊斜向滑落，取代原先生硬竖条）
+  for (const face of [
+    [[45, 47], [56, 51], [76, 64], [95, 74], [64, 74], [52, 62], [44, 54]],
+    [[131, 55], [144, 56], [164, 67], [156, 76], [135, 72], [128, 62]],
+    [[214, 43], [228, 49], [250, 65], [262, 74], [224, 74], [216, 60], [211, 51]],
+    [[290, 50], [305, 53], [320, 60], [320, 76], [292, 74], [288, 59]],
+  ]) farmPoly(g, face, PAL.farmRidgeFacet);
+  // 山脊深谷次级褶皱，增强山体雕刻体积感
+  for (const fold of [
+    [[51, 54], [68, 64], [74, 72], [58, 70], [49, 60]],
+    [[220, 49], [239, 61], [244, 71], [224, 68], [217, 56]],
+    [[137, 58], [154, 66], [148, 73], [134, 67]],
+  ]) farmPoly(g, fold, PAL.millRidgeFace);
+  g.restore();
+
+  /* 第三层：中景连绵青山（斜向山体明暗起伏 + 成簇远林树冠） */
+  for (let x = 0; x < W; x++) {
+    const y = farmMiddleRidge[x];
+    rect(g, x, y, 1, farmGrassY - y, PAL.farmRidgeMid);
+  }
+  g.save();
+  farmClipRidge(g, farmMiddleRidge, farmGrassY);
+  // 中景山体背阴坡折面
+  for (const shade of [
+    [[79, 59], [98, 65], [122, 75], [112, 85], [84, 83], [77, 68]],
+    [[160, 65], [183, 75], [174, 86], [156, 82], [156, 72]],
+    [[243, 57], [264, 65], [286, 75], [276, 85], [248, 82], [240, 66]],
+  ]) farmPoly(g, shade, PAL.farmRidgeMidFacet);
+  // 坡面细腻受光草坡亮带
+  for (const sun of [
+    [[54, 67], [65, 62], [79, 59], [76, 65], [63, 69], [52, 74]],
+    [[138, 70], [159, 65], [157, 70], [141, 75]],
+    [[214, 66], [226, 60], [243, 57], [239, 63], [225, 67], [212, 73]],
+  ]) farmPoly(g, sun, PAL.farmGrassLight);
+  g.restore();
+
+  // 中景山谷处成群聚落的小松林（成团聚散而非等距孤立小刺）
+  for (const [tx, th] of [
+    [92, 6], [96, 8], [100, 5], [105, 7],
+    [130, 5], [135, 7], [139, 6],
+    [186, 6], [190, 8], [195, 6], [199, 7],
+    [258, 7], [263, 9], [268, 6],
+  ]) {
+    farmHillTree(g, tx, farmMiddleRidge[tx] + 6, th, PAL.farmRidgeNear, PAL.farmRidgeMidFacet, PAL.farmRidgeMid);
+  }
+
+  /* 第四层：近景缓坡与饱满的远林树冠带 */
+  for (let x = 0; x < W; x++) {
+    const y = farmNearRidge[x];
+    rect(g, x, y, 1, farmGrassY - y, PAL.farmRidgeNear);
+  }
+  const groves = [
+    [10, 80, 9, 4], [96, 78, 8, 4], [106, 79, 7, 3], [122, 81, 9, 4],
+    [136, 82, 8, 4], [150, 80, 10, 4], [164, 81, 8, 3], [182, 79, 9, 4],
+    [194, 78, 10, 4], [208, 80, 9, 4], [222, 81, 8, 3], [236, 79, 9, 4],
+    [250, 78, 9, 4], [308, 77, 10, 4],
+  ];
+  for (const [gx, gy, rx, ry] of groves) {
+    farmHillGrove(g, gx, gy, rx, ry, PAL.farmLeafShade, PAL.farmRidgeNear, PAL.farmRidgeMidFacet);
+  }
+
+  /* 院子地面草坪（保留原版清爽草坡） */
   rect(g, 0, farmGrassY, W, H - farmGrassY, PAL.farmGrass);
   /* 草坡的亮处和低处沿地势分布，边缘由短草打散。 */
   for (const [x, y, w, h] of [[8, 101, 19, 3], [117, 94, 23, 4], [190, 93, 18, 3], [244, 93, 24, 4]]) {
@@ -336,15 +507,23 @@ const FARM = {
       return 'rgb(' + [0, 1, 2].map(i => Math.round(lerp(dn.table[a + i], dn.table[b + i], tone))).join(',') + ')';
     };
     g.globalAlpha = 1 - smooth01((cover - .31) / .46);
-    const body = color('L', 'm'), shade = color('V', 'A'), rim = color('w', 'm');
-    for (const [origin, y, width, speed] of [[39, 18, 24, 1.4], [156, 25, 26, 1.2], [225, 13, 21, .9], [281, 28, 16, 1.5]]) {
-      const drift = ((origin + 32 + t * speed) % (W + 64)) - 32;
-      const x = Math.floor(drift);
-      farmOval(g, x, y + 2, width, 4, shade);
-      farmOval(g, x - 5, y, width - 7, 5, body);
-      farmOval(g, x + 3, y - 3, Math.round(width / 2), 6, body);
-      farmOval(g, x + 11, y, 7, 4, body);
-      farmOval(g, x + 2, y - 5, Math.round(width / 3), 3, rim);
+    const body = color('L', 'm'), shade = color('V', 'A'), rim = color('w', 'L');
+    const shapes = [
+      { origin: 36, y: 19, speed: 1.35, lobes: [[-14, 1, 8, 4], [-5, -3, 10, 6], [6, -1, 9, 5], [15, 2, 6, 3]], base: [-20, 2, 40, 4] },
+      { origin: 152, y: 24, speed: 1.12, lobes: [[-16, 2, 7, 3], [-6, -2, 11, 6], [7, -4, 9, 6], [17, 1, 7, 4]], base: [-22, 2, 44, 4] },
+      { origin: 234, y: 14, speed: .88, lobes: [[-11, 1, 7, 4], [-2, -3, 9, 6], [8, 0, 8, 4], [15, 2, 5, 3]], base: [-17, 2, 35, 3] },
+      { origin: 292, y: 27, speed: 1.48, lobes: [[-9, 1, 6, 3], [0, -2, 8, 5], [9, 1, 6, 3]], base: [-14, 2, 28, 3] },
+    ];
+    for (const c of shapes) {
+      const x = Math.floor(((c.origin + 38 + t * c.speed) % (W + 76)) - 38);
+      rect(g, x + c.base[0] + 2, c.y + c.base[1] + 2, c.base[2] - 4, c.base[3] - 1, shade);
+      for (const [ox, oy, rx, ry] of c.lobes) farmOval(g, x + ox, c.y + oy + 2, rx, Math.max(2, ry - 1), shade);
+      rect(g, x + c.base[0], c.y + c.base[1], c.base[2], c.base[3] - 1, body);
+      for (const [ox, oy, rx, ry] of c.lobes) farmOval(g, x + ox, c.y + oy, rx, ry, body);
+      for (const [ox, oy, rx, ry] of c.lobes.slice(1, 3)) {
+        farmOval(g, x + ox - 1, c.y + oy - Math.max(1, ry >> 1), Math.max(3, rx - 3), Math.max(2, ry - 3), rim);
+      }
+      rect(g, x + c.base[0] + 5, c.y + c.base[1] + c.base[3], Math.max(6, c.base[2] - 14), 1, shade);
     }
     if (cover > .12) paintFarmStorm(g, t, dn.table, cover);
     g.globalAlpha = 1;
@@ -359,10 +538,12 @@ const FARM = {
   petOcclusion: {
     tree(g, sway) { farmTree(g, true, true, sway); },
   },
-  horizon(x) { return Math.min(farmFarRidge[x], farmMiddleRidge[x], farmNearRidge[x]); },
+  horizon(x) { return Math.min(farmMistRidge[x], farmFarRidge[x], farmMiddleRidge[x], farmNearRidge[x]); },
   /* 会投影的东西：id 对应 paint(…, only) 能单独画出的那一块，y 是脚底所在的行（y 越大越靠前） */
   casters: [
-    { id: 'house', y: 96 }, { id: 'tree', y: farmTreeDepth }, { id: 'fence', y: farmFenceDepth },
+    { id: 'backRail', y: 90 }, { id: 'backBushes', y: 95 }, { id: 'sideBushes', y: 96 },
+    { id: 'woodpile', y: 95 }, { id: 'house', y: 96 }, { id: 'haystack', y: 102 },
+    { id: 'tree', y: farmTreeDepth }, { id: 'fence', y: farmFenceDepth },
     { id: 'well', y: 128 }, { id: 'dog', y: 128 },
   ],
   /* 两面坡的瓦屋顶：[屋脊 x, 顶点 y, 半宽, 行数]。底图和「背光那面压暗」都按这组数算，保证逐像素对得上 */
@@ -428,6 +609,9 @@ const FARM = {
     } /* 天空、远山、草地画完 */
 
     /* 下面每件东西都能被单独画出来（only === 它的 id），投影要靠这个取剪影 */
+    if (on('backRail')) drawFarmBackRail(g);
+    if (on('backBushes')) for (const [bx, by, rx, ry, fl] of farmBackBushes) farmBushCluster(g, bx, by, rx, ry, fl);
+    if (on('sideBushes')) for (const [bx, by, rx, ry, fl] of farmSideBushes) farmBushCluster(g, bx, by, rx, ry, fl);
     if (on('house')) {
     /* 房屋 */
     const x = 14, y = 36, w = 72, h = 58, wallY = y + 16, cx = x + w / 2;
@@ -466,6 +650,8 @@ const FARM = {
       cottageWindow(g, win.x, win.y, win.w, win.h);
     }
     }
+    if (on('woodpile')) drawFarmWoodpile(g, dry ? 0 : 1, all);
+    if (on('haystack')) drawFarmHaystack(g, all);
     if (on('tree')) farmTree(g, true, !all && !mask);
     if (on('fence')) fence(g, farmFence.left, farmFence.right, farmFence.base);
     if (on('dog')) {

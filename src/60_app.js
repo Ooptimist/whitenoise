@@ -1581,6 +1581,30 @@ const immersiveIcon = document.getElementById('immersiveIcon');
 const immersiveLabel = document.getElementById('immersiveLabel');
 let immersiveMode = false;
 let sidebarBeforeImmersive = true;
+let immersiveFullscreen = false;
+
+function currentFullscreenElement() {
+  return document.fullscreenElement || document.webkitFullscreenElement || null;
+}
+
+function enterScreenFullscreen() {
+  const root = document.documentElement;
+  const req = root.requestFullscreen || root.webkitRequestFullscreen;
+  if (!req || currentFullscreenElement()) return;
+  try {
+    const result = req.call(root, { navigationUI: 'hide' });
+    if (result && typeof result.catch === 'function') result.catch(() => { /* 浏览器阻止全屏时保持网页内沉浸模式 */ });
+  } catch (err) { /* 忽略不支持的选项或环境 */ }
+}
+
+function exitScreenFullscreen() {
+  const exit = document.exitFullscreen || document.webkitExitFullscreen;
+  if (!exit || !currentFullscreenElement()) return;
+  try {
+    const result = exit.call(document);
+    if (result && typeof result.catch === 'function') result.catch(() => { /* 忽略 */ });
+  } catch (err) { /* 忽略 */ }
+}
 
 function closeSidebarPopovers() {
   soundHelp.hidePopover();
@@ -1597,24 +1621,39 @@ function setSidebarOpen(open) {
   if (open || !immersiveMode) wrap.classList.remove('edge-near');
 }
 
-function setImmersive(on) {
+function setImmersive(on, syncFullscreen = true) {
   const next = !!on;
   if (immersiveMode === next) return;
   immersiveMode = next;
   wrap.classList.toggle('immersive', immersiveMode);
-  wrap.classList.remove('edge-near');
+  wrap.classList.remove('edge-near', 'exit-near');
   immersiveToggle.setAttribute('aria-pressed', immersiveMode);
-  immersiveToggle.title = immersiveMode ? '退出沉浸模式 (Esc)' : '进入沉浸模式';
+  immersiveToggle.title = immersiveMode ? '退出全屏沉浸模式 (Esc)' : '全屏沉浸模式';
   immersiveToggle.setAttribute('aria-label', immersiveToggle.title);
   immersiveIcon.setAttribute('href', immersiveMode ? '#i-compress' : '#i-expand');
   immersiveLabel.textContent = immersiveMode ? '退出沉浸' : '沉浸';
   if (immersiveMode) {
     sidebarBeforeImmersive = !sidebarContent.hidden;
     setSidebarOpen(false);
+    if (syncFullscreen) enterScreenFullscreen();
   } else {
+    immersiveFullscreen = false;
+    if (syncFullscreen) exitScreenFullscreen();
     setSidebarOpen(sidebarBeforeImmersive);
   }
 }
+
+function handleFullscreenChange() {
+  const active = !!currentFullscreenElement();
+  if (active) {
+    if (immersiveMode) immersiveFullscreen = true;
+  } else if (immersiveFullscreen && immersiveMode) {
+    immersiveFullscreen = false;
+    setImmersive(false, false);
+  }
+}
+document.addEventListener('fullscreenchange', handleFullscreenChange);
+document.addEventListener('webkitfullscreenchange', handleFullscreenChange);
 
 function selectSidebarTab(selected) {
   closeSidebarPopovers();
@@ -1630,29 +1669,49 @@ setSidebarOpen(!matchMedia('(max-width: 760px)').matches);
 sidebarToggle.addEventListener('click', () => setSidebarOpen(sidebarContent.hidden));
 immersiveToggle.addEventListener('click', () => setImmersive(!immersiveMode));
 
-/* 沉浸模式下：鼠标靠近页面左侧才以低透明度显现收缩把手，离开后自动隐藏 */
+/* 沉浸模式下：鼠标靠近左侧显现侧栏把手，进入右上角大致范围显现半透明退出按钮，离开后自动隐藏 */
 const EDGE_REVEAL_X = 72, EDGE_HIDE_X = 96;
-let touchEdgeTimer = 0;
+const EXIT_REVEAL_RIGHT = 160, EXIT_REVEAL_TOP = 96;
+const EXIT_HIDE_RIGHT = 190, EXIT_HIDE_TOP = 120;
+let touchEdgeTimer = 0, touchExitTimer = 0;
 window.addEventListener('pointermove', e => {
-  if (!immersiveMode || !sidebarContent.hidden) return;
-  if (e.clientX <= EDGE_REVEAL_X) {
-    wrap.classList.add('edge-near');
-  } else if (e.clientX > EDGE_HIDE_X && !sidebarToggle.matches(':hover')) {
-    wrap.classList.remove('edge-near');
+  if (!immersiveMode) return;
+  if (sidebarContent.hidden) {
+    if (e.clientX <= EDGE_REVEAL_X) {
+      wrap.classList.add('edge-near');
+    } else if (e.clientX > EDGE_HIDE_X && !sidebarToggle.matches(':hover')) {
+      wrap.classList.remove('edge-near');
+    }
+  }
+  const fromRight = window.innerWidth - e.clientX;
+  if (fromRight <= EXIT_REVEAL_RIGHT && e.clientY <= EXIT_REVEAL_TOP) {
+    wrap.classList.add('exit-near');
+  } else if ((fromRight > EXIT_HIDE_RIGHT || e.clientY > EXIT_HIDE_TOP) && !immersiveToggle.matches(':hover')) {
+    wrap.classList.remove('exit-near');
   }
 });
 window.addEventListener('pointerdown', e => {
-  if (e.pointerType !== 'touch' || !immersiveMode || !sidebarContent.hidden) return;
-  clearTimeout(touchEdgeTimer);
-  if (e.clientX <= 48) {
-    wrap.classList.add('edge-near');
-    touchEdgeTimer = setTimeout(() => wrap.classList.remove('edge-near'), 3000);
-  } else if (e.target !== sidebarToggle && !sidebarToggle.contains(e.target)) {
-    wrap.classList.remove('edge-near');
+  if (e.pointerType !== 'touch' || !immersiveMode) return;
+  if (sidebarContent.hidden) {
+    clearTimeout(touchEdgeTimer);
+    if (e.clientX <= 48) {
+      wrap.classList.add('edge-near');
+      touchEdgeTimer = setTimeout(() => wrap.classList.remove('edge-near'), 3000);
+    } else if (e.target !== sidebarToggle && !sidebarToggle.contains(e.target)) {
+      wrap.classList.remove('edge-near');
+    }
+  }
+  clearTimeout(touchExitTimer);
+  if (window.innerWidth - e.clientX <= 128 && e.clientY <= 80) {
+    wrap.classList.add('exit-near');
+    touchExitTimer = setTimeout(() => wrap.classList.remove('exit-near'), 3000);
+  } else if (e.target !== immersiveToggle && !immersiveToggle.contains(e.target)) {
+    wrap.classList.remove('exit-near');
   }
 });
-document.documentElement.addEventListener('mouseleave', () => wrap.classList.remove('edge-near'));
-window.addEventListener('blur', () => wrap.classList.remove('edge-near'));
+const clearImmersiveProximity = () => wrap.classList.remove('edge-near', 'exit-near');
+document.documentElement.addEventListener('mouseleave', clearImmersiveProximity);
+window.addEventListener('blur', clearImmersiveProximity);
 
 sidebarTabs.forEach((tab, index) => {
   tab.addEventListener('click', () => selectSidebarTab(tab));
@@ -1933,8 +1992,9 @@ for (const button of uiStyleButtons) {
   }
   if (qs.get('collapsed') === '1') setSidebarOpen(false);
   if (qs.get('immersive') === '1') {
-    setImmersive(true);
+    setImmersive(true, false);
     if (qs.get('edge') === '1') wrap.classList.add('edge-near');
+    if (qs.get('exit') === '1') wrap.classList.add('exit-near');
   }
 }
 syncUiStyle();

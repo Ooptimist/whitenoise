@@ -1532,11 +1532,26 @@ html[data-ui-style="clay"] .recording-picker { border: 0; border-radius: 22px; }
   box-shadow: none;
 }
 #wrap.immersive #tip { position: fixed; top: 12px; left: 12px; z-index: 6; }
+/* 沉浸模式下未靠近右上角：隐藏退出沉浸按钮 */
 #wrap.immersive #immersiveToggle {
-  height: 28px; padding: 0 9px; font-size: 11.5px; opacity: .26;
+  height: 28px; padding: 0 9px; font-size: 11.5px;
+  opacity: 0;
+  transform: translateY(-4px);
+  pointer-events: none;
 }
+/* 鼠标进入右上角大致范围：以半透明形态柔和显现 */
+#wrap.immersive.exit-near #immersiveToggle {
+  opacity: .34;
+  transform: translateY(0);
+  pointer-events: auto;
+}
+/* 鼠标直接移到按钮上（或键盘聚焦）：保持通透半透明并略微提亮便于点击 */
 #wrap.immersive #immersiveToggle:hover,
-#wrap.immersive #immersiveToggle:focus-visible { opacity: .96; }
+#wrap.immersive #immersiveToggle:focus-visible {
+  opacity: .62;
+  transform: translateY(0);
+  pointer-events: auto;
+}
 
 /* 沉浸模式下展开侧栏时作为浮层覆于场景左侧 */
 #wrap.immersive #panel:not(:has(#sidebarContent[hidden])) {

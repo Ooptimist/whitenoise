@@ -76,6 +76,13 @@ function chain(...nodes) {
 
 const shopMurmurBuffers = new Map();
 
+// 让浏览器原生处理 base64，避免在切换场景时逐字节执行 JS 回调。
+async function decodeEmbeddedAudio(context, base64) {
+  const response = await fetch('data:application/octet-stream;base64,' + base64);
+  const bytes = await response.arrayBuffer();
+  return context.decodeAudioData(bytes);
+}
+
 const BEDS = {
   iceWind(out,stops) {
     const n=AE.noise(),filter=AE.filt('bandpass',460,.56),level=AE.gain(.23),wave=AE.osc('sine',.098);
@@ -233,8 +240,7 @@ const BEDS = {
   shopMurmur(out, stops, def) {
     const context = AE.ctx, key = def.murmur;
     if (!shopMurmurBuffers.has(key)) {
-      const bytes = Uint8Array.from(atob(shopMurmurs[key]), char => char.charCodeAt(0));
-      shopMurmurBuffers.set(key, context.decodeAudioData(bytes.buffer));
+      shopMurmurBuffers.set(key, decodeEmbeddedAudio(context, shopMurmurs[key]));
     }
     let playing, disposed = false;
     stops.push({ stop() { disposed = true; playing?.stop(); } });

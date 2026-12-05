@@ -12,16 +12,8 @@ function createFarmYard() {
   };
 }
 
-function drawFarmYardProps(g, wet) {
-  for (const [x, y] of farmPots) {
-    farmOval(g, x, y, 5, 2, wet ? PAL.G : PAL.u);
-    rect(g, x - 3, y - 5, 7, 2, PAL.ct2);
-    rect(g, x - 2, y - 3, 5, 3, PAL.ct2);
-    rect(g, x - 2, y - 4, 3, 3, PAL.ct1);
-    rect(g, x - 3, y - 5, 7, 1, PAL.wd3);
-  }
-
-  farmOval(g, 95, 94, 10, 3, wet ? PAL.G : PAL.u);
+function drawFarmWoodpile(g, wet, withGround = true) {
+  if (withGround) farmOval(g, 95, 94, 10, 3, wet ? PAL.G : PAL.u);
   for (const [x, y, w] of [[88, 92, 10], [94, 91, 9], [90, 89, 11], [91, 87, 8]]) {
     rect(g, x, y - 1, w, 3, wet ? PAL.wd3 : PAL.wd2);
     rect(g, x, y - 1, Math.min(w - 1, 91 - Math.min(90, x) + 3), 1, PAL.wd1);
@@ -31,17 +23,31 @@ function drawFarmYardProps(g, wet) {
   for (let i = 0; i < 6; i++) px(g, 104 - (i >> 1), 95 - i, PAL.wd2);
   rect(g, 100, 89, 5, 2, PAL.st1);
   px(g, 99, 90, PAL.st2);
-  rect(g, 90, 96, 2, 1, wet ? PAL.wd2 : PAL.ck1);
-  px(g, 97, 97, wet ? PAL.wd2 : PAL.ck1);
+  if (withGround) {
+    rect(g, 90, 96, 2, 1, wet ? PAL.wd2 : PAL.ck1);
+    px(g, 97, 97, wet ? PAL.wd2 : PAL.ck1);
+  }
+}
+
+function drawFarmYardProps(g, wet) {
+  for (const [x, y] of farmPots) {
+    farmOval(g, x, y, 5, 2, wet ? PAL.G : PAL.u);
+    rect(g, x - 3, y - 5, 7, 2, PAL.ct2);
+    rect(g, x - 2, y - 3, 5, 3, PAL.ct2);
+    rect(g, x - 2, y - 4, 3, 3, PAL.ct1);
+    rect(g, x - 3, y - 5, 7, 1, PAL.wd3);
+  }
 
   const food = farmFeedSpots[0], water = farmFeedSpots[1];
   farmOval(g, food.x, food.y + 3, 9, 3, PAL.u);
   rect(g, food.x - 7, food.y, 15, 4, PAL.wd3);
+  rect(g, food.x - 6, food.y + 1, 13, 2, PAL.wd2);
   rect(g, food.x - 8, food.y - 2, 17, 2, PAL.wd1);
   rect(g, food.x - 6, food.y - 2, 13, 1, PAL.q);
-  for (const dx of [-5, -2, 2, 4]) px(g, food.x + dx, food.y - 2, PAL.y);
+  for (const dx of [-5, -2, 1, 4]) px(g, food.x + dx, food.y - 2, PAL.y);
   px(g, food.x - 6, food.y + 3, PAL.wd3);
   px(g, food.x + 6, food.y + 3, PAL.wd3);
+  px(g, food.x - 4, food.y + 4, PAL.y); px(g, food.x + 2, food.y + 5, PAL.br1);
   farmOval(g, water.x, water.y + 2, 6, 2, PAL.G);
   farmOval(g, water.x, water.y, 6, 3, PAL.st2);
   farmOval(g, water.x, water.y - 1, 5, 2, PAL.st3);
