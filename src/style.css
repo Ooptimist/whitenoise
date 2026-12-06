@@ -71,6 +71,13 @@ body {
   box-shadow: 0 14px 44px rgba(0, 0, 0, .36);
 }
 #view { display: block; width: 100%; height: 100%; image-rendering: pixelated; image-rendering: crisp-edges; touch-action: none; }
+#view3d {
+  position: absolute; inset: 0; z-index: 2;
+  display: block; width: 100%; height: 100%;
+  image-rendering: pixelated; image-rendering: crisp-edges;
+  touch-action: none; cursor: grab;
+}
+#view3d:active { cursor: grabbing; }
 #orbitControls { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
 .orbit-cell {
   position: absolute; appearance: none; border: 0; padding: 0; background: transparent; font: inherit;
@@ -1571,9 +1578,15 @@ html[data-ui-style="clay"] .recording-picker { border: 0; border-radius: 22px; }
 #tipAction:empty { display: none; }
 #tip > span { overflow: hidden; text-overflow: ellipsis; }
 
-/* 右上角沉浸模式切换按钮 */
-#immersiveToggle {
+/* 右上角场景视图（2D/3D）与沉浸模式控制组 */
+#stageTopActions {
   position: fixed; top: 12px; right: 12px; z-index: 6;
+  display: inline-flex; align-items: center; gap: 6px;
+}
+#immersiveToggle,
+#view3dToggle,
+#view3dPanelToggle {
+  position: relative;
   display: inline-flex; align-items: center; gap: 5px;
   height: 32px; padding: 0 11px;
   border-radius: var(--radius-btn);
@@ -1585,9 +1598,85 @@ html[data-ui-style="clay"] .recording-picker { border: 0; border-radius: 22px; }
   cursor: pointer;
   transition: opacity .24s var(--ease), background .18s var(--ease), color .18s var(--ease), transform .18s var(--ease), border-color .18s;
 }
-#immersiveToggle .icon { width: 14px; height: 14px; color: var(--accent); }
-#immersiveToggle:hover { color: var(--accent); background: var(--surface-hover); transform: translateY(-1px); }
-#immersiveToggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#immersiveToggle .icon,
+#view3dToggle .icon,
+#view3dPanelToggle .icon { width: 14px; height: 14px; color: var(--accent); }
+#immersiveToggle:hover,
+#view3dToggle:hover,
+#view3dPanelToggle:hover { color: var(--accent); background: var(--surface-hover); transform: translateY(-1px); }
+#immersiveToggle:focus-visible,
+#view3dToggle:focus-visible,
+#view3dPanelToggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#view3dToggle[aria-pressed="true"],
+#view3dPanelToggle[aria-expanded="true"] {
+  background: var(--accent); color: var(--accent-fg); border-color: var(--accent);
+}
+#view3dToggle[aria-pressed="true"] .icon,
+#view3dPanelToggle[aria-expanded="true"] .icon { color: var(--accent-fg); }
+
+/* 3D 像素化参数浮层面板（自动适配全部 10 套 UI 主题） */
+#view3dPanel {
+  position: fixed; top: 50px; right: 12px; z-index: 7;
+  width: 238px; max-height: calc(100dvh - 70px); overflow-y: auto;
+  padding: 9px 10px;
+  border-radius: var(--radius-panel);
+  border: var(--border-w) solid var(--line);
+  background: var(--panel-bg), var(--panel);
+  backdrop-filter: var(--panel-blur); -webkit-backdrop-filter: var(--panel-blur);
+  color: var(--text); box-shadow: var(--popover-shadow);
+  display: grid; gap: 7px; font-size: 11px;
+}
+.v3d-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding-bottom: 6px; border-bottom: 1px solid var(--line-soft);
+}
+.v3d-head strong { font-size: 12.5px; font-weight: 750; }
+.v3d-badge {
+  font-size: 10px; font-weight: 700; padding: 2px 6px;
+  border-radius: var(--radius-btn);
+  background: var(--accent-soft); color: var(--accent);
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
+}
+.v3d-row { display: grid; gap: 4px; }
+.v3d-label {
+  display: flex; align-items: center; justify-content: space-between;
+  font-size: 11px; font-weight: 650; color: var(--muted);
+}
+.v3d-label small { font-size: 10px; font-weight: 600; opacity: .88; font-variant-numeric: tabular-nums; }
+.v3d-seg {
+  display: grid; gap: 3px; padding: 3px;
+  background: var(--inset); border: 1px solid var(--line-soft);
+  border-radius: var(--radius-btn);
+}
+.v3d-seg.cols-2 { grid-template-columns: repeat(2, 1fr); }
+.v3d-seg.cols-3 { grid-template-columns: repeat(3, 1fr); }
+.v3d-seg.cols-4 { grid-template-columns: repeat(4, 1fr); }
+.v3d-seg button,
+.v3d-toggles button {
+  appearance: none; border: 1px solid transparent; border-radius: calc(var(--radius-btn) - 2px);
+  padding: 4px 3px; min-height: 24px;
+  background: transparent; color: var(--muted);
+  font: inherit; font-size: 11px; font-weight: 650; cursor: pointer;
+  transition: background .14s var(--ease), color .14s var(--ease), border-color .14s var(--ease);
+}
+.v3d-seg button:hover,
+.v3d-toggles button:hover { color: var(--text); background: var(--surface-hover); }
+.v3d-seg button[aria-pressed="true"] {
+  background: var(--accent); color: var(--accent-fg); border-color: var(--accent);
+}
+.v3d-toggles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+.v3d-toggles button {
+  background: var(--surface); border: 1px solid var(--line-soft);
+  border-radius: var(--radius-btn); color: var(--text);
+}
+.v3d-toggles button[aria-pressed="true"] {
+  background: var(--accent-soft); color: var(--accent); border-color: var(--accent);
+}
+.v3d-meta {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  padding-top: 6px; border-top: 1px solid var(--line-soft);
+  font-size: 10px; color: var(--muted);
+}
 
 /* 沉浸模式：场景占满整个页面，侧栏隐藏且按左侧靠近 → 悬停 → 点击三段展开 */
 #wrap.immersive { padding: 0; gap: 0; }
@@ -1599,23 +1688,28 @@ html[data-ui-style="clay"] .recording-picker { border: 0; border-radius: 22px; }
   box-shadow: none;
 }
 #wrap.immersive #tip { position: fixed; top: 12px; left: 12px; z-index: 6; }
-/* 沉浸模式下未靠近右上角：隐藏退出沉浸按钮 */
-#wrap.immersive #immersiveToggle {
-  height: 28px; padding: 0 9px; font-size: 11.5px;
+/* 沉浸模式下未靠近右上角：隐藏顶部按钮组 */
+#wrap.immersive #stageTopActions {
   opacity: 0;
   transform: translateY(-4px);
   pointer-events: none;
+  transition: opacity .22s var(--ease), transform .22s var(--ease);
+}
+#wrap.immersive #immersiveToggle,
+#wrap.immersive #view3dToggle,
+#wrap.immersive #view3dPanelToggle {
+  height: 28px; padding: 0 9px; font-size: 11.5px;
 }
 /* 鼠标进入右上角大致范围：以半透明形态柔和显现 */
-#wrap.immersive.exit-near #immersiveToggle {
-  opacity: .34;
+#wrap.immersive.exit-near #stageTopActions {
+  opacity: .38;
   transform: translateY(0);
   pointer-events: auto;
 }
-/* 鼠标直接移到按钮上（或键盘聚焦）：保持通透半透明并略微提亮便于点击 */
-#wrap.immersive #immersiveToggle:hover,
-#wrap.immersive #immersiveToggle:focus-visible {
-  opacity: .62;
+/* 鼠标直接移到按钮组上（或键盘聚焦）：清晰显示便于点击 */
+#wrap.immersive #stageTopActions:hover,
+#wrap.immersive #stageTopActions:focus-within {
+  opacity: .92;
   transform: translateY(0);
   pointer-events: auto;
 }
@@ -2191,9 +2285,20 @@ html[data-ui-style="retro98"] .bulk-switch button,
 html[data-ui-style="retro98"] .toy-btn,
 html[data-ui-style="retro98"] .toy-dock-btn,
 html[data-ui-style="retro98"] #immersiveToggle,
+html[data-ui-style="retro98"] #view3dToggle,
+html[data-ui-style="retro98"] #view3dPanelToggle,
 html[data-ui-style="retro98"] .toy-capsule-row,
 html[data-ui-style="retro98"] #enter {
   border: 0; border-radius: 1px; background: var(--panel); color: var(--text); box-shadow: var(--bevel-out);
+}
+html[data-ui-style="retro98"] #view3dToggle[aria-pressed="true"],
+html[data-ui-style="retro98"] #view3dPanelToggle[aria-expanded="true"] {
+  background: var(--inset); color: var(--accent); box-shadow: var(--bevel-in);
+}
+html[data-ui-style="retro98"] #view3dToggle[aria-pressed="true"] .icon,
+html[data-ui-style="retro98"] #view3dPanelToggle[aria-expanded="true"] .icon { color: var(--accent); }
+html[data-ui-style="retro98"] #view3dPanel {
+  border-radius: 2px; border: 0; box-shadow: var(--bevel-out), 4px 4px 0 rgba(0, 0, 0, .24);
 }
 html[data-ui-style="retro98"] .sidebar-tabs [aria-selected="true"],
 html[data-ui-style="retro98"] #mode button[aria-pressed="true"],
@@ -2323,6 +2428,9 @@ html[data-ui-style="washi"] #tip,
 html[data-ui-style="washi"] .orbit-label,
 html[data-ui-style="washi"] #toast,
 html[data-ui-style="washi"] #immersiveToggle,
+html[data-ui-style="washi"] #view3dToggle,
+html[data-ui-style="washi"] #view3dPanelToggle,
+html[data-ui-style="washi"] #view3dPanel,
 html[data-ui-style="washi"] .toy-capsule-row,
 html[data-ui-style="washi"] #toyTray,
 html[data-ui-style="washi"] #themePopover,
@@ -2417,6 +2525,9 @@ html[data-ui-style="crt"] #tip,
 html[data-ui-style="crt"] .orbit-label,
 html[data-ui-style="crt"] #toast,
 html[data-ui-style="crt"] #immersiveToggle,
+html[data-ui-style="crt"] #view3dToggle,
+html[data-ui-style="crt"] #view3dPanelToggle,
+html[data-ui-style="crt"] #view3dPanel,
 html[data-ui-style="crt"] .toy-capsule-row,
 html[data-ui-style="crt"] #toyTray,
 html[data-ui-style="crt"] #themePopover,
@@ -2529,6 +2640,9 @@ html[data-ui-style="brutal"] #tip,
 html[data-ui-style="brutal"] .orbit-label,
 html[data-ui-style="brutal"] #toast,
 html[data-ui-style="brutal"] #immersiveToggle,
+html[data-ui-style="brutal"] #view3dToggle,
+html[data-ui-style="brutal"] #view3dPanelToggle,
+html[data-ui-style="brutal"] #view3dPanel,
 html[data-ui-style="brutal"] .toy-capsule-row,
 html[data-ui-style="brutal"] #toyTray,
 html[data-ui-style="brutal"] #themePopover,
@@ -2539,6 +2653,15 @@ html[data-ui-style="brutal"] #enter {
   border: 2.5px solid var(--line); border-radius: 10px; box-shadow: 4px 4px 0 var(--brutal-shadow);
 }
 html[data-ui-style="brutal"] #enter { background: var(--brutal-yellow); color: #141414; font-weight: 800; }
+html[data-ui-style="brutal"] #view3dToggle[aria-pressed="true"],
+html[data-ui-style="brutal"] #view3dPanelToggle[aria-expanded="true"],
+html[data-ui-style="brutal"] .v3d-seg button[aria-pressed="true"],
+html[data-ui-style="brutal"] .v3d-toggles button[aria-pressed="true"],
+html[data-ui-style="brutal"] .v3d-badge {
+  background: var(--brutal-yellow); color: #141414; border-color: var(--line);
+}
+html[data-ui-style="brutal"] #view3dToggle[aria-pressed="true"] .icon,
+html[data-ui-style="brutal"] #view3dPanelToggle[aria-expanded="true"] .icon { color: #141414; }
 
 /* 仅供开发时截图核对（?raw=倍数）：去掉所有界面，只把画布贴在左上角按整数倍显示，截出来逐像素等于内部画面 */
 html.raw, html.raw body { background: #000 !important; margin: 0 !important; overflow: hidden !important; height: auto !important; }
@@ -2546,5 +2669,5 @@ html.raw #wrap, html.raw #stageArea {
   display: block !important; height: auto !important; padding: 0 !important;
   container-type: normal !important; background: none !important;
 }
-html.raw #panel, html.raw #tip, html.raw #gate, html.raw #immersiveToggle, html.raw #toyDock, html.raw #toast, html.raw #uiTooltip { display: none !important; }
+html.raw #panel, html.raw #tip, html.raw #gate, html.raw #stageTopActions, html.raw #view3dPanel, html.raw #toyDock, html.raw #toast, html.raw #uiTooltip { display: none !important; }
 html.raw #stage { width: auto !important; height: auto !important; border-radius: 0 !important; box-shadow: none !important; line-height: 0 !important; }

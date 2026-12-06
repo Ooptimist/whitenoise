@@ -464,6 +464,7 @@ function loadScene(id) {
   buildMixer(); buildPets();
   refreshMomentOptions();
   mountOrbitControls(scene, fx);
+  if (typeof syncView3dForScene === 'function') syncView3dForScene(id);
 }
 /* 副标题跟着场景状态变：雨停了就是放晴，篝火灭了就是余烬；有昼夜的场景再接上时段 */
 function updateSub() {
@@ -1742,6 +1743,7 @@ function frame(now) {
   updateClockMotion(dt);
   updateSeasonMotion(elapsed);
   update(dt); render(); frames++;
+  if (typeof syncFarm3dLive === 'function') syncFarm3dLive();
   requestAnimationFrame(frame);
 }
 const wrap = document.getElementById('wrap');
@@ -2682,6 +2684,188 @@ document.getElementById('importRecipeBtn')?.addEventListener('click', () => {
 });
 
 bindMomentControls();
+
+/* ==================== 乡间小院 2D / 3D 像素箱庭切换与参数面板 ==================== */
+const view3dCanvas = document.getElementById('view3d');
+const view3dToggle = document.getElementById('view3dToggle');
+const view3dLabel = document.getElementById('view3dLabel');
+const view3dPanelToggle = document.getElementById('view3dPanelToggle');
+const view3dPanel = document.getElementById('view3dPanel');
+const v3dModeBadge = document.getElementById('v3dModeBadge');
+const v3dResInfo = document.getElementById('v3dResInfo');
+const v3dStat = document.getElementById('v3dStat');
+const v3dOutlineBtn = document.getElementById('v3dOutline');
+const v3dDitherBtn = document.getElementById('v3dDither');
+const v3dSpinBtn = document.getElementById('v3dSpin');
+let view3dPanelOpen = true;
+
+function collectFarm3dPets() {
+  const out = [];
+  for (let i = 0; i < pets.length; i++) {
+    const p = pets[i];
+    if (!p || p.vis < 0.02) continue;
+    const frames = SPR[p.spr];
+    if (!frames || !frames.length) continue;
+    let f = 0, yo = 0;
+    if (p.state === 'walk') {
+      f = Math.floor(p.anim * 8) % 2;
+      if (p.spr === 'petRabbit') yo = -Math.round(2 * Math.sin(p.anim * Math.PI * 4) ** 2);
+      else if (p.spr === 'petFrog') yo = -Math.round((fx.rainI > 0.2 ? 3.5 : 2.6) * Math.sin(p.anim * Math.PI * 4) ** 2);
+      else if (p.spr === 'petTit') yo = -Math.round(2.1 * Math.sin(p.anim * Math.PI * 5) ** 2);
+      else if (p.spr === 'petSquirrel') yo = -Math.round(1.6 * Math.sin(p.anim * Math.PI * 4.5) ** 2);
+      else if (p.spr === 'petDuck' || p.spr === 'petPenguin' || p.spr === 'petSheep') yo = -f;
+    } else if (p.state === 'sit' && frames[2]) {
+      f = frames[3] && (time + p.x * 0.04) % 2.8 < 0.28 ? 3 : 2;
+    } else if (p.state === 'idle' && frames[4] && Math.floor(time * 9) % 15 < 4) {
+      f = Math.floor(time * 9) % 2 ? 4 : 0;
+    } else if (p.state === 'react' && Math.floor(time * 10) % 2) {
+      yo = -1;
+    }
+    if (p.joyT > 0) yo -= Math.round(Math.abs(Math.sin(p.joyT * Math.PI * 3.5)) * 2.4);
+    if (p.munchT > 0) yo += Math.floor(p.munchT * 14) % 2;
+    const own = p.interaction;
+    if (own && !own.stop && (own.kind === 'nap' || own.kind === 'shelter') && frames[3]) f = 3;
+    const pose = petRenderPose(p);
+    if (pose.hidden) continue;
+    const off = petInteractionOffset(p);
+    const k = p.vis < 1 ? Math.max(0.12, p.vis * p.vis * (3 - 2 * p.vis)) : 1;
+    out.push({
+      spr: p.spr,
+      frame: f,
+      x: pose.x + off.dx,
+      y: pose.y + off.dy,
+      facing: p.facing,
+      scale: k,
+      hopY: yo,
+      active: i === state.active,
+    });
+  }
+  return out;
+}
+
+function syncFarm3dLive() {
+  if (!window.Farm3D || !window.Farm3D.isEnabled()) return;
+  window.Farm3D.syncFromApp({
+    clock: state.clock,
+    season: state.season,
+    fireOn: !!itemById.fire?.on,
+    rainOn: !!weather?.on,
+    chimeOn: !!itemById.chime?.on,
+    trainOn: !!itemById.train?.on,
+    cafeOn: !!itemById.cafe?.on,
+    bakeryOn: !!itemById.bell?.on,
+    pets: collectFarm3dPets(),
+  });
+}
+
+function syncView3dControls() {
+  if (!window.Farm3D) return;
+  const c = window.Farm3D.getConfig();
+  view3dPanel?.querySelectorAll('.v3d-seg[data-v3d-group]').forEach(seg => {
+    const g = seg.dataset.v3dGroup;
+    const cur = String(c[g]);
+    seg.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.val === cur)));
+  });
+  v3dOutlineBtn?.setAttribute('aria-pressed', String(!!c.outline));
+  v3dDitherBtn?.setAttribute('aria-pressed', String(!!c.dither));
+  v3dSpinBtn?.setAttribute('aria-pressed', String(!!c.spin));
+  if (v3dModeBadge) v3dModeBadge.textContent = c.mode === 'cuboid' ? 'Blockbench' : 'Pixel Splats';
+}
+
+function setView3dEnabled(on, silent = false) {
+  if (!window.Farm3D || !view3dToggle) return;
+  const can3d = Boolean(window.Farm3D.supportsScene?.(scene?.id));
+  const target = Boolean(on && can3d);
+  if (target) {
+    window.Farm3D.setScene?.(scene.id);
+    const ok = window.Farm3D.setEnabled(true);
+    if (!ok) {
+      if (!silent) showToast('当前浏览器不支持 WebGL2，已保持 2D 像素模式');
+      return;
+    }
+    syncFarm3dLive();
+  } else {
+    window.Farm3D.setEnabled(false);
+  }
+  const active = window.Farm3D.isEnabled();
+  view3dToggle.setAttribute('aria-pressed', String(active));
+  if (view3dLabel) view3dLabel.textContent = active ? '返回2D' : '3D像素';
+  if (view3dPanelToggle) {
+    view3dPanelToggle.hidden = !active;
+    view3dPanelToggle.setAttribute('aria-expanded', String(active && view3dPanelOpen));
+  }
+  if (view3dPanel) view3dPanel.hidden = !(active && view3dPanelOpen);
+  const dock = document.getElementById('toyDock');
+  if (dock) dock.hidden = active;
+  if (active) {
+    if (typeof tip !== 'undefined' && tip) tip.style.opacity = '0';
+    syncView3dControls();
+    if (!silent) showToast(`已切换到${scene?.name || '当前场景'} 3D 像素箱庭（拖拽可 360° 观察）`);
+  } else if (!silent && can3d) {
+    showToast('已切换回原版 2D 像素风');
+  }
+}
+
+function syncView3dForScene(id) {
+  const can3d = Boolean(window.Farm3D?.supportsScene?.(id));
+  if (view3dToggle) view3dToggle.hidden = !can3d;
+  if (can3d) {
+    window.Farm3D.setScene?.(id);
+    if (window.Farm3D.isEnabled()) syncFarm3dLive();
+  } else if (window.Farm3D?.isEnabled()) {
+    setView3dEnabled(false, true);
+  }
+}
+
+if (window.Farm3D && view3dCanvas) {
+  window.Farm3D.mount(view3dCanvas, st => {
+    if (v3dResInfo && st.w && st.h) v3dResInfo.textContent = `${st.w}×${st.h}`;
+    if (v3dStat) {
+      v3dStat.textContent = st.mode === 'cuboid'
+        ? `方块构件：${st.cuboidCount}`
+        : `点云：${st.splatCount.toLocaleString()}`;
+    }
+  }, (px, py) => {
+    const L = activePet();
+    if (L && !L.interaction?.holdForDrag) {
+      const s = settle(px, py);
+      interruptPetInteractions(L);
+      standPet(L);
+      L.target = { x: s.x, y: s.y };
+      L.react = 0;
+      marker = { x: s.x, y: s.y, t: 0 };
+    }
+  });
+  view3dToggle?.addEventListener('click', () => setView3dEnabled(!window.Farm3D.isEnabled()));
+  view3dPanelToggle?.addEventListener('click', () => {
+    view3dPanelOpen = !view3dPanelOpen;
+    if (view3dPanel) view3dPanel.hidden = !view3dPanelOpen;
+    view3dPanelToggle.setAttribute('aria-expanded', String(view3dPanelOpen));
+  });
+  view3dPanel?.querySelectorAll('.v3d-seg[data-v3d-group]').forEach(seg => {
+    const g = seg.dataset.v3dGroup;
+    seg.addEventListener('click', e => {
+      const btn = e.target.closest('button');
+      if (!btn) return;
+      const v = g === 'res' ? Number(btn.dataset.val) : btn.dataset.val;
+      window.Farm3D.setConfig({ [g]: v });
+      syncView3dControls();
+    });
+  });
+  v3dOutlineBtn?.addEventListener('click', () => {
+    window.Farm3D.setConfig({ outline: !window.Farm3D.getConfig().outline });
+    syncView3dControls();
+  });
+  v3dDitherBtn?.addEventListener('click', () => {
+    window.Farm3D.setConfig({ dither: !window.Farm3D.getConfig().dither });
+    syncView3dControls();
+  });
+  v3dSpinBtn?.addEventListener('click', () => {
+    window.Farm3D.setConfig({ spin: !window.Farm3D.getConfig().spin });
+    syncView3dControls();
+  });
+}
+
 loadScene(SCENES.some(s => s.id === location.hash.slice(1)) ? location.hash.slice(1) : 'farm');
 {
   const recipeParam = new URLSearchParams(location.search).get('recipe');
@@ -2808,6 +2992,26 @@ if (location.search.includes('nogate')) {
     /* 截图用：&t=21.5 表示截晚上 9 点半的画面 */
     const tm = location.search.match(/(?:^|[?&])t=([\d.]+)/);
     if (tm) { setClock(parseFloat(tm[1])); run(30); }
+    /* 截图用：&season=0..3 指定四季（0春/1夏/2秋/3冬） */
+    const sm = location.search.match(/(?:^|[?&])season=([0-3])/);
+    if (sm && scene.seasons) {
+      state.season = seasonTarget = Number(sm[1]);
+      displayedSeason = -1;
+      syncSeason();
+      run(10);
+    }
+    /* 截图用：&v3d=1 开启当前支持场景的 3D 像素模式 */
+    const v3p = new URLSearchParams(location.search);
+    if (v3p.get('v3d') === '1' && window.Farm3D && window.Farm3D.supportsScene?.(scene.id)) {
+      const patch = {};
+      if (v3p.get('v3dMode')) patch.mode = v3p.get('v3dMode');
+      if (v3p.get('v3dCam')) patch.cam = v3p.get('v3dCam');
+      if (v3p.get('v3dTod')) patch.tod = v3p.get('v3dTod');
+      if (v3p.has('v3dRes')) patch.res = Number(v3p.get('v3dRes'));
+      if (v3p.get('v3dPanel') === '0') view3dPanelOpen = false;
+      window.Farm3D.setConfig(patch);
+      setView3dEnabled(true, true);
+    }
     /* 截图之后各个声源的实际状态，方便确认截图截到的是不是想要的状态 */
     tog = 'FINAL wet=' + fx.wet.toFixed(2) + ' rain=' + fx.rainI.toFixed(2) + ' on=' + items.map(it => it.def.id + ':' + (it.on ? 1 : 0)).join(',');
   } catch (e) { errs.push('toggle: ' + e.message + ' ' + (e.stack || '').split('\n')[1]); }

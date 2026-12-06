@@ -88,6 +88,8 @@
   <symbol id="i-breeze" viewBox="0 0 24 24"><path d="M3 9h12a3 3 0 1 0-3-3M3 14h15a3 3 0 1 1-3 3M3 19h8"/></symbol>
   <symbol id="i-music" viewBox="0 0 24 24"><path d="M9 18V6l11-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/></symbol>
   <symbol id="i-toolbox" viewBox="0 0 24 24"><path d="M12 3 14 8l5 2-5 2-2 5-2-5-5-2 5-2 2-5ZM18 15l1 2.5L21.5 18.5 19 19.5 18 22l-1-2.5-2.5-1 2.5-1 1-2.5Z"/></symbol>
+  <symbol id="i-cube" viewBox="0 0 24 24"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Zm0 9 8-4.5M12 12v9m0-9L4 7.5"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2.2"/><circle cx="15" cy="17" r="2.2"/></symbol>
 </svg>
 <div id="wrap" inert>
   <aside id="panel" aria-label="侧栏控制">
@@ -331,15 +333,77 @@
   <main id="stageArea" aria-label="当前场景">
     <div id="stage">
       <canvas id="view" width="320" height="180"></canvas>
+      <canvas id="view3d" hidden aria-label="3D 像素微缩场景"></canvas>
       <div id="orbitControls" role="group" aria-label="行星跃迁" hidden></div>
       <div id="tip"><span id="tipName"></span><span id="tipAction"></span></div>
       <div id="toast" role="status" aria-live="polite"></div>
     </div>
   </main>
-  <button id="immersiveToggle" type="button" aria-pressed="false" aria-label="进入沉浸模式" title="进入沉浸模式">
-    <svg class="icon" aria-hidden="true"><use id="immersiveIcon" href="#i-expand"/></svg>
-    <span id="immersiveLabel">沉浸</span>
-  </button>
+  <div id="stageTopActions" role="group" aria-label="场景视图与沉浸控制">
+    <button id="view3dToggle" type="button" aria-pressed="false" title="在原版 2D 像素与 3D 像素箱庭之间切换">
+      <svg class="icon" aria-hidden="true"><use href="#i-cube"/></svg>
+      <span id="view3dLabel">3D像素</span>
+    </button>
+    <button id="view3dPanelToggle" type="button" hidden aria-expanded="true" aria-controls="view3dPanel" title="展开或收起 3D 像素参数面板">
+      <svg class="icon" aria-hidden="true"><use href="#i-sliders"/></svg>
+      <span>3D参数</span>
+    </button>
+    <button id="immersiveToggle" type="button" aria-pressed="false" aria-label="进入沉浸模式" title="进入沉浸模式">
+      <svg class="icon" aria-hidden="true"><use id="immersiveIcon" href="#i-expand"/></svg>
+      <span id="immersiveLabel">沉浸</span>
+    </button>
+  </div>
+  <aside id="view3dPanel" hidden aria-label="3D 像素化参数设置">
+    <div class="v3d-head">
+      <strong>3D 像素微缩箱庭</strong>
+      <span class="v3d-badge" id="v3dModeBadge">Blockbench</span>
+    </div>
+    <div class="v3d-row">
+      <span class="v3d-label">3D 像素化路线</span>
+      <div class="v3d-seg cols-2" data-v3d-group="mode">
+        <button type="button" data-val="cuboid" aria-pressed="true">方块贴图</button>
+        <button type="button" data-val="splat" aria-pressed="false">像素点云</button>
+      </div>
+    </div>
+    <div class="v3d-row">
+      <span class="v3d-label">相机视角</span>
+      <div class="v3d-seg cols-3" data-v3d-group="cam">
+        <button type="button" data-val="iso" aria-pressed="true">等轴测</button>
+        <button type="button" data-val="persp" aria-pressed="false">微缩透视</button>
+        <button type="button" data-val="front" aria-pressed="false">原场景正视</button>
+      </div>
+    </div>
+    <div class="v3d-row">
+      <span class="v3d-label">光影时段</span>
+      <div class="v3d-seg cols-4" data-v3d-group="tod">
+        <button type="button" data-val="sync" aria-pressed="true">随场景</button>
+        <button type="button" data-val="day" aria-pressed="false">晴午</button>
+        <button type="button" data-val="sunset" aria-pressed="false">日落</button>
+        <button type="button" data-val="night" aria-pressed="false">星夜</button>
+      </div>
+    </div>
+    <div class="v3d-row">
+      <span class="v3d-label">内部像素精度 <small id="v3dResInfo">426×240</small></span>
+      <div class="v3d-seg cols-4" data-v3d-group="res">
+        <button type="button" data-val="180" aria-pressed="false">180p</button>
+        <button type="button" data-val="240" aria-pressed="true">240p</button>
+        <button type="button" data-val="360" aria-pressed="false">360p</button>
+        <button type="button" data-val="0" aria-pressed="false">原生</button>
+      </div>
+    </div>
+    <div class="v3d-row">
+      <span class="v3d-label">像素风格后处理</span>
+      <div class="v3d-toggles">
+        <button type="button" id="v3dOutline" aria-pressed="true">墨线描边</button>
+        <button type="button" id="v3dDither" aria-pressed="true">Bayer抖动</button>
+        <button type="button" id="v3dSpin" aria-pressed="false">自动旋转</button>
+      </div>
+    </div>
+    <div class="v3d-meta">
+      <span id="v3dStat">构件：--</span>
+      <span>拖拽旋转 · 点击地面唤宠</span>
+    </div>
+  </aside>
   <div id="toyDock" role="group" aria-label="右下角快捷轻互动">
     <div id="toyTray" hidden></div>
     <div class="toy-capsule-row">
