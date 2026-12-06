@@ -115,7 +115,9 @@ const shopMurmurBuffers = new Map();
 
 // 让浏览器原生处理 base64，避免在切换场景时逐字节执行 JS 回调。
 async function decodeEmbeddedAudio(context, base64) {
-  const response = await fetch('data:application/octet-stream;base64,' + base64);
+  // 桌面版从安装目录按需读取音频，网页版仍使用内嵌 base64。
+  const response = await fetch(typeof base64 === 'object' ? base64.url : 'data:application/octet-stream;base64,' + base64);
+  if (!response.ok) throw new Error('音频读取失败：' + response.status);
   const bytes = await response.arrayBuffer();
   return context.decodeAudioData(bytes);
 }

@@ -1,0 +1,30 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use tauri::Manager;
+
+fn main() {
+    tauri::Builder::default()
+        .register_uri_scheme_protocol("sound", |context, request| {
+            let name = request.uri().path().trim_start_matches('/');
+            // 仅允许安装目录下的音频文件，拒绝目录穿越及任意文件访问。
+            let valid = !name.is_empty()
+                && name.bytes().all(|c| c.is_ascii_alphanumeric() || b"-_.".contains(&c))
+                && (name.ends_with(".mp3") || name.ends_with(".m4a"))
+                && !name.contains("..");
+            let bytes = if valid {
+                context.app_handle().path().resource_dir().ok()
+                    .and_then(|dir| std::fs::read(dir.join("audio").join(name)).ok())
+            } else {
+                None
+            };
+            let status = if bytes.is_some() { 200 } else { 404 };
+            tauri::http::Response::builder()
+                .status(status)
+                .header("Access-Control-Allow-Origin", "*")
+                .header("Content-Type", if name.ends_with(".m4a") { "audio/mp4" } else { "audio/mpeg" })
+                .body(bytes.unwrap_or_default())
+                .unwrap()
+        })
+        .run(tauri::generate_context!())
+        .expect("无法启动像素白噪音");
+}

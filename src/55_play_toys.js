@@ -115,17 +115,32 @@ function summonPetsToTreat(treat) {
   }
 }
 
-function tossToyTreat(targetX, targetY) {
+function tossToyTreat(targetX, targetY, fromBag = false) {
   if (!scene) return null;
-  const s = settle(targetX, targetY);
   const kinds = ['cookie', 'fish', 'berry'];
   const kind = kinds[Math.floor(Math.random() * kinds.length)];
-  const fromLeft = s.x >= W / 2;
-  const sx = clamp(s.x + (fromLeft ? -36 : 36), 8, W - 8);
-  const sy = clamp(s.y - 10, 12, H - 8);
+  let sx, sy, s, startZ, arcZ, flight;
+  if (fromBag) {
+    /* 严格从袋口坐标 (targetX, targetY) 出发，顺着向左下倾斜的袋口按重力抛物线自然滑落到下方地面 */
+    s = settle(targetX - rand(10, 16), targetY + rand(12, 18));
+    sx = clamp(targetX, 6, W - 6);
+    sy = s.y;
+    startZ = clamp(Math.max(4, s.y - targetY), 4, 42);
+    arcZ = 0;
+    flight = clamp(0.20 + Math.sqrt(startZ) * 0.045, 0.24, 0.50);
+  } else {
+    s = settle(targetX, targetY);
+    const fromLeft = s.x >= W / 2;
+    sx = clamp(s.x + (fromLeft ? -36 : 36), 8, W - 8);
+    sy = clamp(s.y - 10, 12, H - 8);
+    startZ = 8;
+    arcZ = 26;
+    flight = 0.42;
+  }
   const treat = {
     kind, x: sx, y: sy, tx: s.x, ty: s.y, sx, sy,
-    z: 22, t: 0, flight: 0.42, landed: false, bounceT: 0, age: 0, eaten: false,
+    z: startZ, startZ, arcZ, pour: fromBag,
+    t: 0, flight, landed: false, bounceT: 0, age: 0, eaten: false,
   };
   toyState.treats.push(treat);
   if (toyState.treats.length > 6) {
@@ -575,11 +590,13 @@ function updateToyEffects(dt) {
     if (!tr.landed) {
       tr.t = Math.min(1, tr.t + dt / tr.flight);
       const u = tr.t;
-      tr.x = lerp(tr.sx, tr.tx, u);
+      tr.x = lerp(tr.sx, tr.tx, tr.pour ? Math.pow(u, 0.72) : u);
       tr.y = lerp(tr.sy, tr.ty, u);
-      tr.z = Math.sin(u * Math.PI) * 26 + (1 - u) * 8;
+      tr.z = tr.pour
+        ? tr.startZ * (1 - u * u)
+        : Math.sin(u * Math.PI) * (tr.arcZ ?? 26) + (1 - u) * (tr.startZ ?? 8);
       if (u >= 1) {
-        tr.landed = true; tr.z = 0; tr.bounceT = 0.24;
+        tr.landed = true; tr.z = 0; tr.bounceT = tr.pour ? 0.20 : 0.24;
         summonPetsToTreat(tr);
       }
     } else {

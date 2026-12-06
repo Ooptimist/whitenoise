@@ -150,15 +150,15 @@ body {
   width: 22px; opacity: .96; color: var(--accent); background: var(--surface-hover);
 }
 
-/* 顶部场景栏（单行紧凑排版） */
+/* 顶部场景栏（单行紧凑排版，内圆角按各主题外面板 R 角同心对齐） */
 .sidebar-top {
   display: flex; align-items: center; gap: 6px;
-  padding: 8px 10px 6px;
+  padding: 10px 11px 6px;
 }
 .scene-heading { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1 1 auto; }
 .scene-badge {
   width: 26px; height: 26px; flex: none; display: grid; place-items: center;
-  border-radius: 8px; background: var(--accent-soft); color: var(--accent);
+  border-radius: 11px; background: var(--accent-soft); color: var(--accent);
   border: 1px solid var(--line-soft);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .36);
   transition: all .22s var(--ease);
@@ -201,7 +201,7 @@ body {
   box-shadow: 0 2px 10px rgba(0, 0, 0, .10), inset 0 1px 0 rgba(255, 255, 255, .36);
 }
 
-#mute { width: 24px; min-height: 24px; padding: 0; border-radius: 7px; color: var(--muted); }
+#mute { width: 24px; min-height: 24px; padding: 0; border-radius: 50%; color: var(--muted); }
 #mute .icon { width: 14px; height: 14px; }
 #mute:hover { color: var(--text); background: var(--inset); }
 #mute[aria-pressed="true"],
@@ -258,10 +258,10 @@ body {
   text-shadow: 0 1px 2px rgba(0, 0, 0, .45);
 }
 #tabs button:hover {
-  transform: translateY(-2px); border-color: var(--line-strong);
-  box-shadow: 0 8px 18px rgba(0, 0, 0, .22);
+  border-color: var(--line-strong);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, .20);
 }
-#tabs button:hover img { transform: scale(1.04); }
+#tabs button:hover img { transform: scale(1.07); }
 #tabs button.on {
   border-color: var(--accent);
   box-shadow: 0 0 0 2px var(--accent-glow), 0 8px 18px rgba(0, 0, 0, .20);
@@ -357,8 +357,8 @@ html[data-theme="dark"] .clock-face .icon {
 .master-volume {
   flex: none; margin-left: auto;
   display: inline-flex; align-items: center; gap: 5px;
-  height: 28px; padding: 0 7px 0 2px; box-sizing: border-box;
-  border: 1px solid var(--line-soft); border-radius: 9px;
+  height: 28px; padding: 0 8px 0 3px; box-sizing: border-box;
+  border: 1px solid var(--line-soft); border-radius: 999px;
   background: var(--inset);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .14);
 }
@@ -642,15 +642,16 @@ html[data-theme="dark"] .clock-face .icon {
 /* ================= 界面设置 Popover（含明暗 + 6 套控件风格） ================= */
 #themeButton {
   position: static; anchor-name: --theme-toggle; margin-left: 0; flex: none;
-  width: 28px; min-height: 28px; padding: 0; border-radius: 8px;
+  width: 28px; min-height: 28px; padding: 0; border-radius: 11px;
   color: var(--muted); border: 1px solid transparent;
 }
 #themeButton .icon { width: 15px; height: 15px; }
-#themeButton:hover { color: var(--text); background: var(--inset); }
+#themeButton:hover { color: var(--text); background: var(--inset); border-color: var(--line-soft); }
 #themeButton:has(+ :popover-open) { background: var(--accent-soft); color: var(--accent); border-color: var(--line-soft); }
 
 #themePopover {
   position: fixed; inset: 64px auto auto 24px; margin: 0; width: 276px;
+  max-height: calc(100dvh - 80px); overflow-y: auto;
   padding: 12px; border: 1px solid var(--line-strong); border-radius: 16px;
   background: var(--surface-solid); color: var(--text); box-shadow: var(--popover-shadow);
 }
@@ -671,7 +672,7 @@ html[data-theme="dark"] .clock-face .icon {
 #themeModes button:hover { color: var(--text); background: var(--surface); }
 #themeModes button .icon { width: 17px; height: 17px; color: currentColor; }
 
-/* 6 套风格选项 2 列网格 */
+/* 10 套风格选项 2 列网格 */
 #uiStyles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
 .style-option {
   display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 7px;
@@ -718,6 +719,30 @@ html[data-theme="dark"] .clock-face .icon {
   border-radius: 999px;
   background: linear-gradient(145deg, #f5f7fd 35%, #ff8676 100%);
   box-shadow: 0 3px 6px rgba(135, 148, 184, .35), inset 0 2px 4px rgba(255, 255, 255, .95), inset 0 -2px 4px rgba(190, 90, 75, .28);
+}
+.swatch-retro98 {
+  border-radius: 2px;
+  background: linear-gradient(180deg, #0a246a 34%, #d4d0c8 34%);
+  box-shadow: inset 1.5px 1.5px 0 #fff, inset -1.5px -1.5px 0 #6e6e6e, 0 0 0 1px #1e1e1e;
+}
+.swatch-washi {
+  border-radius: 3px;
+  background: linear-gradient(135deg, #f5efe2 58%, #b83b2a 58%);
+  border: 1.5px solid #b5a68c;
+}
+.swatch-crt {
+  border-radius: 4px;
+  background:
+    repeating-linear-gradient(0deg, transparent 0 2px, rgba(0, 0, 0, .24) 2px 3px),
+    linear-gradient(135deg, #091812 52%, #39e892 52%);
+  border: 1.5px solid #2b8a5c;
+  box-shadow: 0 0 6px rgba(57, 232, 146, .35);
+}
+.swatch-brutal {
+  border-radius: 5px;
+  background: linear-gradient(135deg, #ffe03d 50%, #ff73b3 50%);
+  border: 2px solid #161616;
+  box-shadow: 2px 2px 0 #161616;
 }
 .style-info { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
 .style-info strong { font-size: 11.5px; font-weight: 700; white-space: nowrap; }
@@ -851,10 +876,15 @@ html[data-ui-style="pixel"] #sidebarToggle {
   box-shadow: 4px 4px 0 var(--pixel-shadow);
 }
 html[data-ui-style="pixel"] #sidebarToggle:hover { background: var(--accent); color: var(--accent-fg); }
+html[data-ui-style="pixel"] .sidebar-top { padding: 8px 10px 6px; }
 html[data-ui-style="pixel"] .scene-badge {
   border-radius: 4px; background: var(--accent); color: var(--accent-fg);
   border: 2px solid var(--line); box-shadow: 2px 2px 0 var(--pixel-shadow);
 }
+html[data-ui-style="pixel"] .master-volume { border-radius: 5px; padding: 0 7px 0 2px; }
+html[data-ui-style="pixel"] #mute,
+html[data-ui-style="pixel"] #themeButton { border-radius: 4px; }
+html[data-ui-style="pixel"] #themeButton:hover { border-color: var(--line); }
 html[data-ui-style="pixel"] #sceneSub {
   border-radius: 3px; border: 1.5px solid var(--line-soft);
   font-family: ui-monospace, SFMono-Regular, monospace;
@@ -880,10 +910,10 @@ html[data-ui-style="pixel"] #tabs button {
   box-shadow: 3px 3px 0 var(--pixel-shadow);
 }
 html[data-ui-style="pixel"] #tabs button:hover {
-  transform: translate(-1px, -1px); box-shadow: 4px 4px 0 var(--pixel-shadow);
+  border-color: var(--accent);
 }
 html[data-ui-style="pixel"] #tabs button:active {
-  transform: translate(1px, 1px); box-shadow: 1px 1px 0 var(--pixel-shadow);
+  box-shadow: 1px 1px 0 var(--pixel-shadow);
 }
 html[data-ui-style="pixel"] #tabs button.on {
   border-color: var(--accent);
@@ -1013,9 +1043,12 @@ html[data-ui-style="journal"][data-theme="dark"] {
   --popover-shadow: 0 20px 44px rgba(0, 0, 0, .58);
   --scroll: rgba(230, 190, 155, .24);
 }
+html[data-ui-style="journal"] .sidebar-top { padding: 10px 11px 6px; }
 html[data-ui-style="journal"] .scene-badge {
   border-radius: 50%; border: 1.5px dashed var(--accent);
 }
+html[data-ui-style="journal"] #themeButton { border-radius: 50%; }
+html[data-ui-style="journal"] #themeButton:hover { background: var(--accent-soft); color: var(--accent); border-color: color-mix(in srgb, var(--accent) 36%, transparent); }
 html[data-ui-style="journal"] #sceneSub {
   border-radius: 6px; background: var(--accent-soft); color: var(--accent); font-weight: 550;
 }
@@ -1032,11 +1065,13 @@ html[data-ui-style="journal"] #tabs img {
   border-radius: 6px;
 }
 html[data-ui-style="journal"] #tabs button span {
-  padding: 5px 4px 0; background: none; color: var(--text);
+  position: relative; z-index: 1;
+  padding: 5px 4px 0; background: var(--surface); color: var(--text);
   justify-content: center; text-align: center; text-shadow: none; font-size: 11.5px;
 }
 html[data-ui-style="journal"] #tabs button:hover {
-  transform: translateY(-2px) rotate(-.4deg);
+  border-color: var(--accent);
+  box-shadow: 0 4px 12px rgba(45, 26, 12, .16);
 }
 html[data-ui-style="journal"] #tabs button.on {
   border-color: var(--accent);
@@ -1116,9 +1151,13 @@ html[data-ui-style="studio"][data-theme="dark"] {
   --scroll: rgba(255, 255, 255, .20);
 }
 html[data-ui-style="studio"] #sidebarToggle { border-radius: 0 8px 8px 0; }
+html[data-ui-style="studio"] .sidebar-top { padding: 9px 10px 6px; }
 html[data-ui-style="studio"] .scene-badge {
-  width: 26px; height: 26px; border-radius: 7px; box-shadow: none;
+  width: 26px; height: 26px; border-radius: 6px; box-shadow: none;
 }
+html[data-ui-style="studio"] .master-volume { border-radius: 7px; padding: 0 7px 0 2px; }
+html[data-ui-style="studio"] #mute,
+html[data-ui-style="studio"] #themeButton { border-radius: 6px; }
 html[data-ui-style="studio"] #sceneSub {
   padding: 0; background: transparent; border-radius: 0;
 }
@@ -1246,10 +1285,17 @@ html[data-ui-style="synth"] #sidebarToggle {
   border-radius: 0 7px 7px 0; background: var(--surface); box-shadow: var(--synth-key);
 }
 html[data-ui-style="synth"] #sidebarToggle:hover { background: var(--accent); color: #fff; }
+html[data-ui-style="synth"] .sidebar-top { padding: 9px 10px 6px; }
 html[data-ui-style="synth"] .scene-badge {
-  border-radius: 6px; background: var(--accent); color: #fff;
+  border-radius: 5px; background: var(--accent); color: #fff;
   border: 1px solid color-mix(in srgb, var(--accent) 70%, #000);
   box-shadow: var(--synth-key);
+}
+html[data-ui-style="synth"] .master-volume { border-radius: 5px; padding: 0 7px 0 2px; }
+html[data-ui-style="synth"] #mute,
+html[data-ui-style="synth"] #themeButton { border-radius: 5px; }
+html[data-ui-style="synth"] #themeButton:hover {
+  background: var(--surface); border-color: var(--line-strong); box-shadow: var(--synth-key);
 }
 /* 深色 OLED 状态小窗 + 绿色 LED 指示点 */
 html[data-ui-style="synth"] #sceneSub {
@@ -1407,10 +1453,25 @@ html[data-ui-style="clay"][data-theme="dark"] {
 html[data-ui-style="clay"] #sidebarToggle {
   border-radius: 0 16px 16px 0; border: 0; background: var(--surface); box-shadow: var(--clay-card);
 }
+html[data-ui-style="clay"] .sidebar-top { padding: 12px 14px 8px; }
 html[data-ui-style="clay"] .scene-badge {
-  width: 30px; height: 30px; border-radius: 10px; border: 0;
+  width: 28px; height: 28px; border-radius: 50%; border: 0;
   background: linear-gradient(145deg, var(--accent), color-mix(in srgb, var(--accent) 82%, #ff4f6f));
   color: #fff; box-shadow: var(--clay-btn);
+}
+html[data-ui-style="clay"] .master-volume {
+  border: 0; border-radius: 999px; padding: 0 9px 0 3px;
+  background: var(--surface); box-shadow: var(--clay-card);
+}
+html[data-ui-style="clay"] #mute { border-radius: 50%; }
+html[data-ui-style="clay"] #themeButton {
+  width: 28px; min-height: 28px; border-radius: 50%; border: 0;
+}
+html[data-ui-style="clay"] #themeButton:hover {
+  background: var(--surface); color: var(--accent); box-shadow: var(--clay-card);
+}
+html[data-ui-style="clay"] #themeButton:has(+ :popover-open) {
+  background: var(--accent-soft); color: var(--accent); box-shadow: var(--clay-in);
 }
 html[data-ui-style="clay"] #sceneSub {
   background: var(--surface); box-shadow: var(--clay-card); font-weight: 600;
@@ -1431,7 +1492,9 @@ html[data-ui-style="clay"] #panel .bulk-switch button[aria-pressed="true"] {
 html[data-ui-style="clay"] #tabs button {
   border-radius: 16px; border: 3px solid var(--surface); box-shadow: var(--clay-card);
 }
-html[data-ui-style="clay"] #tabs button:hover { transform: translateY(-3px) scale(1.02); }
+html[data-ui-style="clay"] #tabs button:hover {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--surface));
+}
 html[data-ui-style="clay"] #tabs button.on {
   border-color: var(--accent); box-shadow: 0 10px 20px var(--accent-glow), inset 0 2px 4px rgba(255, 255, 255, .5);
 }
@@ -1488,21 +1551,23 @@ html[data-ui-style="clay"] #themePopover,
 html[data-ui-style="clay"] #hint,
 html[data-ui-style="clay"] .recording-picker { border: 0; border-radius: 22px; }
 
-/* ================= 场景提示气泡（左上角）与沉浸模式 ================= */
+/* ================= 场景提示气泡（左上角）与全局主题提示框 ================= */
 #tip, .orbit-label {
   position: absolute; top: 10px; left: 10px; z-index: 4;
   display: flex; align-items: baseline; gap: 8px; max-width: calc(100% - 20px);
-  background: rgba(18, 29, 35, .86); color: #f6faf8; border: 1px solid rgba(230, 250, 244, .22);
-  padding: 5px 10px; border-radius: 9px; font-size: 12px; line-height: 1.3; white-space: nowrap;
-  pointer-events: none; opacity: 0; transition: opacity .15s; box-shadow: 0 4px 12px rgba(0, 0, 0, .24);
-  backdrop-filter: blur(10px);
+  background: var(--panel-bg), var(--surface-solid); color: var(--text);
+  border: var(--border-w) solid var(--line);
+  padding: 5px 10px; border-radius: var(--radius-btn); font-size: 12px; line-height: 1.3; white-space: nowrap;
+  pointer-events: none; opacity: 0; transition: opacity .15s var(--ease);
+  box-shadow: var(--popover-shadow);
+  backdrop-filter: var(--panel-blur); -webkit-backdrop-filter: var(--panel-blur);
 }
 .orbit-label { visibility: hidden; opacity: 1; font-weight: 650; }
-#tipName { font-weight: 650; }
+#tipName { font-weight: 650; color: var(--text); }
 #tip.drop-hint #tipName::before {
-  content: '↧'; display: inline-block; margin-right: .45em; color: #b9d9ef;
+  content: '↧'; display: inline-block; margin-right: .45em; color: var(--accent);
 }
-#tipAction { color: #c4d4d1; }
+#tipAction { color: var(--muted); }
 #tipAction:empty { display: none; }
 #tip > span { overflow: hidden; text-overflow: ellipsis; }
 
@@ -1675,18 +1740,67 @@ html[data-ui-style="clay"] #enter {
 /* ================= 新功能：心情配方 / 时钟流转 / 双耳声场 / 轻互动 ================= */
 #recipeBar {
   display: grid; grid-template-columns: 1.25fr 1fr 1fr; gap: 5px;
-  padding: 0 12px 6px; flex: none;
+  padding: 3px 12px 6px; flex: none;
 }
 .recipe-pill {
   display: inline-flex; align-items: center; justify-content: center; gap: 4px;
   min-height: 28px; padding: 0 7px; border-radius: 9px;
   border: 1px solid var(--line-soft); background: var(--surface); color: var(--text);
   font: inherit; font-size: 11.5px; font-weight: 600; cursor: pointer;
-  transition: background .16s var(--ease), color .16s var(--ease), border-color .16s var(--ease), transform .14s var(--ease);
+  transition: background .16s var(--ease), color .16s var(--ease), border-color .16s var(--ease), box-shadow .16s var(--ease);
 }
 .recipe-pill .icon { width: 13px; height: 13px; color: var(--accent); flex: none; }
-.recipe-pill:hover { background: var(--surface-hover); border-color: var(--line-strong); color: var(--accent); transform: translateY(-1px); }
-.recipe-pill:active { transform: translateY(0); }
+.recipe-pill:hover {
+  background: var(--surface-hover);
+  border-color: color-mix(in srgb, var(--accent) 48%, var(--line-strong));
+  color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent-glow);
+}
+.recipe-pill:active { background: var(--accent-soft); }
+
+/* 心情配方 / 摇一摇 / 分享码：6 套 UI 主题专属适配（全程零上浮、绝不裁切上边框） */
+html[data-ui-style="pixel"] .recipe-pill {
+  border-radius: 5px; border: 2px solid var(--line);
+  box-shadow: 2px 2px 0 var(--pixel-shadow);
+}
+html[data-ui-style="pixel"] .recipe-pill:hover {
+  border-color: var(--accent);
+  box-shadow: 2px 2px 0 var(--pixel-shadow);
+}
+html[data-ui-style="pixel"] .recipe-pill:active {
+  box-shadow: inset 1px 1px 0 var(--pixel-shadow);
+}
+html[data-ui-style="journal"] .recipe-pill {
+  border-radius: 8px; border: 1px solid var(--line);
+  box-shadow: 0 1px 3px rgba(45, 26, 12, .08);
+}
+html[data-ui-style="journal"] .recipe-pill:hover {
+  background: var(--accent-soft); border-color: var(--accent); box-shadow: none;
+}
+html[data-ui-style="studio"] .recipe-pill {
+  border-radius: 7px; border: 1px solid var(--line-soft); background: transparent;
+}
+html[data-ui-style="studio"] .recipe-pill:hover {
+  background: var(--surface-hover); border-color: var(--line-strong); box-shadow: none;
+}
+html[data-ui-style="synth"] .recipe-pill {
+  border-radius: 5px; border: 1px solid var(--line-strong);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px;
+  box-shadow: var(--synth-key);
+}
+html[data-ui-style="synth"] .recipe-pill:hover {
+  border-color: var(--accent); box-shadow: var(--synth-key), 0 0 8px var(--accent-glow);
+}
+html[data-ui-style="clay"] .recipe-pill {
+  border: 0; border-radius: 11px; background: var(--surface);
+  box-shadow: var(--clay-card);
+}
+html[data-ui-style="clay"] .recipe-pill:hover {
+  background: var(--surface-hover); box-shadow: var(--clay-card), 0 0 0 1.5px var(--accent-glow);
+}
+html[data-ui-style="clay"] .recipe-pill:active {
+  box-shadow: var(--clay-in);
+}
 #recipeButton { anchor-name: --recipe-toggle; }
 #shareButton { anchor-name: --share-toggle; }
 
@@ -1906,17 +2020,75 @@ html[data-ui-style="clay"] #enter {
 #toast {
   position: absolute; left: 50%; bottom: 14px; z-index: 7;
   transform: translate(-50%, 8px);
-  padding: 6px 13px; border-radius: 999px;
-  background: rgba(18, 29, 35, .88); color: #f6faf8;
-  border: 1px solid rgba(230, 250, 244, .22);
+  padding: 6px 13px; border-radius: var(--radius-btn);
+  background: var(--panel-bg), var(--surface-solid); color: var(--text);
+  border: var(--border-w) solid var(--line);
   font-size: 12px; font-weight: 600; white-space: nowrap;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, .28);
-  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  box-shadow: var(--popover-shadow);
+  backdrop-filter: var(--panel-blur); -webkit-backdrop-filter: var(--panel-blur);
   pointer-events: none; opacity: 0;
   transition: opacity .2s var(--ease), transform .2s var(--ease);
 }
 #toast.show { opacity: 1; transform: translate(-50%, 0); }
 #wrap.immersive #toast { position: fixed; bottom: 18px; }
+
+/* 全局 UI 悬停提示框（替代原生浏览器白底 title 气泡，完整适配 6 套主题与明暗模式） */
+#uiTooltip {
+  position: fixed; inset: auto; margin: 0; z-index: 60;
+  max-width: min(260px, calc(100vw - 16px));
+  padding: 5px 9px; border-radius: var(--radius-btn);
+  background: var(--panel-bg), var(--surface-solid); color: var(--text);
+  border: var(--border-w) solid var(--line);
+  font: inherit; font-size: 11.5px; font-weight: 550; line-height: 1.4;
+  box-shadow: var(--popover-shadow);
+  backdrop-filter: var(--panel-blur); -webkit-backdrop-filter: var(--panel-blur);
+  pointer-events: none; opacity: 0;
+  transform: translateY(3px);
+  transition: opacity .14s var(--ease), transform .14s var(--ease);
+}
+#uiTooltip.show { opacity: 1; transform: translateY(0); }
+#uiTooltip:not(.show):not(:popover-open) { display: none; }
+
+/* 6 套主题的提示框专属质感（统一覆盖 #uiTooltip / #tip / .orbit-label / #toast） */
+html[data-ui-style="pixel"] #uiTooltip,
+html[data-ui-style="pixel"] #tip,
+html[data-ui-style="pixel"] .orbit-label,
+html[data-ui-style="pixel"] #toast {
+  border-radius: 5px; border: 2px solid var(--line);
+  background: var(--surface-solid);
+  box-shadow: 3px 3px 0 var(--pixel-shadow);
+  backdrop-filter: none; -webkit-backdrop-filter: none;
+}
+html[data-ui-style="journal"] #uiTooltip,
+html[data-ui-style="journal"] #tip,
+html[data-ui-style="journal"] .orbit-label,
+html[data-ui-style="journal"] #toast {
+  border-radius: 9px; border: 1px solid var(--line);
+  box-shadow: 0 5px 14px rgba(45, 26, 12, .16);
+}
+html[data-ui-style="studio"] #uiTooltip,
+html[data-ui-style="studio"] #tip,
+html[data-ui-style="studio"] .orbit-label,
+html[data-ui-style="studio"] #toast {
+  border-radius: 7px; border: 1px solid var(--line-strong);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, .10);
+}
+html[data-ui-style="synth"] #uiTooltip,
+html[data-ui-style="synth"] #tip,
+html[data-ui-style="synth"] .orbit-label,
+html[data-ui-style="synth"] #toast {
+  border-radius: 5px; border: 1px solid var(--line-strong);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px;
+  box-shadow: var(--synth-key), 0 6px 16px rgba(0, 0, 0, .28);
+}
+html[data-ui-style="clay"] #uiTooltip,
+html[data-ui-style="clay"] #tip,
+html[data-ui-style="clay"] .orbit-label,
+html[data-ui-style="clay"] #toast {
+  border: 0; border-radius: 14px;
+  background: var(--surface-solid);
+  box-shadow: var(--clay-card);
+}
 
 /* 特殊主题适配：像素 / 工业合成器 / 软陶 */
 html[data-ui-style="pixel"] #recipePopover,
@@ -1937,11 +2109,442 @@ html[data-ui-style="clay"] #spatialMode button[aria-pressed="true"] {
   background: var(--accent); color: var(--accent-fg); border-color: var(--accent);
 }
 
+/* ==========================================================================
+   风格 7：千禧桌面 (data-ui-style="retro98") — 经典 Win98 / Poolsuite 3D 浮雕窗口
+   ========================================================================== */
+html[data-ui-style="retro98"] {
+  --panel: #d4d0c8; --panel-bg: none; --panel-blur: none;
+  --surface: #d4d0c8; --surface-hover: #e2ded6; --surface-solid: #d4d0c8; --inset: #ffffff;
+  --line: #404040; --line-soft: #808080; --line-strong: #1e1e1e;
+  --text: #141414; --muted: #4a4a4a;
+  --accent: #0b4db3; --accent-fg: #ffffff; --accent-soft: #d9e6f7; --accent-glow: rgba(11, 77, 179, .24);
+  --scroll: rgba(40, 40, 40, .35);
+  --radius-panel: 3px; --radius-card: 2px; --radius-btn: 2px; --radius: 3px; --border-w: 1px;
+  --bevel-hi: #ffffff; --bevel-lo: #7a7a7a; --bevel-dk: #1f1f1f;
+  --bevel-out: inset 1.5px 1.5px 0 var(--bevel-hi), inset -1.5px -1.5px 0 var(--bevel-lo), 0 0 0 1px var(--bevel-dk);
+  --bevel-in: inset 1.5px 1.5px 0 var(--bevel-lo), inset -1.5px -1.5px 0 var(--bevel-hi);
+  --win-bar: linear-gradient(90deg, #0a246a 0%, #3a6ea5 65%, #75a3d6 100%);
+  --shadow: 4px 4px 0 rgba(0, 0, 0, .28);
+  --popover-shadow: var(--bevel-out), 4px 4px 0 rgba(0, 0, 0, .26);
+}
+html[data-ui-style="retro98"][data-theme="dark"] {
+  --panel: #343942; --surface: #3c424d; --surface-hover: #474e5b; --surface-solid: #343942; --inset: #22262d;
+  --line: #15181d; --line-soft: #252a32; --line-strong: #677080;
+  --text: #eef1f6; --muted: #a2aab8;
+  --accent: #5294ff; --accent-fg: #ffffff; --accent-soft: rgba(82, 148, 255, .20); --accent-glow: rgba(82, 148, 255, .30);
+  --bevel-hi: #58606e; --bevel-lo: #1b1e24; --bevel-dk: #0d0f13;
+  --win-bar: linear-gradient(90deg, #1b346b 0%, #2d5599 65%, #4672ba 100%);
+}
+html[data-ui-style="retro98"] #panel,
+html[data-ui-style="retro98"] #themePopover,
+html[data-ui-style="retro98"] #recipePopover,
+html[data-ui-style="retro98"] #sharePopover,
+html[data-ui-style="retro98"] #hint,
+html[data-ui-style="retro98"] .recording-picker,
+html[data-ui-style="retro98"] #uiTooltip,
+html[data-ui-style="retro98"] #tip,
+html[data-ui-style="retro98"] .orbit-label,
+html[data-ui-style="retro98"] #toast,
+html[data-ui-style="retro98"] #toyTray,
+html[data-ui-style="retro98"] #gate .card {
+  border-radius: 2px; border: 0; box-shadow: var(--bevel-out), 4px 4px 0 rgba(0, 0, 0, .24);
+}
+html[data-ui-style="retro98"] #sidebarToggle {
+  border-radius: 0 2px 2px 0; border: 0; background: var(--panel);
+  box-shadow: var(--bevel-out), 3px 3px 0 rgba(0, 0, 0, .24);
+}
+html[data-ui-style="retro98"] .sidebar-top {
+  margin: 4px 4px 6px; padding: 5px 6px; border-radius: 1px;
+  background: var(--win-bar); color: #ffffff;
+}
+html[data-ui-style="retro98"] #sceneName { color: #ffffff; text-shadow: 1px 1px 0 rgba(0, 0, 0, .35); }
+html[data-ui-style="retro98"] .scene-badge {
+  width: 24px; height: 24px; border-radius: 1px; border: 0;
+  background: var(--panel); color: var(--accent); box-shadow: var(--bevel-out);
+}
+html[data-ui-style="retro98"] .master-volume {
+  height: 24px; border-radius: 1px; border: 0; padding: 0 6px 0 2px;
+  background: var(--panel); color: var(--text); box-shadow: var(--bevel-out);
+}
+html[data-ui-style="retro98"] #volValue { color: var(--text); }
+html[data-ui-style="retro98"] #mute { width: 20px; min-height: 20px; border-radius: 1px; }
+html[data-ui-style="retro98"] #themeButton {
+  width: 24px; min-height: 24px; border-radius: 1px; border: 0;
+  background: var(--panel); color: var(--text); box-shadow: var(--bevel-out);
+}
+html[data-ui-style="retro98"] #themeButton:hover { background: var(--surface-hover); color: var(--accent); }
+html[data-ui-style="retro98"] #themeButton:active,
+html[data-ui-style="retro98"] #themeButton:has(+ :popover-open) { box-shadow: var(--bevel-in); }
+html[data-ui-style="retro98"] .sidebar-tabs,
+html[data-ui-style="retro98"] #mode,
+html[data-ui-style="retro98"] #clockMode,
+html[data-ui-style="retro98"] #spatialMode,
+html[data-ui-style="retro98"] .bulk-switch {
+  border: 0; border-radius: 1px; background: var(--panel); box-shadow: var(--bevel-in); padding: 3px;
+}
+html[data-ui-style="retro98"] .sidebar-tabs .bar-button,
+html[data-ui-style="retro98"] .recipe-pill,
+html[data-ui-style="retro98"] #mode button,
+html[data-ui-style="retro98"] #clockMode button,
+html[data-ui-style="retro98"] #spatialMode button,
+html[data-ui-style="retro98"] .bulk-switch button,
+html[data-ui-style="retro98"] .toy-btn,
+html[data-ui-style="retro98"] .toy-dock-btn,
+html[data-ui-style="retro98"] #immersiveToggle,
+html[data-ui-style="retro98"] .toy-capsule-row,
+html[data-ui-style="retro98"] #enter {
+  border: 0; border-radius: 1px; background: var(--panel); color: var(--text); box-shadow: var(--bevel-out);
+}
+html[data-ui-style="retro98"] .sidebar-tabs [aria-selected="true"],
+html[data-ui-style="retro98"] #mode button[aria-pressed="true"],
+html[data-ui-style="retro98"] #clockMode button[aria-pressed="true"],
+html[data-ui-style="retro98"] #spatialMode button[aria-pressed="true"],
+html[data-ui-style="retro98"] .bulk-switch button[aria-pressed="true"],
+html[data-ui-style="retro98"] .toy-btn[aria-pressed="true"],
+html[data-ui-style="retro98"] .toy-dock-btn[aria-pressed="true"],
+html[data-ui-style="retro98"] .recipe-pill:active {
+  background: var(--inset); color: var(--accent); box-shadow: var(--bevel-in);
+}
+html[data-ui-style="retro98"] #enter {
+  background: var(--accent); color: var(--accent-fg);
+}
+html[data-ui-style="retro98"] #tabs button {
+  border-radius: 2px; border: 0; box-shadow: var(--bevel-out);
+}
+html[data-ui-style="retro98"] #tabs button.on {
+  box-shadow: 0 0 0 2px var(--accent), var(--bevel-out);
+}
+html[data-ui-style="retro98"] #time,
+html[data-ui-style="retro98"] .src,
+html[data-ui-style="retro98"] .setting-row,
+html[data-ui-style="retro98"] .toy-section,
+html[data-ui-style="retro98"] .moment-options,
+html[data-ui-style="retro98"] #spatialRow,
+html[data-ui-style="retro98"] .pet {
+  border: 0; border-radius: 2px; background: var(--surface); box-shadow: var(--bevel-out);
+}
+html[data-ui-style="retro98"] .pet.on { background: var(--inset); box-shadow: var(--bevel-in), 0 0 0 1.5px var(--accent); }
+html[data-ui-style="retro98"] #vol::-webkit-slider-runnable-track {
+  height: 7px; border-radius: 0; box-shadow: var(--bevel-in);
+  background:
+    repeating-linear-gradient(90deg, var(--accent) 0 6px, transparent 6px 8px) left / var(--vol) 100% no-repeat,
+    var(--inset);
+}
+html[data-ui-style="retro98"] #vol::-webkit-slider-thumb {
+  width: 10px; height: 15px; margin-top: -4px; border-radius: 1px; border: 0;
+  background: var(--panel); box-shadow: var(--bevel-out);
+}
+html[data-ui-style="retro98"] .src .meter {
+  background: var(--inset); box-shadow: var(--bevel-in); height: 12px; border-radius: 0; padding: 2px; box-sizing: border-box;
+}
+html[data-ui-style="retro98"] .src .meter i {
+  height: 100%; border-radius: 0;
+  background: repeating-linear-gradient(90deg, var(--accent) 0 6px, transparent 6px 8px);
+}
+html[data-ui-style="retro98"] .src .meter::after {
+  width: 9px; height: 16px; border-radius: 1px; border: 0; background: var(--panel); box-shadow: var(--bevel-out);
+}
+html[data-ui-style="retro98"] #clockDial,
+html[data-ui-style="retro98"] #seasonDial {
+  background: var(--panel); border: 0; box-shadow: var(--bevel-in);
+}
+
+/* ==========================================================================
+   风格 8：和风宣纸 (data-ui-style="washi") — 宣纸纹理 + 细墨线 + 朱砂落款印
+   ========================================================================== */
+html[data-ui-style="washi"] {
+  --panel: #f5efe2;
+  --panel-bg: radial-gradient(rgba(128, 102, 68, .08) 1px, transparent 1px) 0 0 / 11px 11px;
+  --panel-blur: none;
+  --surface: #fbf7ee; --surface-hover: #fffdf8; --surface-solid: #f5efe2; --inset: #ebe2cf;
+  --line: #c9bca4; --line-soft: #dbd1bc; --line-strong: #9c8e75;
+  --text: #2a241d; --muted: #766b5b;
+  --accent: #b83b2a; --accent-fg: #fffaf2; --accent-soft: rgba(184, 59, 42, .11); --accent-glow: rgba(184, 59, 42, .22);
+  --scroll: rgba(118, 107, 91, .36);
+  --radius-panel: 4px; --radius-card: 3px; --radius-btn: 3px; --radius: 4px; --border-w: 1px;
+  --shadow: 0 14px 34px rgba(32, 24, 14, .22);
+  --popover-shadow: 0 10px 26px rgba(32, 24, 14, .20);
+}
+html[data-ui-style="washi"][data-theme="dark"] {
+  --panel: #1b1a17;
+  --panel-bg: radial-gradient(rgba(218, 198, 158, .06) 1px, transparent 1px) 0 0 / 11px 11px;
+  --surface: #24221e; --surface-hover: #2d2a25; --surface-solid: #1b1a17; --inset: #131210;
+  --line: #433d32; --line-soft: #312c24; --line-strong: #6b6150;
+  --text: #ede5d4; --muted: #9e9381;
+  --accent: #d95643; --accent-fg: #fff9f0; --accent-soft: rgba(217, 86, 67, .17); --accent-glow: rgba(217, 86, 67, .28);
+  --scroll: rgba(190, 175, 148, .28);
+}
+html[data-ui-style="washi"] #panel,
+html[data-ui-style="washi"] #gate .card {
+  font-family: "Noto Serif SC", "Songti SC", "STSong", Georgia, serif;
+  box-shadow: inset 0 0 0 3px var(--panel), inset 0 0 0 4px var(--line-soft), var(--shadow);
+}
+html[data-ui-style="washi"] .sidebar-top { padding: 9px 10px 7px; border-bottom: 1px solid var(--line-soft); margin-bottom: 4px; }
+html[data-ui-style="washi"] .scene-badge {
+  border-radius: 3px; background: var(--accent); color: var(--accent-fg);
+  border: 1px solid color-mix(in srgb, var(--accent) 72%, #000); box-shadow: none;
+}
+html[data-ui-style="washi"] #sceneName { letter-spacing: .08em; }
+html[data-ui-style="washi"] .master-volume { border-radius: 3px; padding: 0 7px 0 2px; background: var(--surface); }
+html[data-ui-style="washi"] #mute,
+html[data-ui-style="washi"] #themeButton { border-radius: 3px; }
+html[data-ui-style="washi"] #themeButton:hover { background: var(--accent-soft); color: var(--accent); border-color: color-mix(in srgb, var(--accent) 32%, transparent); }
+html[data-ui-style="washi"] .sidebar-tabs {
+  background: transparent; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; padding: 0 0 2px;
+}
+html[data-ui-style="washi"] .sidebar-tabs .bar-button { border-radius: 2px; border: 0; border-bottom: 2px solid transparent; }
+html[data-ui-style="washi"] .sidebar-tabs [aria-selected="true"] {
+  background: transparent; color: var(--accent); border-bottom-color: var(--accent); box-shadow: none;
+}
+html[data-ui-style="washi"] .recipe-pill { border-radius: 2px; background: var(--surface); border: 1px solid var(--line); }
+html[data-ui-style="washi"] .recipe-pill:hover { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); box-shadow: none; }
+html[data-ui-style="washi"] #tabs button { border-radius: 3px; border: 1px solid var(--line); box-shadow: none; }
+html[data-ui-style="washi"] #tabs button.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+html[data-ui-style="washi"] #tabs button.on span::after { border-radius: 1px; }
+html[data-ui-style="washi"] #time,
+html[data-ui-style="washi"] .src,
+html[data-ui-style="washi"] .setting-row,
+html[data-ui-style="washi"] .toy-section,
+html[data-ui-style="washi"] .moment-options,
+html[data-ui-style="washi"] #spatialRow,
+html[data-ui-style="washi"] .pet { border-radius: 3px; border: 1px solid var(--line); box-shadow: none; }
+html[data-ui-style="washi"] #clockMode,
+html[data-ui-style="washi"] #mode,
+html[data-ui-style="washi"] #spatialMode,
+html[data-ui-style="washi"] .bulk-switch { border-radius: 3px; border: 1px solid var(--line); background: var(--inset); }
+html[data-ui-style="washi"] #clockMode button[aria-pressed="true"],
+html[data-ui-style="washi"] #mode button[aria-pressed="true"],
+html[data-ui-style="washi"] #spatialMode button[aria-pressed="true"],
+html[data-ui-style="washi"] .bulk-switch button[aria-pressed="true"] {
+  background: var(--accent); color: var(--accent-fg); border-color: var(--accent); border-radius: 2px;
+}
+html[data-ui-style="washi"] #uiTooltip,
+html[data-ui-style="washi"] #tip,
+html[data-ui-style="washi"] .orbit-label,
+html[data-ui-style="washi"] #toast,
+html[data-ui-style="washi"] #immersiveToggle,
+html[data-ui-style="washi"] .toy-capsule-row,
+html[data-ui-style="washi"] #toyTray,
+html[data-ui-style="washi"] #themePopover,
+html[data-ui-style="washi"] #recipePopover,
+html[data-ui-style="washi"] #sharePopover {
+  border-radius: 3px; border: 1px solid var(--line);
+  font-family: "Noto Serif SC", "Songti SC", Georgia, serif;
+}
+html[data-ui-style="washi"] #sidebarToggle { border-radius: 0 3px 3px 0; }
+
+/* ==========================================================================
+   风格 9：荧光终端 (data-ui-style="crt") — 扫描线 + 磷光绿/琥珀示波终端
+   ========================================================================== */
+html[data-ui-style="crt"] {
+  --panel: #eaf3e8;
+  --panel-bg: repeating-linear-gradient(0deg, transparent 0 2px, rgba(20, 72, 38, .04) 2px 3px);
+  --panel-blur: none;
+  --surface: #dfece0; --surface-hover: #d1e6d2; --surface-solid: #eaf3e8; --inset: #cee2cf;
+  --line: #5b8f66; --line-soft: #8eb895; --line-strong: #2d6b3f;
+  --text: #12361f; --muted: #3e6b4c;
+  --accent: #148042; --accent-fg: #f2fff6; --accent-soft: rgba(20, 128, 66, .15); --accent-glow: rgba(20, 128, 66, .28);
+  --scroll: rgba(20, 128, 66, .35);
+  --radius-panel: 9px; --radius-card: 5px; --radius-btn: 4px; --radius: 8px; --border-w: 1.5px;
+  --shadow: 0 0 20px rgba(20, 128, 66, .18), 0 12px 28px rgba(10, 32, 18, .20);
+  --popover-shadow: 0 0 16px rgba(20, 128, 66, .22), 0 8px 20px rgba(10, 32, 18, .22);
+}
+html[data-ui-style="crt"][data-theme="dark"] {
+  --panel: #08130f;
+  --panel-bg: repeating-linear-gradient(0deg, transparent 0 2px, rgba(66, 245, 155, .045) 2px 3px);
+  --surface: #0d1e18; --surface-hover: #132b22; --surface-solid: #08130f; --inset: #050c09;
+  --line: #216347; --line-soft: #144230; --line-strong: #39b57d;
+  --text: #82fabc; --muted: #499c74;
+  --accent: #42f59b; --accent-fg: #04140c; --accent-soft: rgba(66, 245, 155, .16); --accent-glow: rgba(66, 245, 155, .36);
+  --scroll: rgba(66, 245, 155, .34);
+  --shadow: 0 0 26px rgba(66, 245, 155, .18), inset 0 0 24px rgba(66, 245, 155, .07);
+  --popover-shadow: 0 0 20px rgba(66, 245, 155, .24), 0 10px 24px rgba(0, 0, 0, .55);
+}
+html[data-ui-style="crt"] #panel,
+html[data-ui-style="crt"] #uiTooltip,
+html[data-ui-style="crt"] #tip,
+html[data-ui-style="crt"] .orbit-label,
+html[data-ui-style="crt"] #toast,
+html[data-ui-style="crt"] #immersiveToggle,
+html[data-ui-style="crt"] #toyDock,
+html[data-ui-style="crt"] #gate .card {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+html[data-ui-style="crt"] .sidebar-top { padding: 9px 10px 6px; }
+html[data-ui-style="crt"] .scene-badge {
+  border-radius: 4px; background: var(--accent); color: var(--accent-fg);
+  border: 1px solid var(--accent); box-shadow: 0 0 10px var(--accent-glow);
+}
+html[data-ui-style="crt"] .master-volume { border-radius: 4px; padding: 0 7px 0 2px; border: 1px solid var(--line); }
+html[data-ui-style="crt"] #mute,
+html[data-ui-style="crt"] #themeButton { border-radius: 4px; }
+html[data-ui-style="crt"] #themeButton:hover { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); box-shadow: 0 0 8px var(--accent-glow); }
+html[data-ui-style="crt"] .sidebar-tabs,
+html[data-ui-style="crt"] #mode,
+html[data-ui-style="crt"] #clockMode,
+html[data-ui-style="crt"] #spatialMode,
+html[data-ui-style="crt"] .bulk-switch { border-radius: 4px; border: 1px solid var(--line); }
+html[data-ui-style="crt"] .sidebar-tabs [aria-selected="true"],
+html[data-ui-style="crt"] #mode button[aria-pressed="true"],
+html[data-ui-style="crt"] #clockMode button[aria-pressed="true"],
+html[data-ui-style="crt"] #spatialMode button[aria-pressed="true"],
+html[data-ui-style="crt"] .bulk-switch button[aria-pressed="true"],
+html[data-ui-style="crt"] .toy-btn[aria-pressed="true"],
+html[data-ui-style="crt"] .toy-dock-btn[aria-pressed="true"] {
+  background: var(--accent); color: var(--accent-fg); border-color: var(--accent);
+  box-shadow: 0 0 10px var(--accent-glow);
+}
+html[data-ui-style="crt"] .recipe-pill { border-radius: 4px; border: 1px solid var(--line); }
+html[data-ui-style="crt"] .recipe-pill:hover { border-color: var(--accent); box-shadow: 0 0 10px var(--accent-glow); }
+html[data-ui-style="crt"] #tabs button { border-radius: 4px; border: 1.5px solid var(--line); }
+html[data-ui-style="crt"] #tabs button.on { border-color: var(--accent); box-shadow: 0 0 12px var(--accent-glow); }
+html[data-ui-style="crt"] #clockDial,
+html[data-ui-style="crt"] #seasonDial {
+  border: 1.5px solid var(--line-strong); box-shadow: 0 0 12px var(--accent-glow), inset 0 0 10px var(--accent-glow);
+}
+html[data-ui-style="crt"] #vol::-webkit-slider-runnable-track {
+  height: 6px; border-radius: 2px;
+  background:
+    repeating-linear-gradient(90deg, var(--accent) 0 5px, transparent 5px 7px) left / var(--vol) 100% no-repeat,
+    var(--inset);
+}
+html[data-ui-style="crt"] #vol::-webkit-slider-thumb {
+  width: 9px; height: 15px; margin-top: -4.5px; border-radius: 2px;
+  background: var(--accent); border: 1px solid var(--accent-fg); box-shadow: 0 0 8px var(--accent-glow);
+}
+html[data-ui-style="crt"] #uiTooltip,
+html[data-ui-style="crt"] #tip,
+html[data-ui-style="crt"] .orbit-label,
+html[data-ui-style="crt"] #toast,
+html[data-ui-style="crt"] #immersiveToggle,
+html[data-ui-style="crt"] .toy-capsule-row,
+html[data-ui-style="crt"] #toyTray,
+html[data-ui-style="crt"] #themePopover,
+html[data-ui-style="crt"] #recipePopover,
+html[data-ui-style="crt"] #sharePopover {
+  border-radius: 4px; border: 1.5px solid var(--line-strong);
+  box-shadow: 0 0 12px var(--accent-glow);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+html[data-ui-style="crt"] #sidebarToggle {
+  border-radius: 0 4px 4px 0; box-shadow: 0 0 10px var(--accent-glow);
+}
+
+/* ==========================================================================
+   风格 10：波普贴纸 (data-ui-style="brutal") — 新粗野主义高饱和撞色 + 粗描边硬影
+   ========================================================================== */
+html[data-ui-style="brutal"] {
+  --panel: #fff8e1; --panel-bg: none; --panel-blur: none;
+  --surface: #ffffff; --surface-hover: #fff3b0; --surface-solid: #fff8e1; --inset: #f5ebd1;
+  --line: #161616; --line-soft: #161616; --line-strong: #161616;
+  --text: #141414; --muted: #4a453b;
+  --accent: #ff5ca8; --accent-fg: #ffffff; --accent-soft: #ffe03d; --accent-glow: rgba(255, 92, 168, .35);
+  --brutal-yellow: #ffe03d; --brutal-mint: #5de8c2; --brutal-shadow: #161616;
+  --scroll: rgba(22, 22, 22, .45);
+  --radius-panel: 14px; --radius-card: 10px; --radius-btn: 8px; --radius: 14px; --border-w: 2.5px;
+  --shadow: 6px 6px 0 var(--brutal-shadow);
+  --popover-shadow: 4px 4px 0 var(--brutal-shadow);
+}
+html[data-ui-style="brutal"][data-theme="dark"] {
+  --panel: #191722; --surface: #242031; --surface-hover: #302b42; --surface-solid: #191722; --inset: #12101a;
+  --line: #f5f2ff; --line-soft: #f5f2ff; --line-strong: #f5f2ff;
+  --text: #faf8ff; --muted: #bfb8d4;
+  --accent: #ff6eb4; --accent-fg: #14101c; --accent-soft: #ffe24a; --accent-glow: rgba(255, 110, 180, .38);
+  --brutal-yellow: #ffe24a; --brutal-mint: #5ce8c3; --brutal-shadow: #ff6eb4;
+  --scroll: rgba(245, 242, 255, .36);
+}
+html[data-ui-style="brutal"] .sidebar-top { padding: 10px 10px 6px; }
+html[data-ui-style="brutal"] .scene-badge {
+  width: 28px; height: 28px; border-radius: 8px; border: 2px solid var(--line);
+  background: var(--brutal-yellow); color: #141414; box-shadow: 2px 2px 0 var(--brutal-shadow);
+}
+html[data-ui-style="brutal"] #sceneName { font-weight: 800; }
+html[data-ui-style="brutal"] .master-volume {
+  border: 2px solid var(--line); border-radius: 9px; padding: 0 7px 0 2px;
+  background: var(--brutal-mint); color: #141414; box-shadow: 2px 2px 0 var(--brutal-shadow);
+}
+html[data-ui-style="brutal"] .master-volume #mute,
+html[data-ui-style="brutal"] .master-volume #volValue { color: #141414; }
+html[data-ui-style="brutal"] #mute { border-radius: 6px; }
+html[data-ui-style="brutal"] #themeButton {
+  width: 28px; min-height: 28px; border-radius: 8px; border: 2px solid var(--line);
+  background: var(--surface); color: var(--text); box-shadow: 2px 2px 0 var(--brutal-shadow);
+}
+html[data-ui-style="brutal"] #themeButton:hover { background: var(--accent); color: var(--accent-fg); }
+html[data-ui-style="brutal"] #themeButton:has(+ :popover-open),
+html[data-ui-style="brutal"] .style-option[aria-pressed="true"],
+html[data-ui-style="brutal"] #themeModes button[aria-pressed="true"] {
+  background: var(--brutal-yellow); color: #141414; border-color: var(--line); font-weight: 800;
+}
+html[data-ui-style="brutal"] #sidebarToggle {
+  border: 2.5px solid var(--line); border-left: 0; border-radius: 0 10px 10px 0;
+  background: var(--surface); box-shadow: 4px 4px 0 var(--brutal-shadow);
+}
+html[data-ui-style="brutal"] #sidebarToggle:hover { background: var(--brutal-yellow); color: #141414; }
+html[data-ui-style="brutal"] .sidebar-tabs,
+html[data-ui-style="brutal"] #mode,
+html[data-ui-style="brutal"] #clockMode,
+html[data-ui-style="brutal"] #spatialMode,
+html[data-ui-style="brutal"] .bulk-switch {
+  border: 2px solid var(--line); border-radius: 10px; background: var(--inset);
+  box-shadow: 2px 2px 0 var(--brutal-shadow);
+}
+html[data-ui-style="brutal"] .sidebar-tabs [aria-selected="true"],
+html[data-ui-style="brutal"] #mode button[aria-pressed="true"],
+html[data-ui-style="brutal"] #clockMode button[aria-pressed="true"],
+html[data-ui-style="brutal"] #spatialMode button[aria-pressed="true"],
+html[data-ui-style="brutal"] .bulk-switch button[aria-pressed="true"] {
+  background: var(--brutal-yellow); color: #141414; border: 2px solid var(--line);
+  border-radius: 7px; font-weight: 800; box-shadow: none;
+}
+html[data-ui-style="brutal"] .recipe-pill {
+  border: 2px solid var(--line); border-radius: 8px; font-weight: 750;
+  box-shadow: 2px 2px 0 var(--brutal-shadow);
+}
+html[data-ui-style="brutal"] #recipeButton { background: var(--accent); color: var(--accent-fg); }
+html[data-ui-style="brutal"] #recipeButton .icon { color: currentColor; }
+html[data-ui-style="brutal"] #shuffleButton { background: var(--brutal-mint); color: #141414; }
+html[data-ui-style="brutal"] #shuffleButton .icon { color: #141414; }
+html[data-ui-style="brutal"] .recipe-pill:hover {
+  filter: brightness(1.06); box-shadow: 3px 3px 0 var(--brutal-shadow);
+}
+html[data-ui-style="brutal"] #tabs button {
+  border: 2px solid var(--line); border-radius: 10px; box-shadow: 3px 3px 0 var(--brutal-shadow);
+}
+html[data-ui-style="brutal"] #tabs button.on {
+  border-color: var(--accent); box-shadow: 0 0 0 2px var(--brutal-yellow), 3px 3px 0 var(--brutal-shadow);
+}
+html[data-ui-style="brutal"] #time,
+html[data-ui-style="brutal"] .src,
+html[data-ui-style="brutal"] .setting-row,
+html[data-ui-style="brutal"] .toy-section,
+html[data-ui-style="brutal"] .moment-options,
+html[data-ui-style="brutal"] #spatialRow,
+html[data-ui-style="brutal"] .pet {
+  border: 2px solid var(--line); border-radius: 10px; box-shadow: 3px 3px 0 var(--brutal-shadow);
+}
+html[data-ui-style="brutal"] .pet.on { background: var(--brutal-yellow); color: #141414; }
+html[data-ui-style="brutal"] #uiTooltip,
+html[data-ui-style="brutal"] #tip,
+html[data-ui-style="brutal"] .orbit-label,
+html[data-ui-style="brutal"] #toast,
+html[data-ui-style="brutal"] #immersiveToggle,
+html[data-ui-style="brutal"] .toy-capsule-row,
+html[data-ui-style="brutal"] #toyTray,
+html[data-ui-style="brutal"] #themePopover,
+html[data-ui-style="brutal"] #recipePopover,
+html[data-ui-style="brutal"] #sharePopover,
+html[data-ui-style="brutal"] #gate .card,
+html[data-ui-style="brutal"] #enter {
+  border: 2.5px solid var(--line); border-radius: 10px; box-shadow: 4px 4px 0 var(--brutal-shadow);
+}
+html[data-ui-style="brutal"] #enter { background: var(--brutal-yellow); color: #141414; font-weight: 800; }
+
 /* 仅供开发时截图核对（?raw=倍数）：去掉所有界面，只把画布贴在左上角按整数倍显示，截出来逐像素等于内部画面 */
 html.raw, html.raw body { background: #000 !important; margin: 0 !important; overflow: hidden !important; height: auto !important; }
 html.raw #wrap, html.raw #stageArea {
   display: block !important; height: auto !important; padding: 0 !important;
   container-type: normal !important; background: none !important;
 }
-html.raw #panel, html.raw #tip, html.raw #gate, html.raw #immersiveToggle, html.raw #toyDock, html.raw #toast { display: none !important; }
+html.raw #panel, html.raw #tip, html.raw #gate, html.raw #immersiveToggle, html.raw #toyDock, html.raw #toast, html.raw #uiTooltip { display: none !important; }
 html.raw #stage { width: auto !important; height: auto !important; border-radius: 0 !important; box-shadow: none !important; line-height: 0 !important; }

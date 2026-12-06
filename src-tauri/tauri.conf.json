@@ -1,0 +1,39 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "像素白噪音",
+  "version": "0.1.0",
+  "identifier": "com.ooptimist.whitenoise",
+  "build": {
+    "beforeDevCommand": "python tools/build_desktop.py",
+    "beforeBuildCommand": "python tools/build_desktop.py",
+    "frontendDist": "../dist/desktop"
+  },
+  "app": {
+    "windows": [{
+      "title": "像素白噪音",
+      "width": 1280,
+      "height": 850,
+      "minWidth": 800,
+      "minHeight": 600,
+      "center": true
+    }],
+    "security": {
+      "dangerousDisableAssetCspModification": ["style-src"],
+      "csp": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self' ipc: http://ipc.localhost http://sound.localhost data:"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "icon": ["icons/icon.ico"],
+    "resources": { "../dist/desktop-audio/": "audio/" },
+    "windows": {
+      "webviewInstallMode": { "type": "downloadBootstrapper", "silent": true },
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": ["SimpChinese"],
+        "displayLanguageSelector": false
+      }
+    }
+  }
+}

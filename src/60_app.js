@@ -733,7 +733,7 @@ function hitTest(x, y, forHover = false) {
 }
 function triggerActiveToyAt(p, isDrag = false) {
   switch (state.toy) {
-    case 'treat': if (!isDrag) tossToyTreat(p.x, p.y); return true;
+    case 'treat': if (!isDrag) tossToyTreat(p.x, p.y, true); return true;
     case 'wish': if (!isDrag) launchSkyWish(p.x, Math.min(p.y, Math.round(H * 0.56)), state.dn); return true;
     case 'ball': if (!isDrag) tossYarnBall(p.x, p.y, true); return true;
     case 'bubble': {
@@ -765,16 +765,36 @@ function triggerActiveToyAt(p, isDrag = false) {
   }
 }
 let toyPointerDown = false;
+let toyPressUntil = 0;
+let lastCanvasCursor = '';
+function setCanvasCursor(val) {
+  if (lastCanvasCursor === val) return;
+  lastCanvasCursor = val;
+  canvas.style.cursor = val;
+}
+function refreshToyCursor() {
+  if (!state.toy) return;
+  const dn = state.dn;
+  const night = !dn || dn.dark > 0.18 || dn.lit > 0.22 || (scene?.night ?? 0) > 0.2;
+  const overBall = state.toy === 'ball' && pointerInStage && hitYarnBallAt(state.px, state.py) >= 0;
+  const pressed = toyPointerDown || performance.now() < toyPressUntil;
+  setCanvasCursor(getToyCursor(state.toy, { pressed, night, overBall }));
+}
 canvas.addEventListener('pointerdown', e => {
   if (e.button !== 0) return;
   const p = toLocal(e);
   if (state.toy && state.toy !== 'pet') {
     toyPointerDown = true;
+    toyPressUntil = performance.now() + (state.toy === 'treat' ? 280 : 180);
+    refreshToyCursor();
     triggerActiveToyAt(p, false);
     return;
   }
   downPos = p; moved = false; downTarget = hitTest(p.x, p.y);
   if (state.toy === 'pet') {
+    toyPointerDown = true;
+    toyPressUntil = performance.now() + 180;
+    refreshToyCursor();
     if (downTarget?.pet) {
       setActive(pets.indexOf(downTarget.pet));
       petTouchReaction(downTarget.pet, true);
@@ -799,7 +819,7 @@ canvas.addEventListener('contextmenu', e => {
     launchSkyWish(p.x, p.y, state.dn);
     showToast('✨ 向天空许了个愿');
   } else {
-    tossToyTreat(p.x, p.y);
+    tossToyTreat(p.x, p.y, true);
   }
 });
 canvas.addEventListener('pointermove', e => {
@@ -821,10 +841,24 @@ canvas.addEventListener('pointermove', e => {
         toyState.lastStrokeAt = now;
         toyState.lastStrokeX = p.x;
         toyState.lastStrokeY = p.y;
+        toyPressUntil = now + 170;
         petTouchReaction(hover.pet, false);
       }
     }
+    refreshToyCursor();
     return;
+  }
+  if (state.toy === 'wish' || state.toy === 'sparkler') {
+    const now = performance.now();
+    if (now - toyState.lastStrokeAt > 130) {
+      toyState.lastStrokeAt = now;
+      toyState.sparkles.push({
+        x: p.x + rand(-1.5, 1.5), y: p.y + rand(-1.5, 1.5),
+        vx: rand(-5, 5), vy: rand(3, 10),
+        phase: rand(TAU), age: 0, life: 0.36, night: true, dandelion: false,
+      });
+      if (toyState.sparkles.length > 84) toyState.sparkles.shift();
+    }
   }
   if (dragPet) {
     if (moved) {
@@ -895,8 +929,10 @@ canvas.addEventListener('pointercancel', cancelStageDrag);
 canvas.addEventListener('lostpointercapture', cancelStageDrag);
 canvas.addEventListener('pointerleave', () => {
   pointerInStage = false;
+  toyPointerDown = false;
   if (!dragPet) hover = null;
 });
+window.addEventListener('pointerup', () => { toyPointerDown = false; });
 
 /* ---------- 更新 ---------- */
 function playFarmAccent(it, type) {
@@ -1275,7 +1311,7 @@ function updateTip() {
   const tip = document.getElementById('tip');
   if (state.toy) {
     tip.style.opacity = 0;
-    canvas.style.cursor = state.toy === 'pet' ? 'grab' : 'crosshair';
+    refreshToyCursor();
     return;
   }
   const movingTarget = (scene === TOWN && state.py >= scene.train.y && state.py < townTrack.top) ||
@@ -1285,19 +1321,24 @@ function updateTip() {
   }
   const drop = dragPet && moved && petPropAt(Math.floor(state.px),Math.floor(state.py),true);
   const target = drop ? {action:drop} : hover;
-  if (!target) { tip.style.opacity = 0; canvas.style.cursor = state.toy === 'pet' ? 'grab' : 'default'; return; }
+  if (!target) {
+    tip.style.opacity = 0;
+    const overBall = pointerInStage && hitYarnBallAt(state.px, state.py) >= 0;
+    setCanvasCursor(overBall ? getToyCursor('ball', { overBall: true }) : 'default');
+    return;
+  }
   const it = target.item, d = it && it.def, actionTarget = target.action;
   const name = target.pet?.name || actionTarget?.name || d.name;
   tip.classList.toggle('drop-hint',!!drop);
   const action = drop ? '松开让宠物互动'
-    : target.pet ? (state.toy === 'pet' ? '轻滑或点击抚摸' : activePet() === target.pet ? '点击抚摸 · 拖动移动' : '点击选中并抚摸')
+    : target.pet ? (activePet() === target.pet ? '点击抚摸 · 拖动移动' : '点击选中并抚摸')
     : actionTarget ? actionTarget.tip(fx) : hover.walkTarget ? '点击让宠物走过去' :
       (d.tip || ['关闭声音', '开启声音'])[it.on ? 0 : 1].replace(/^点击/, '');
   const label = document.getElementById('tipName'), detail = document.getElementById('tipAction');
   if (label.textContent !== name) label.textContent = name;
   if (detail.textContent !== action) detail.textContent = action;
   tip.style.opacity = 1;
-  canvas.style.cursor = state.toy === 'pet' ? 'grab' : 'pointer';
+  setCanvasCursor('pointer');
 }
 
 /* ---------- 绘制 ---------- */
@@ -2207,6 +2248,99 @@ function showToast(text) {
   toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2300);
 }
 
+/* ---------- 全局主题适配悬停提示（逻辑与原生提示一致：静止后在鼠标右下方弹出，鼠标一动即消失） ---------- */
+{
+  const uiTipEl = document.getElementById('uiTooltip');
+  let tipTarget = null, tipShowTimer = 0, tipX = 0, tipY = 0, shownX = 0, shownY = 0;
+  function readTipText(el) {
+    if (!el || el.nodeType !== 1) return '';
+    const raw = el.getAttribute('title');
+    if (raw) {
+      el.dataset.uiTip = raw;
+      el.removeAttribute('title');
+      return raw;
+    }
+    return el.dataset.uiTip || '';
+  }
+  function findTipTarget(node) {
+    let cur = node && node.nodeType === 1 ? node : node?.parentElement;
+    while (cur && cur !== document.body) {
+      if (cur.hasAttribute('title') || cur.dataset.uiTip) return cur;
+      cur = cur.parentElement;
+    }
+    return null;
+  }
+  function hideUiTip(clearTarget = true) {
+    clearTimeout(tipShowTimer);
+    if (uiTipEl) {
+      uiTipEl.classList.remove('show');
+      uiTipEl.setAttribute('aria-hidden', 'true');
+      try { if (uiTipEl.matches(':popover-open')) uiTipEl.hidePopover(); } catch (e) {}
+    }
+    if (clearTarget) tipTarget = null;
+  }
+  function placeAndShowUiTip(el) {
+    if (!uiTipEl || !el || !document.contains(el)) return;
+    const text = readTipText(el);
+    if (!text) return;
+    uiTipEl.textContent = text;
+    uiTipEl.setAttribute('aria-hidden', 'false');
+    try { if (!uiTipEl.matches(':popover-open')) uiTipEl.showPopover(); } catch (e) {}
+    const tr = uiTipEl.getBoundingClientRect();
+    const pad = 8;
+    let left = tipX + 14;
+    let top = tipY + 18;
+    if (left + tr.width > window.innerWidth - pad) left = Math.max(pad, tipX - tr.width - 10);
+    if (top + tr.height > window.innerHeight - pad) top = Math.max(pad, tipY - tr.height - 10);
+    uiTipEl.style.left = Math.round(left) + 'px';
+    uiTipEl.style.top = Math.round(top) + 'px';
+    shownX = tipX; shownY = tipY;
+    uiTipEl.classList.add('show');
+  }
+  function scheduleUiTip(el) {
+    clearTimeout(tipShowTimer);
+    if (!el) return;
+    tipShowTimer = setTimeout(() => {
+      if (tipTarget === el) placeAndShowUiTip(el);
+    }, 420);
+  }
+  document.addEventListener('pointerover', e => {
+    if (e.pointerType === 'touch') return;
+    const target = findTipTarget(e.target);
+    if (!target) { hideUiTip(true); return; }
+    const text = readTipText(target);
+    if (!text) { hideUiTip(true); return; }
+    tipX = e.clientX; tipY = e.clientY;
+    if (target !== tipTarget) {
+      hideUiTip(false);
+      tipTarget = target;
+      scheduleUiTip(target);
+    }
+  });
+  document.addEventListener('pointermove', e => {
+    if (e.pointerType === 'touch') return;
+    tipX = e.clientX; tipY = e.clientY;
+    if (!tipTarget) return;
+    if (uiTipEl?.classList.contains('show')) {
+      if (Math.hypot(tipX - shownX, tipY - shownY) >= 2) {
+        hideUiTip(false);
+        scheduleUiTip(tipTarget);
+      }
+    } else {
+      scheduleUiTip(tipTarget);
+    }
+  });
+  document.addEventListener('pointerout', e => {
+    if (!tipTarget) return;
+    const next = findTipTarget(e.relatedTarget);
+    if (next !== tipTarget) hideUiTip(true);
+  });
+  document.addEventListener('pointerdown', () => hideUiTip(true), true);
+  document.addEventListener('scroll', () => hideUiTip(true), true);
+  window.addEventListener('blur', () => hideUiTip(true));
+  window.addEventListener('keydown', () => hideUiTip(true));
+}
+
 /* ---------- 双耳立体声场控制 ---------- */
 function setSpatialMode(mode, persist = true) {
   if (!['mono', 'stereo', 'binaural'].includes(mode)) return;
@@ -2275,22 +2409,7 @@ function setToyMode(toy) {
   if (toyDockLabelEl) toyDockLabelEl.textContent = def ? def.name : '小道具';
   if (toyDockClearEl) toyDockClearEl.hidden = !def;
   setToyTrayOpen(false);
-  if (!next) return;
-  /* 选中后立即来一次轻柔示例动作，马上看到效果！ */
-  const w = scene?.walk;
-  const cx = w ? lerp(w.x0, w.x1, 0.5) : W * 0.5;
-  const cy = w ? lerp(w.y0, w.y1, 0.55) : H * 0.72;
-  if (next === 'wish') launchSkyWish(undefined, undefined, state.dn);
-  else if (next === 'treat') tossToyTreat(cx + rand(-20, 20), cy + rand(-8, 8));
-  else if (next === 'ball') tossYarnBall(cx + rand(-24, 24), cy + rand(-8, 8), false);
-  else if (next === 'bubble') spawnSoapBubbles(cx, Math.max(40, cy - 26), 5);
-  else if (next === 'whistle') blowPetWhistle(cx, cy);
-  else if (next === 'lantern') releaseSkyLantern(cx + rand(-24, 24), Math.max(46, cy - 18), state.dn);
-  else if (next === 'sparkler') spawnSparklerBurst(cx, Math.max(42, cy - 20), true);
-  else if (next === 'firework') launchMiniFirework(rand(70, W - 70), rand(22, 62));
-  else if (next === 'bigfirework') launchBigFirework(rand(80, W - 80), rand(26, 56));
-  else if (next === 'breeze') triggerSeasonBreeze(W * 0.25, H * 0.42);
-  else if (next === 'chime') playToyChimeNote(cx, H * 0.42);
+  updateTip();
 }
 
 /* ---------- 心情配方 · 收藏 · 随机摇一摇 · 分享码 ---------- */

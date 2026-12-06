@@ -20,3 +20,19 @@ python build.py
 - `tools/`：开发截图与互动预览工具；部分工具需要 Pillow、Playwright 或本机 Chrome。
 
 本地助手记忆、私密配置、缓存及生成的预览文件不纳入版本控制。
+
+## Windows 体验版（Tauri）
+
+构建环境：Windows、Python 3、Node.js、Rust MSVC 工具链与 Visual Studio C++ Build Tools。
+
+```sh
+npm ci
+npm run desktop:build
+```
+
+安装包生成在 `src-tauri/target/release/bundle/nsis/`，可直接启动的程序为
+`src-tauri/target/release/pixel-whitenoise.exe`（须保留旁边的 `audio/` 目录）。运行需要 WebView2；安装包会在缺少运行时的电脑上联网安装它。
+
+此版复用网页的本地素材，安装后场景和音效可离线使用。点击“点击进入”后开始体验；最小化保留进程，关闭窗口退出。
+设置保存在应用自己的 WebView2 数据目录，不会自动继承浏览器里的设置。
+暂未加入托盘、自动更新或代码签名；安装包用于本地体验。构建产物不纳入 Git。
