@@ -7,6 +7,9 @@ const recordingGroups = {
   doghouse: createRecordingGroup('doghouse', '狗屋', [0.5, 0.5], ['零星轻吠', '轻哼短吠']),
 };
 const recordingBuffers = new Map();
+const recordingBufferSizes = new Map();
+const RECORDING_CACHE_LIMIT = 64 * 1024 * 1024;
+let recordingCacheBytes = 0;
 const farmRecordingGroups = {
   cat: farmRecording('cat', '窗台的猫', '慵懒低喵', 2.09, true),
   well: farmRecording('well', '水井', '清脆单滴', 0.55, false),
@@ -415,22 +418,44 @@ function recordingGroup(def) {
   if (def.bed?.includes('doghouse')) return recordingGroups.doghouse;
 }
 
-function loadRecordingBuffer(context, id) {
+function loadRecordingBuffer(context, id, asset = recordings[id]) {
   if (!recordingBuffers.has(id)) {
-    const decoding = decodeEmbeddedAudio(context, recordings[id]);
+    const decoding = decodeEmbeddedAudio(context, asset).then(buffer => {
+      const bytes = buffer.length * buffer.numberOfChannels * 4;
+      recordingBufferSizes.set(id, bytes);
+      recordingCacheBytes += bytes;
+      // 只移除缓存引用；正在播放的 AudioBufferSource 仍持有自己的 buffer。
+      for (const key of recordingBuffers.keys()) {
+        if (recordingCacheBytes <= RECORDING_CACHE_LIMIT) break;
+        if (!recordingBufferSizes.has(key)) continue; // 正在解码的请求继续合并。
+        recordingCacheBytes -= recordingBufferSizes.get(key);
+        recordingBufferSizes.delete(key);
+        recordingBuffers.delete(key);
+      }
+      return buffer;
+    }).catch(error => {
+      if (recordingBuffers.get(id) === decoding) recordingBuffers.delete(id);
+      throw error;
+    });
     recordingBuffers.set(id, decoding);
-    decoding.catch(() => recordingBuffers.delete(id));
   }
-  return recordingBuffers.get(id);
+  const decoding = recordingBuffers.get(id);
+  recordingBuffers.delete(id);
+  recordingBuffers.set(id, decoding);
+  return decoding;
 }
 
 function createRecordedAccent(out, stops, group) {
   const context = AE.ctx;
   const buffers = new Map();
-  for (const track of group.tracks) {
-    loadRecordingBuffer(context, track.id).then(buffer => buffers.set(track.id, buffer))
-      .catch(error => console.error(`无法播放${track.name}`, error));
+  let disposed = false;
+  function select(id) {
+    if (disposed || buffers.has(id)) return;
+    loadRecordingBuffer(context, id).then(buffer => {
+      if (!disposed) buffers.set(id, buffer);
+    }).catch(error => console.error(`无法播放${group.name}`, error));
   }
+  select(group.selected);
   const level = AE.gain(1);
   const panner = group.id === 'town-tram' ? context.createStereoPanner() : null;
   const singleVoice = ['farm-chime', 'sea-shell-chime', 'cabin-rocking-chair', 'airship-wood', 'garden-chime', 'garden-rain-chain',
@@ -439,12 +464,15 @@ function createRecordedAccent(out, stops, group) {
   panner?.connect(out);
   const playing = new Set();
   stops.push({ stop() {
+    disposed = true;
     for (const source of playing) source.stop();
     playing.clear();
     level.disconnect();
     panner?.disconnect();
   } });
-  return { play(t, offset = 0) {
+  return { select, play(t, offset = 0) {
+    if (disposed) return;
+    select(group.selected);
     const buffer = buffers.get(group.selected);
     if (!buffer || (singleVoice && playing.size)) return;
     const track = group.tracks.find(track => track.id === group.selected);
@@ -470,6 +498,7 @@ function createRecordingBed(out, stops, group) {
   const playing = new Set();
   stops.push({ stop() {
     disposed = true;
+    version++;
     for (const voice of playing) { voice.source.stop(); voice.level.disconnect(); }
     playing.clear();
   } });

@@ -2,10 +2,24 @@
 /* ---------- 音频引擎：Web Audio 合成与随页面打包的音频 ---------- */
 const AE = {
   ctx: null, bus: null, master: null, verb: null, noiseBuf: null,
+  resumePending: null, lastResumeAttempt: -Infinity,
+
+  resume() {
+    const C = this.ctx;
+    if (!C || C.state === 'running' || C.state === 'closed' || this.resumePending) return;
+    const now = performance.now();
+    if (now - this.lastResumeAttempt < 2000) return;
+    this.lastResumeAttempt = now;
+    this.resumePending = C.resume().catch(() => { /* 下次切回窗口或操作时重试 */ })
+      .finally(() => { this.resumePending = null; });
+  },
 
   init() {
     const C = new (window.AudioContext || window.webkitAudioContext)();
     this.ctx = C;
+    C.addEventListener('statechange', () => {
+      if (C.state === 'suspended' || C.state === 'interrupted') this.resume();
+    });
     this.master = C.createGain();
     const comp = C.createDynamicsCompressor();
     comp.threshold.value = -14; comp.ratio.value = 3;
@@ -68,7 +82,10 @@ const AE = {
     return { gain, air, pan, space, stops, beds, acc, state: {} };
   },
   destroySource(src) {
-    src.stops.forEach(n => { try { n.stop(); } catch (e) { /* 已停止 */ } });
+    src.stops.forEach(n => {
+      try { n.stop(); } catch (e) { /* 已停止 */ }
+      n.disconnect?.();
+    });
     src.gain.disconnect();
     if (src.air) src.air.disconnect();
     src.pan.disconnect();
@@ -76,8 +93,15 @@ const AE = {
   },
   setSource(src, level, pan, spatial = 'binaural', prox = 1) {
     const t = this.ctx.currentTime;
-    src.gain.gain.setTargetAtTime(level, t, 0.1);
-    src.pan.pan.setTargetAtTime(pan, t, 0.08);
+    // 静态或极小变化不重复提交自动化事件，长时间播放时减少音频线程工作。
+    const values = src.values ??= {};
+    const smooth = (key, param, value, speed, epsilon) => {
+      if (values[key] !== undefined && Math.abs(values[key] - value) < epsilon) return;
+      values[key] = value;
+      param.setTargetAtTime(value, t, speed);
+    };
+    smooth('gain', src.gain.gain, level, 0.1, 0.0001);
+    smooth('pan', src.pan.pan, pan, 0.08, 0.001);
     if (src.air) {
       /* 双耳3D模式下：越远声音高频越柔和、空间混响越轻盈，耳机里更有纵深感 */
       const far = clamp(1 - prox, 0, 1);
@@ -85,12 +109,12 @@ const AE = {
       const cutoff = spatial === 'binaural'
         ? lerp(20000, 4200, clamp(far * 0.78 + headShadow * 0.45, 0, 1))
         : spatial === 'stereo' ? lerp(20000, 11000, far * 0.5) : 20000;
-      src.air.frequency.setTargetAtTime(cutoff, t, 0.12);
+      smooth('air', src.air.frequency, cutoff, 0.12, 5);
     }
     if (src.space) {
       const send = spatial === 'binaural' ? clamp((1 - prox) * 0.24 + Math.abs(pan) * 0.06, 0, 0.28)
         : spatial === 'stereo' ? clamp((1 - prox) * 0.09, 0, 0.1) : 0;
-      src.space.gain.setTargetAtTime(send, t, 0.14);
+      smooth('space', src.space.gain, send, 0.14, 0.0001);
     }
   },
   playPannedAccent(name, x = W / 2, arg) {
@@ -110,8 +134,6 @@ const AE = {
 function chain(...nodes) {
   for (let i = 0; i < nodes.length - 1; i++) nodes[i].connect(nodes[i + 1]);
 }
-
-const shopMurmurBuffers = new Map();
 
 // 让浏览器原生处理 base64，避免在切换场景时逐字节执行 JS 回调。
 async function decodeEmbeddedAudio(context, base64) {
@@ -278,17 +300,15 @@ const BEDS = {
   },
   shopMurmur(out, stops, def) {
     const context = AE.ctx, key = def.murmur;
-    if (!shopMurmurBuffers.has(key)) {
-      shopMurmurBuffers.set(key, decodeEmbeddedAudio(context, shopMurmurs[key]));
-    }
     let playing, disposed = false;
     stops.push({ stop() { disposed = true; playing?.stop(); } });
-    shopMurmurBuffers.get(key).then(buffer => {
+    loadRecordingBuffer(context, 'murmur:' + key, shopMurmurs[key]).then(buffer => {
       if (disposed) return;
       playing = context.createBufferSource();
       playing.buffer = buffer;
       playing.loop = true;
       playing.connect(out);
+      playing.onended = () => playing.disconnect();
       playing.start(0, rand(buffer.duration));
     }).catch(error => { console.error('Could not decode shop ambience', error); });
     return {};

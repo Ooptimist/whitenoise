@@ -1735,17 +1735,57 @@ function render() {
 }
 
 /* ---------- 主循环与启动 ---------- */
-let last = performance.now(), frames = 0;
+let last = performance.now(), frames = 0, frameId = 0, backgroundTimer = 0;
+const playbackHidden = () => document.hidden || window.__desktopMinimized === true;
+function advanceScene(elapsed, dt) {
+  time += dt;
+  updateClockMotion(elapsed);
+  updateSeasonMotion(elapsed);
+  update(dt);
+}
 function frame(now) {
+  frameId = 0;
+  if (playbackHidden()) return;
+  // 高刷新率屏幕也最多更新 60 次/秒，像素动画不需要跟随 120/144Hz 重绘。
+  if (now - last < 1000 / 60 - 0.5) {
+    frameId = requestAnimationFrame(frame);
+    return;
+  }
   const elapsed = Math.max(0, (now - last) / 1000);
   const dt = Math.min(elapsed, 0.05);
-  last = now; time += dt;
-  updateClockMotion(dt);
-  updateSeasonMotion(elapsed);
-  update(dt); render(); frames++;
-  if (typeof syncFarm3dLive === 'function') syncFarm3dLive();
-  requestAnimationFrame(frame);
+  last = now;
+  advanceScene(Math.min(elapsed, 1), dt);
+  const in3d = window.Farm3D?.isEnabled();
+  if (in3d) syncFarm3dLive();
+  else render();
+  frames++;
+  frameId = requestAnimationFrame(frame);
 }
+function backgroundTick() {
+  const now = performance.now();
+  const elapsed = Math.min(Math.max(0, (now - last) / 1000), 1);
+  last = now;
+  // 不绘图；低频更新宠物、天气和间歇音效，连续音轨由 Web Audio 自行播放。
+  advanceScene(elapsed, Math.min(elapsed, 0.1));
+  AE.resume();
+  backgroundTimer = setTimeout(backgroundTick, 100);
+}
+function syncPlaybackVisibility() {
+  cancelAnimationFrame(frameId);
+  clearTimeout(backgroundTimer);
+  frameId = backgroundTimer = 0;
+  last = performance.now();
+  window.Farm3D?.setPaused(playbackHidden());
+  if (playbackHidden()) {
+    if (AE.ctx) backgroundTimer = setTimeout(backgroundTick, 100);
+  } else {
+    AE.resume();
+    frameId = requestAnimationFrame(frame);
+  }
+}
+document.addEventListener('visibilitychange', syncPlaybackVisibility);
+window.addEventListener('desktopvisibilitychange', syncPlaybackVisibility);
+window.addEventListener('focus', () => AE.resume());
 const wrap = document.getElementById('wrap');
 const tabs = document.getElementById('tabs');
 const sidebarToggle = document.getElementById('sidebarToggle');
@@ -1936,6 +1976,8 @@ window.addEventListener('keydown', e => {
 SCENES.forEach(s => {
   const b = document.createElement('button');
   const preview = document.createElement('img');
+  preview.loading = 'lazy';
+  preview.decoding = 'async';
   if(scenePreviews[s.id])preview.src=scenePreviews[s.id];
   preview.alt = '';
   preview.draggable = false;
@@ -2748,10 +2790,13 @@ function syncFarm3dLive() {
   window.Farm3D.syncFromApp({
     clock: state.clock,
     season: state.season,
-    fireOn: !!itemById.fire?.on,
-    rainOn: !!weather?.on,
+    fireOn: Boolean(itemById.fire?.on || itemById.bonfire?.on || itemById.hearth?.on || itemById.stove?.on || itemById.boiler?.on || itemById.bbq?.on || scene?.id === 'airship'),
+    rainOn: Boolean((weather?.on && (scene?.rain || scene?.weather === 'rain')) || itemById.rain?.on),
+    snowOn: Boolean(itemById.snow?.on),
     chimeOn: !!itemById.chime?.on,
-    trainOn: !!itemById.train?.on,
+    trainOn: Boolean(itemById.train?.on || itemById.rail?.on),
+    fanOn: itemById.fan ? !!itemById.fan.on : true,
+    clockOn: itemById.clock ? !!itemById.clock.on : true,
     cafeOn: !!itemById.cafe?.on,
     bakeryOn: !!itemById.bell?.on,
     pets: collectFarm3dPets(),
@@ -2906,11 +2951,14 @@ if (location.search.includes('nogate')) {
   enterWorld();
   /* 把当前场景的每种音效各触发一次，确认合成代码都能跑通 */
   items.forEach(it => it.src && it.src.acc.forEach(a => ACCENTS[a.type](it.src.gain, AE.ctx.currentTime + 0.05, { item: it, state: it.src.state })));
-  /* 开关自检：全部关掉跑 25 秒、再全部打开跑 15 秒，每一步都画一帧 */
-  const run = n => { for (let i = 0; i < n; i++) { update(1 / 30); render(); } };
+  /* 开关自检：全部关掉跑 25 秒、再全部打开跑 15 秒，每一步都画一帧（仅 3D 快速截图跳过 2D 压测） */
+  const v3pQuick = new URLSearchParams(location.search);
+  const fast3dShot = v3pQuick.get('v3d') === '1';
+  const run = n => { for (let i = 0; i < n; i++) { update(1 / 30); if (!fast3dShot) render(); } };
   const errs = window.__errs = window.__errs || [];
   let tog = '', petTog = '', modeTog = '', dayRep = '';
   try {
+    if (!fast3dShot) {
     /* 宠物开关自检：逐只隐藏到全空，确认鼠标接管听觉；再全部放出来 */
     const vis = () => pets.map(p => p.vis.toFixed(2)).join(',');
     pets.forEach(p => { setPetOn(p, false); run(12); });
@@ -2981,10 +3029,11 @@ if (location.search.includes('nogate')) {
       dayRep = 'DAY ' + rep.join(' | ');
       setClock(15);
     }
+    }
     /* 截图用：?off=rain,fire 表示截图中这些声源是关闭的，不传就全部打开。
        tt=秒数：截开关后第几秒的画面，用来核对过渡过程；不传就跑满 30 秒，让雨势、天色都稳定下来 */
     const m = location.search.match(/off=([\w,]+)/);
-    const secs = parseFloat((location.search.match(/tt=([\d.]+)/) || [])[1] || '30');
+    const secs = parseFloat((location.search.match(/tt=([\d.]+)/) || [])[1] || (fast3dShot ? '2' : '30'));
     items.forEach(it => setItemOn(it, m ? !m[1].split(',').includes(it.def.id) : true)); run(Math.round(secs * 30));
     /* 截图用：&mode=free 表示截手动音量模式的画面 */
     const mm = location.search.match(/mode=(\w+)/);
@@ -3022,4 +3071,4 @@ if (location.search.includes('nogate')) {
       + ' ' + petTog + ' ' + modeTog + ' ' + dayRep + ' ' + tog + ' errs=' + errs.join('|');
   }, 1500);
 }
-requestAnimationFrame(frame);
+syncPlaybackVisibility();

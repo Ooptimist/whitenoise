@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>像素白噪音 · 豆豆</title>
+  <defs>
+    <linearGradient id="mint" x1="0" y1="0" x2="0.8" y2="1">
+      <stop stop-color="#82b6a0"/><stop offset="1" stop-color="#397c69"/>
+    </linearGradient>
+    <radialGradient id="light" cx="0.35" cy="0.18" r="0.9">
+      <stop stop-color="#e6f4d7" stop-opacity="0.18"/><stop offset="1" stop-color="#e6f4d7" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="lift" x="-20%" y="-20%" width="140%" height="150%">
+      <feDropShadow dx="0" dy="12" stdDeviation="8" flood-color="#173c36" flood-opacity="0.18"/>
+    </filter>
+  </defs>
+  <rect x="32" y="32" width="960" height="960" rx="212" fill="url(#mint)"/>
+  <rect x="32" y="32" width="960" height="960" rx="212" fill="url(#light)"/>
+  <rect x="35" y="35" width="954" height="954" rx="209" fill="none" stroke="#e8f4e5" stroke-opacity="0.16" stroke-width="6"/>
+  <ellipse cx="512" cy="812" rx="213" ry="30" fill="#214f43" opacity="0.16"/>
+  <g shape-rendering="crispEdges" filter="url(#lift)">
+<rect x="384" y="176" width="64" height="64" fill="#1a1c2c"/>
+<rect x="448" y="176" width="64" height="64" fill="#1a1c2c"/>
+<rect x="512" y="176" width="64" height="64" fill="#1a1c2c"/>
+<rect x="576" y="176" width="64" height="64" fill="#1a1c2c"/>
+<rect x="320" y="240" width="64" height="64" fill="#1a1c2c"/>
+<rect x="384" y="240" width="64" height="64" fill="#ffcd75"/>
+<rect x="448" y="240" width="64" height="64" fill="#ffcd75"/>
+<rect x="512" y="240" width="64" height="64" fill="#ffcd75"/>
+<rect x="576" y="240" width="64" height="64" fill="#ffcd75"/>
+<rect x="640" y="240" width="64" height="64" fill="#1a1c2c"/>
+<rect x="256" y="304" width="64" height="64" fill="#1a1c2c"/>
+<rect x="320" y="304" width="64" height="64" fill="#ffcd75"/>
+<rect x="384" y="304" width="64" height="64" fill="#ffcd75"/>
+<rect x="448" y="304" width="64" height="64" fill="#ffcd75"/>
+<rect x="512" y="304" width="64" height="64" fill="#ffcd75"/>
+<rect x="576" y="304" width="64" height="64" fill="#ffcd75"/>
+<rect x="640" y="304" width="64" height="64" fill="#ffcd75"/>
+<rect x="704" y="304" width="64" height="64" fill="#1a1c2c"/>
+<rect x="256" y="368" width="64" height="64" fill="#1a1c2c"/>
+<rect x="320" y="368" width="64" height="64" fill="#ffcd75"/>
+<rect x="384" y="368" width="64" height="64" fill="#1a1c2c"/>
+<rect x="448" y="368" width="64" height="64" fill="#ffcd75"/>
+<rect x="512" y="368" width="64" height="64" fill="#ffcd75"/>
+<rect x="576" y="368" width="64" height="64" fill="#1a1c2c"/>
+<rect x="640" y="368" width="64" height="64" fill="#ffcd75"/>
+<rect x="704" y="368" width="64" height="64" fill="#1a1c2c"/>
+<rect x="256" y="432" width="64" height="64" fill="#1a1c2c"/>
+<rect x="320" y="432" width="64" height="64" fill="#ffcd75"/>
+<rect x="384" y="432" width="64" height="64" fill="#ffcd75"/>
+<rect x="448" y="432" width="64" height="64" fill="#ffcd75"/>
+<rect x="512" y="432" width="64" height="64" fill="#ef7d57"/>
+<rect x="576" y="432" width="64" height="64" fill="#ffcd75"/>
+<rect x="640" y="432" width="64" height="64" fill="#ffcd75"/>
+<rect x="704" y="432" width="64" height="64" fill="#1a1c2c"/>
+<rect x="192" y="496" width="64" height="64" fill="#1a1c2c"/>
+<rect x="256" y="496" width="64" height="64" fill="#ffcd75"/>
+<rect x="320" y="496" width="64" height="64" fill="#ffcd75"/>
+<rect x="384" y="496" width="64" height="64" fill="#ffcd75"/>
+<rect x="448" y="496" width="64" height="64" fill="#ffcd75"/>
+<rect x="512" y="496" width="64" height="64" fill="#ffcd75"/>
+<rect x="576" y="496" width="64" height="64" fill="#ffcd75"/>
+<rect x="640" y="496" width="64" height="64" fill="#ffcd75"/>
+<rect x="704" y="496" width="64" height="64" fill="#ffcd75"/>
+<rect x="768" y="496" width="64" height="64" fill="#1a1c2c"/>
+<rect x="192" y="560" width="64" height="64" fill="#1a1c2c"/>
+<rect x="256" y="560" width="64" height="64" fill="#ffcd75"/>
+<rect x="320" y="560" width="64" height="64" fill="#ffcd75"/>
+<rect x="384" y="560" width="64" height="64" fill="#ffcd75"/>
+<rect x="448" y="560" width="64" height="64" fill="#ffcd75"/>
+<rect x="512" y="560" width="64" height="64" fill="#ffcd75"/>
+<rect x="576" y="560" width="64" height="64" fill="#ffcd75"/>
+<rect x="640" y="560" width="64" height="64" fill="#ffcd75"/>
+<rect x="704" y="560" width="64" height="64" fill="#ffcd75"/>
+<rect x="768" y="560" width="64" height="64" fill="#1a1c2c"/>
+<rect x="256" y="624" width="64" height="64" fill="#1a1c2c"/>
+<rect x="320" y="624" width="64" height="64" fill="#ffcd75"/>
+<rect x="384" y="624" width="64" height="64" fill="#ffcd75"/>
+<rect x="448" y="624" width="64" height="64" fill="#ffcd75"/>
+<rect x="512" y="624" width="64" height="64" fill="#ffcd75"/>
+<rect x="576" y="624" width="64" height="64" fill="#ffcd75"/>
+<rect x="640" y="624" width="64" height="64" fill="#ffcd75"/>
+<rect x="704" y="624" width="64" height="64" fill="#1a1c2c"/>
+<rect x="320" y="688" width="64" height="64" fill="#1a1c2c"/>
+<rect x="384" y="688" width="64" height="64" fill="#ffcd75"/>
+<rect x="448" y="688" width="64" height="64" fill="#ffcd75"/>
+<rect x="512" y="688" width="64" height="64" fill="#ffcd75"/>
+<rect x="576" y="688" width="64" height="64" fill="#ffcd75"/>
+<rect x="640" y="688" width="64" height="64" fill="#ffcd75"/>
+<rect x="704" y="688" width="64" height="64" fill="#1a1c2c"/>
+<rect x="384" y="752" width="64" height="64" fill="#1a1c2c"/>
+<rect x="512" y="752" width="64" height="64" fill="#1a1c2c"/>
+  </g>
+</svg>

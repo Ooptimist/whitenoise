@@ -4,6 +4,17 @@ use tauri::Manager;
 
 fn main() {
     tauri::Builder::default()
+        .on_window_event(|window, event| {
+            // WebView2 的 document.hidden 不一定随原生窗口最小化改变。
+            if matches!(event, tauri::WindowEvent::Resized(_) | tauri::WindowEvent::Focused(_)) {
+                if let Some(view) = window.app_handle().get_webview_window(window.label()) {
+                    let minimized = window.is_minimized().unwrap_or(false);
+                    let _ = view.eval(&format!(
+                        "window.__desktopMinimized={minimized};window.dispatchEvent(new Event('desktopvisibilitychange'));"
+                    ));
+                }
+            }
+        })
         .register_uri_scheme_protocol("sound", |context, request| {
             let name = request.uri().path().trim_start_matches('/');
             // 仅允许安装目录下的音频文件，拒绝目录穿越及任意文件访问。
