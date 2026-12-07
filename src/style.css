@@ -2663,9 +2663,15 @@ html[data-ui-style="brutal"] .v3d-badge {
 html[data-ui-style="brutal"] #view3dToggle[aria-pressed="true"] .icon,
 html[data-ui-style="brutal"] #view3dPanelToggle[aria-expanded="true"] .icon { color: #141414; }
 
-.app-update-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; font-size: 12px; }
+.app-update-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; font-size: 12px; }
+#appUpdateCheck { display: inline-flex; gap: 7px; align-items: center; white-space: nowrap; }
+#appUpdateIcon { position: relative; display: inline-flex; flex: 0 0 17px; width: 17px; height: 17px; }
+.app-update-refresh { width: 17px; height: 17px; transform-origin: center; }
+#appUpdateCheck[aria-busy="true"] .app-update-refresh { animation: app-update-spin .9s linear infinite; }
+@keyframes app-update-spin { to { transform: rotate(360deg); } }
 #themeButton[data-update-available] { position: relative; }
-#themeButton[data-update-available]::after { content: ''; position: absolute; right: 0; top: 0; width: 7px; height: 7px; border-radius: 50%; background: #ef7d57; }
+#themeButton[data-update-available]::after,
+#appUpdateIcon[data-update-available]::after { content: ''; position: absolute; right: -1px; top: -1px; width: 7px; height: 7px; border-radius: 50%; background: #e84f49; pointer-events: none; }
 #appUpdateDialog { width: min(440px, calc(100vw - 40px)); box-sizing: border-box; padding: 24px; border: 1px solid var(--line-strong); border-radius: 18px; background: var(--surface-solid); color: var(--text); box-shadow: var(--popover-shadow); }
 #appUpdateDialog::backdrop { background: rgba(12, 23, 30, .48); }
 #appUpdateDialog h2 { margin: 0 0 8px; font-size: 20px; }

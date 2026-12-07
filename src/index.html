@@ -118,7 +118,13 @@
       <div id="themePopover" popover>
         <div id="desktopUpdateSection" class="popover-section" hidden>
           <span class="popover-label">软件更新</span>
-          <div class="app-update-row"><span id="appVersion">读取版本中…</span><button id="appUpdateCheck" class="bar-button" type="button">检查更新</button></div>
+          <div class="app-update-row">
+            <span id="appVersion">读取版本中…</span>
+            <button id="appUpdateCheck" class="bar-button" type="button" aria-busy="false">
+              <span id="appUpdateLabel">检查更新</span>
+              <span id="appUpdateIcon" aria-hidden="true"><svg class="app-update-refresh" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3.5A9 9 0 0 1 19 18l-2 2m0-5v5h5M7 20.5A9 9 0 0 1 5 6l2-2m0 5V4H2"/></svg></span>
+            </button>
+          </div>
         </div>
         <div class="popover-section">
           <span id="themeLabel" class="popover-label">明暗模式</span>

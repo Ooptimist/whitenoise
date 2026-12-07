@@ -5,6 +5,8 @@
   if (!core) return;
   const section = document.getElementById('desktopUpdateSection');
   const checkButton = document.getElementById('appUpdateCheck');
+  const checkLabel = document.getElementById('appUpdateLabel');
+  const checkIcon = document.getElementById('appUpdateIcon');
   const dialog = document.getElementById('appUpdateDialog');
   const status = document.getElementById('appUpdateStatus');
   const versionText = document.getElementById('appUpdateVersion');
@@ -15,15 +17,42 @@
   const download = document.getElementById('appUpdateDownload');
   const gear = document.getElementById('themeButton');
   const sessionKey = 'wn-update-session';
+  const noticeKey = 'wn-update-notice';
+  const seenKey = 'wn-update-seen-version';
   let version = '', available = null, busy = false;
+  let notice = null, seenVersion = '';
+  try {
+    const saved = JSON.parse(localStorage.getItem(noticeKey));
+    if (saved && typeof saved.version === 'string' && typeof saved.fromVersion === 'string') notice = saved;
+    seenVersion = localStorage.getItem(seenKey) || '';
+  } catch (error) { /* 本地存储不可用时仍保留本次会话内的红点 */ }
+
+  function syncBadges() {
+    if (notice) checkIcon.dataset.updateAvailable = 'true';
+    else delete checkIcon.dataset.updateAvailable;
+    if (notice && seenVersion !== notice.version) gear.dataset.updateAvailable = 'true';
+    else delete gear.dataset.updateAvailable;
+  }
+  function rememberUpdate(update) {
+    notice = { version: update.version, fromVersion: version };
+    try { localStorage.setItem(noticeKey, JSON.stringify(notice)); } catch (error) { /* 忽略 */ }
+    syncBadges();
+  }
+  gear.addEventListener('click', () => {
+    if (!notice) return;
+    seenVersion = notice.version;
+    try { localStorage.setItem(seenKey, seenVersion); } catch (error) { /* 忽略 */ }
+    syncBadges();
+  });
 
   const open = () => {
     document.getElementById('themePopover').hidePopover();
     if (!dialog.open) dialog.showModal();
   };
-  const setBusy = value => {
+  const setBusy = (value, checking = false) => {
     busy = value;
     checkButton.disabled = download.disabled = value;
+    checkButton.setAttribute('aria-busy', String(value && checking));
   };
   function saveSession() {
     localStorage.setItem(sessionKey, JSON.stringify({
@@ -46,13 +75,14 @@
   }
   async function check(manual) {
     if (busy) return;
-    if (available && manual) { open(); return; }
-    setBusy(true);
+    setBusy(true, true);
+    checkLabel.textContent = '检查更新';
+    checkButton.title = '正在检查新版本';
     status.textContent = '正在检查新版本…';
     download.hidden = hint.hidden = notes.hidden = true;
     progress.hidden = true;
-    if (manual) open();
     try {
+      await versionReady;
       available = await core.invoke('check_app_update');
       // 每天最多自动检查一次；失败的检查不占用当天的成功检查记录。
       try { localStorage.setItem('wn-update-checked-at', String(Date.now())); } catch (error) { /* 本地存储不可用 */ }
@@ -61,15 +91,20 @@
         notes.textContent = available.notes || '此版本包含体验改进与问题修复。';
         download.hidden = hint.hidden = notes.hidden = false;
         later.textContent = '稍后更新';
-        gear.dataset.updateAvailable = 'true';
-        checkButton.textContent = '查看新版本';
-        if (!manual) showToast('发现新版本，可在界面设置中更新');
+        rememberUpdate(available);
+        checkButton.title = `发现新版本 ${available.version}，点击查看更新`;
+        if (manual) open();
+        else showToast('发现新版本，可在界面设置中更新');
       } else {
         status.textContent = '当前已是最新版本';
+        checkLabel.textContent = '当前已是最新版本';
+        checkButton.title = '当前已是最新版本，点击可再次检查';
         later.textContent = '关闭';
       }
     } catch (error) {
       status.textContent = '检查更新失败，请检查网络后重试。离线使用不受影响。';
+      checkLabel.textContent = '检查失败，请重试';
+      checkButton.title = status.textContent;
       console.warn('更新检查失败', error);
     } finally { setBusy(false); }
   }
@@ -108,10 +143,16 @@
   });
   restoreSession();
   section.hidden = false;
-  core.invoke('app_version').then(value => {
+  const versionReady = core.invoke('app_version').then(value => {
     version = value;
     document.getElementById('appVersion').textContent = `当前版本 ${version}`;
     versionText.textContent = `像素白噪音 · 当前版本 ${version}`;
+    // 关闭弹窗、检查失败或重启应用都不清除更新红点；安装版本变化后才清除。
+    if (notice?.fromVersion && notice.fromVersion !== version) {
+      notice = null;
+      try { localStorage.removeItem(noticeKey); } catch (error) { /* 忽略 */ }
+    }
+    syncBadges();
   }).catch(() => { document.getElementById('appVersion').textContent = '版本读取失败'; });
   let lastCheck = 0;
   try { lastCheck = Number(localStorage.getItem('wn-update-checked-at')) || 0; } catch (error) { /* 忽略 */ }
