@@ -2663,6 +2663,19 @@ html[data-ui-style="brutal"] .v3d-badge {
 html[data-ui-style="brutal"] #view3dToggle[aria-pressed="true"] .icon,
 html[data-ui-style="brutal"] #view3dPanelToggle[aria-expanded="true"] .icon { color: #141414; }
 
+.app-update-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; font-size: 12px; }
+#themeButton[data-update-available] { position: relative; }
+#themeButton[data-update-available]::after { content: ''; position: absolute; right: 0; top: 0; width: 7px; height: 7px; border-radius: 50%; background: #ef7d57; }
+#appUpdateDialog { width: min(440px, calc(100vw - 40px)); box-sizing: border-box; padding: 24px; border: 1px solid var(--line-strong); border-radius: 18px; background: var(--surface-solid); color: var(--text); box-shadow: var(--popover-shadow); }
+#appUpdateDialog::backdrop { background: rgba(12, 23, 30, .48); }
+#appUpdateDialog h2 { margin: 0 0 8px; font-size: 20px; }
+#appUpdateDialog p { line-height: 1.65; }
+.update-muted { font-size: 12px; color: var(--muted); }
+#appUpdateNotes { white-space: pre-wrap; max-height: 180px; overflow: auto; padding: 12px; border-radius: 10px; background: var(--inset); font-size: 13px; line-height: 1.7; }
+#appUpdateProgress { width: 100%; accent-color: var(--accent); }
+.app-update-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; }
+#appUpdateDownload { background: var(--accent); color: var(--accent-fg); }
+
 /* 仅供开发时截图核对（?raw=倍数）：去掉所有界面，只把画布贴在左上角按整数倍显示，截出来逐像素等于内部画面 */
 html.raw, html.raw body { background: #000 !important; margin: 0 !important; overflow: hidden !important; height: auto !important; }
 html.raw #wrap, html.raw #stageArea {

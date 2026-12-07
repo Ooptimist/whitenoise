@@ -116,6 +116,10 @@
         <svg class="icon" aria-hidden="true"><use href="#i-gear"/></svg>
       </button>
       <div id="themePopover" popover>
+        <div id="desktopUpdateSection" class="popover-section" hidden>
+          <span class="popover-label">软件更新</span>
+          <div class="app-update-row"><span id="appVersion">读取版本中…</span><button id="appUpdateCheck" class="bar-button" type="button">检查更新</button></div>
+        </div>
         <div class="popover-section">
           <span id="themeLabel" class="popover-label">明暗模式</span>
           <div id="themeModes" role="group" aria-labelledby="themeLabel">
@@ -416,6 +420,18 @@
   </div>
 </div>
 <div id="uiTooltip" role="tooltip" popover="manual" aria-hidden="true"></div>
+<dialog id="appUpdateDialog" aria-labelledby="appUpdateTitle">
+  <h2 id="appUpdateTitle">软件更新</h2>
+  <p id="appUpdateVersion" class="update-muted"></p>
+  <p id="appUpdateStatus" role="status" aria-live="polite"></p>
+  <div id="appUpdateNotes" hidden></div>
+  <progress id="appUpdateProgress" max="100" hidden aria-label="更新下载进度"></progress>
+  <p id="appUpdateHint" class="update-muted" hidden>更新将暂停播放并重启应用，当前场景和设置会保留。</p>
+  <div class="app-update-actions">
+    <button id="appUpdateLater" class="bar-button" type="button">关闭</button>
+    <button id="appUpdateDownload" class="bar-button" type="button" hidden>下载并更新</button>
+  </div>
+</dialog>
 <div id="gate">
   <div class="card">
     <span class="gate-badge">PIXEL WHITE NOISE</span>

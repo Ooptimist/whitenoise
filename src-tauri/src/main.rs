@@ -1,9 +1,16 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use tauri::Manager;
+mod updater;
 
 fn main() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(updater::UpdateState::default())
+        .invoke_handler(tauri::generate_handler![
+            updater::app_version, updater::check_app_update,
+            updater::download_app_update, updater::install_app_update
+        ])
         .on_window_event(|window, event| {
             // WebView2 的 document.hidden 不一定随原生窗口最小化改变。
             if matches!(event, tauri::WindowEvent::Resized(_) | tauri::WindowEvent::Focused(_)) {
