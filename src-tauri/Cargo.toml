@@ -1,6 +1,6 @@
 [package]
 name = "pixel-whitenoise"
-version = "0.2.2"
+version = "0.2.3"
 description = "像素白噪音 Windows 体验版"
 edition = "2021"
 
