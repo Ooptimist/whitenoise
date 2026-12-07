@@ -3,11 +3,27 @@
 use tauri::Manager;
 mod updater;
 
+#[tauri::command]
+fn set_window_theme(window: tauri::WebviewWindow, mode: String) -> Result<String, String> {
+    let target = match mode.as_str() {
+        "dark" => Some(tauri::Theme::Dark),
+        "light" => Some(tauri::Theme::Light),
+        _ => None,
+    };
+    window.set_theme(target).map_err(|e| e.to_string())?;
+    let effective = match window.theme().unwrap_or(tauri::Theme::Light) {
+        tauri::Theme::Dark => "dark",
+        _ => "light",
+    };
+    Ok(effective.to_string())
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(updater::UpdateState::default())
         .invoke_handler(tauri::generate_handler![
+            set_window_theme,
             updater::app_version, updater::check_app_update,
             updater::download_app_update, updater::install_app_update
         ])

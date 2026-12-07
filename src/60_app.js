@@ -1605,7 +1605,9 @@ function render() {
   for (const it of items) {
     if (!it.def.npc && !it.def.fire) continue;
     if (it.def.present && !it.def.present(fx)) continue;
-    if ((scene === SEA && it === itemById.gulls) || (fx.farm && it === itemById.dog)) {
+    // 小院的鸡会各自走动，和宠物一样按当前脚底位置排序。
+    if ((scene === SEA && it === itemById.gulls) ||
+        (fx.farm && (it === itemById.dog || it === itemById.hen))) {
       for (const n of it.npcs) list.push({ y: n.y, n, it });
       continue;
     }
@@ -2218,11 +2220,21 @@ muteButton.addEventListener('click', () => {
 });
 const systemTheme = matchMedia('(prefers-color-scheme: dark)');
 const themeButtons = document.querySelectorAll('#themeModes button');
+let lastDesktopThemeMode = null;
 function syncTheme() {
   const root = document.documentElement;
   const mode = root.dataset.themeMode;
   root.dataset.theme = mode === 'system' ? (systemTheme.matches ? 'dark' : 'light') : mode;
   for (const button of themeButtons) button.setAttribute('aria-pressed', button.dataset.themeMode === mode);
+  const tauriCore = window.__TAURI__?.core;
+  if (tauriCore?.invoke && mode !== lastDesktopThemeMode) {
+    lastDesktopThemeMode = mode;
+    tauriCore.invoke('set_window_theme', { mode }).then(effective => {
+      if (document.documentElement.dataset.themeMode === mode && (effective === 'dark' || effective === 'light')) {
+        document.documentElement.dataset.theme = effective;
+      }
+    }).catch(() => {});
+  }
 }
 for (const button of themeButtons) {
   button.addEventListener('click', () => {
@@ -2232,7 +2244,9 @@ for (const button of themeButtons) {
     try { localStorage.setItem('wn-theme', mode); } catch (err) { /* 忽略 */ }
   });
 }
-systemTheme.addEventListener('change', syncTheme);
+systemTheme.addEventListener('change', () => {
+  if (document.documentElement.dataset.themeMode === 'system') syncTheme();
+});
 syncTheme();
 
 const uiStyleButtons = document.querySelectorAll('#uiStyles button[data-ui-style]');

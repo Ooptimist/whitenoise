@@ -12,6 +12,7 @@
   const mode = saved === 'dark' || saved === 'light' ? saved : 'system';
   root.dataset.themeMode = mode;
   root.dataset.theme = mode === 'system' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : mode;
+  try { window.__TAURI__?.core?.invoke?.('set_window_theme', { mode }).catch?.(() => {}); } catch (e) {}
   let savedStyle;
   try { savedStyle = localStorage.getItem('wn-ui-style'); } catch (e) {}
   const validStyles = ['pixel', 'glass', 'journal', 'studio', 'synth', 'clay', 'retro98', 'washi', 'crt', 'brutal'];
