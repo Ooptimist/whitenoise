@@ -1,0 +1,2 @@
+-r requirements-release.txt
+cryptography>=46,<50

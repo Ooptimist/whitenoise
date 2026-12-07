@@ -15,7 +15,7 @@
   try { window.__TAURI__?.core?.invoke?.('set_window_theme', { mode }).catch?.(() => {}); } catch (e) {}
   let savedStyle;
   try { savedStyle = localStorage.getItem('wn-ui-style'); } catch (e) {}
-  const validStyles = ['pixel', 'glass', 'journal', 'studio', 'synth', 'clay', 'retro98', 'washi', 'crt', 'brutal'];
+  const validStyles = ['pixel', 'glass', 'journal', 'studio', 'synth', 'clay', 'retro98', 'washi', 'crt', 'brutal', 'blueprint', 'aero', 'fairy', 'chalk'];
   root.dataset.uiStyle = validStyles.includes(savedStyle) ? savedStyle : 'pixel';
 }
 </script>
@@ -183,6 +183,22 @@
             <button class="style-option" type="button" data-ui-style="brutal" aria-pressed="false">
               <span class="style-swatch swatch-brutal" aria-hidden="true"></span>
               <span class="style-info"><strong>波普贴纸</strong><small>撞色新粗野风</small></span>
+            </button>
+            <button class="style-option" type="button" data-ui-style="blueprint" aria-pressed="false">
+              <span class="style-swatch swatch-blueprint" aria-hidden="true"></span>
+              <span class="style-info"><strong>工程蓝图</strong><small>坐标网格游标</small></span>
+            </button>
+            <button class="style-option" type="button" data-ui-style="aero" aria-pressed="false">
+              <span class="style-swatch swatch-aero" aria-hidden="true"></span>
+              <span class="style-info"><strong>水滴千禧</strong><small>液态果冻高光</small></span>
+            </button>
+            <button class="style-option" type="button" data-ui-style="fairy" aria-pressed="false">
+              <span class="style-swatch swatch-fairy" aria-hidden="true"></span>
+              <span class="style-info"><strong>涂鸦童话</strong><small>奶油绘本可爱风</small></span>
+            </button>
+            <button class="style-option" type="button" data-ui-style="chalk" aria-pressed="false">
+              <span class="style-swatch swatch-chalk" aria-hidden="true"></span>
+              <span class="style-info"><strong>黑板粉笔</strong><small>手绘黑板白板</small></span>
             </button>
           </div>
         </div>

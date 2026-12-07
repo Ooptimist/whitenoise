@@ -2,6 +2,7 @@
 
 use tauri::Manager;
 mod updater;
+mod delta;
 
 #[tauri::command]
 fn set_window_theme(window: tauri::WebviewWindow, mode: String) -> Result<String, String> {

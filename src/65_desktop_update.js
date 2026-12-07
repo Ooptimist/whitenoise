@@ -119,7 +119,12 @@
     progress.removeAttribute('value');
     status.textContent = '正在下载更新，下载期间可以继续播放…';
     const channel = new core.Channel();
-    channel.onmessage = ({ downloaded, total }) => {
+    channel.onmessage = ({ downloaded, total, phase }) => {
+      if (phase === 'preparing' || phase === 'fallback') {
+        progress.removeAttribute('value');
+        status.textContent = phase === 'preparing' ? '下载完成，正在准备更新…' : '正在重新下载更新…';
+        return;
+      }
       if (total) {
         const pct = Math.min(100, Math.round(downloaded / total * 100));
         progress.value = pct;

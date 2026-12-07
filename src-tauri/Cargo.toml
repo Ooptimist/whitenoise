@@ -1,6 +1,6 @@
 [package]
 name = "pixel-whitenoise"
-version = "0.2.3"
+version = "0.3.0"
 description = "像素白噪音 Windows 体验版"
 edition = "2021"
 
@@ -12,6 +12,12 @@ tauri = { version = "2", features = [] }
 tauri-plugin-updater = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.11"
+zstd = { version = "0.13", default-features = false }
+
+[dev-dependencies]
+tauri = { version = "2", features = ["test"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
 
 [profile.release]
 strip = true

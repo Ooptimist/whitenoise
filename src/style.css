@@ -751,6 +751,31 @@ html[data-theme="dark"] .clock-face .icon {
   border: 2px solid #161616;
   box-shadow: 2px 2px 0 #161616;
 }
+.swatch-blueprint {
+  border-radius: 2px;
+  background:
+    linear-gradient(rgba(185, 222, 255, .28) 1px, transparent 1px) 0 0 / 6px 6px,
+    linear-gradient(90deg, rgba(185, 222, 255, .28) 1px, transparent 1px) 0 0 / 6px 6px,
+    linear-gradient(135deg, #0d3166 62%, #d94b2b 62%);
+  border: 1.5px solid #9fd2ff;
+}
+.swatch-aero {
+  border-radius: 999px;
+  background: linear-gradient(180deg, #b8eeff 0%, #4ec4ff 48%, #0a78df 52%, #47e09a 100%);
+  border: 1.5px solid rgba(255, 255, 255, .92);
+  box-shadow: inset 0 2px 3px rgba(255, 255, 255, .85), 0 2px 6px rgba(14, 128, 224, .38);
+}
+.swatch-fairy {
+  border-radius: 8px 6px 9px 7px;
+  background: linear-gradient(135deg, #ffe382 0%, #ff85b3 52%, #7ee3cb 100%);
+  border: 2px solid #7a5248;
+  box-shadow: 2px 2px 0 #ffc9de;
+}
+.swatch-chalk {
+  border-radius: 7px 3px 6px 4px;
+  background: linear-gradient(135deg, #1f362b 58%, #ffe07d 58%);
+  border: 1.8px dashed #f0eee4;
+}
 .style-info { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
 .style-info strong { font-size: 11.5px; font-weight: 700; white-space: nowrap; }
 .style-info small { font-size: 10px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -823,6 +848,22 @@ html[data-ui-style="glass"] .recording-picker {
   background: color-mix(in srgb, var(--surface-solid) 72%, transparent);
   backdrop-filter: blur(32px) saturate(190%);
   -webkit-backdrop-filter: blur(32px) saturate(190%);
+}
+html[data-ui-style="glass"] #themeModes {
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--inset) 82%, transparent);
+}
+html[data-ui-style="glass"] #themeModes button[aria-pressed="true"] {
+  background: var(--surface-hover); color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 32%, var(--line-soft));
+  box-shadow: 0 2px 10px rgba(0, 0, 0, .10), inset 0 1px 0 rgba(255, 255, 255, .36);
+}
+html[data-ui-style="glass"] .style-option {
+  background: color-mix(in srgb, var(--surface) 78%, transparent);
+}
+html[data-ui-style="glass"] .style-option[aria-pressed="true"] {
+  background: var(--accent-soft); border-color: var(--accent);
+  box-shadow: 0 2px 10px var(--accent-glow), inset 0 1px 0 rgba(255, 255, 255, .32);
 }
 
 /* ==========================================================================
@@ -898,19 +939,28 @@ html[data-ui-style="pixel"] #sceneSub {
 }
 html[data-ui-style="pixel"] .sidebar-tabs,
 html[data-ui-style="pixel"] #mode,
+html[data-ui-style="pixel"] #themeModes,
 html[data-ui-style="pixel"] .bulk-switch {
   border-radius: 5px; border: 2px solid var(--line);
 }
 html[data-ui-style="pixel"] .sidebar-tabs .bar-button,
 html[data-ui-style="pixel"] #mode button,
+html[data-ui-style="pixel"] #themeModes button,
 html[data-ui-style="pixel"] .bulk-switch button {
   border-radius: 3px; border: 2px solid transparent;
 }
+html[data-ui-style="pixel"] #themeModes button:hover {
+  background: var(--surface); color: var(--text); border-color: var(--line-soft);
+}
 html[data-ui-style="pixel"] .sidebar-tabs [aria-selected="true"],
 html[data-ui-style="pixel"] #mode button[aria-pressed="true"],
+html[data-ui-style="pixel"] #themeModes button[aria-pressed="true"],
 html[data-ui-style="pixel"] #panel .bulk-switch button[aria-pressed="true"] {
   background: var(--surface); color: var(--text); border-color: var(--line);
   box-shadow: 0 2px 0 var(--pixel-shadow); transform: translateY(-1px);
+}
+html[data-ui-style="pixel"] #themeModes button[aria-pressed="true"] {
+  color: var(--accent);
 }
 html[data-ui-style="pixel"] #tabs button {
   border-radius: 4px; border: 2px solid var(--line);
@@ -996,6 +1046,21 @@ html[data-ui-style="pixel"] #hint,
 html[data-ui-style="pixel"] .recording-picker {
   border-radius: 6px; border: 2.5px solid var(--line);
 }
+html[data-ui-style="pixel"] .style-option {
+  border-radius: 5px; border: 2px solid var(--line-soft);
+  box-shadow: 2px 2px 0 var(--inset);
+}
+html[data-ui-style="pixel"] .style-option:hover { border-color: var(--line); }
+html[data-ui-style="pixel"] .style-option[aria-pressed="true"] {
+  border-color: var(--line); background: var(--accent-soft);
+  box-shadow: 2px 2px 0 var(--pixel-shadow);
+}
+html[data-ui-style="pixel"] #appUpdateCheck {
+  min-height: 28px; padding: 0 8px; border-radius: 4px;
+  border: 2px solid var(--line); background: var(--surface);
+  box-shadow: 2px 2px 0 var(--pixel-shadow);
+}
+html[data-ui-style="pixel"] #appUpdateCheck:hover { background: var(--surface-hover); color: var(--accent); }
 html[data-ui-style="pixel"] .moment-row select,
 html[data-ui-style="pixel"] .moment-row button {
   border-radius: 4px; border: 2px solid var(--line);
@@ -1108,6 +1173,29 @@ html[data-ui-style="journal"] .pet {
   box-shadow: 0 2px 6px rgba(45, 26, 12, .07);
 }
 html[data-ui-style="journal"] .pet.off canvas { filter: sepia(.65) grayscale(.4); }
+html[data-ui-style="journal"] #themeModes {
+  border: 1px solid var(--line); border-radius: 10px; background: var(--inset);
+}
+html[data-ui-style="journal"] #themeModes button { border-radius: 8px; }
+html[data-ui-style="journal"] #themeModes button[aria-pressed="true"] {
+  background: var(--surface); color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--line));
+  box-shadow: 0 2px 6px rgba(45, 26, 12, .12);
+}
+html[data-ui-style="journal"] .style-option {
+  border-radius: 10px; border-color: var(--line); background: var(--surface);
+  box-shadow: 0 2px 6px rgba(45, 26, 12, .06);
+}
+html[data-ui-style="journal"] .style-option:hover { border-color: var(--accent); }
+html[data-ui-style="journal"] .style-option[aria-pressed="true"] {
+  border-color: var(--accent); background: var(--accent-soft);
+  box-shadow: 0 0 0 1px var(--accent-glow), 0 3px 8px rgba(45, 26, 12, .10);
+}
+html[data-ui-style="journal"] #appUpdateCheck {
+  min-height: 28px; padding: 0 8px; border-radius: 8px;
+  border: 1px solid var(--line); background: var(--surface);
+}
+html[data-ui-style="journal"] #appUpdateCheck:hover { border-color: var(--accent); color: var(--accent); }
 
 /* ==========================================================================
    风格 4：极简悬浮 (data-ui-style="studio") — 克制黑白灰 + 工作室精调风
@@ -1213,6 +1301,30 @@ html[data-ui-style="studio"] .pet {
 html[data-ui-style="studio"] .pet.on { box-shadow: none; }
 html[data-ui-style="studio"] #roam::after,
 html[data-ui-style="studio"] .pet .sw::after { background: var(--accent-fg); }
+html[data-ui-style="studio"] #themePopover { border-radius: 11px; }
+html[data-ui-style="studio"] #themeModes {
+  border: 1px solid var(--line); border-radius: 8px; background: var(--inset);
+}
+html[data-ui-style="studio"] #themeModes button { border-radius: 6px; }
+html[data-ui-style="studio"] #themeModes button:hover {
+  background: var(--surface-hover); color: var(--text);
+}
+html[data-ui-style="studio"] #themeModes button[aria-pressed="true"] {
+  background: var(--accent); color: var(--accent-fg); border-color: var(--accent); box-shadow: none;
+}
+html[data-ui-style="studio"] .style-option {
+  border-radius: 8px; border-color: var(--line); background: transparent;
+}
+html[data-ui-style="studio"] .style-option:hover {
+  background: var(--surface); border-color: var(--line-strong);
+}
+html[data-ui-style="studio"] .style-option[aria-pressed="true"] {
+  border-color: var(--accent); background: var(--surface); box-shadow: 0 0 0 1px var(--accent);
+}
+html[data-ui-style="studio"] #appUpdateCheck {
+  min-height: 28px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--line);
+}
+html[data-ui-style="studio"] #appUpdateCheck:hover { background: var(--surface); border-color: var(--line-strong); }
 
 /* ==========================================================================
    风格 5：工业合成器 (data-ui-style="synth") — Teenage Engineering / Dieter Rams
@@ -1319,13 +1431,18 @@ html[data-ui-style="synth"] #sceneSub::before {
 }
 html[data-ui-style="synth"] .sidebar-tabs,
 html[data-ui-style="synth"] #mode,
+html[data-ui-style="synth"] #themeModes,
 html[data-ui-style="synth"] .bulk-switch {
   border-radius: 7px; box-shadow: var(--synth-recess); border-color: transparent;
 }
 html[data-ui-style="synth"] .sidebar-tabs .bar-button,
 html[data-ui-style="synth"] #mode button,
+html[data-ui-style="synth"] #themeModes button,
 html[data-ui-style="synth"] .bulk-switch button {
   border-radius: 5px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+html[data-ui-style="synth"] #themeModes button:hover {
+  background: var(--surface); color: var(--text); box-shadow: var(--synth-key);
 }
 html[data-ui-style="synth"] .sidebar-tabs [aria-selected="true"] {
   position: relative; background: var(--surface); color: var(--text);
@@ -1336,6 +1453,7 @@ html[data-ui-style="synth"] .sidebar-tabs [aria-selected="true"]::after {
   border-radius: 50%; background: var(--accent); box-shadow: 0 0 6px var(--accent);
 }
 html[data-ui-style="synth"] #mode button[aria-pressed="true"],
+html[data-ui-style="synth"] #themeModes button[aria-pressed="true"],
 html[data-ui-style="synth"] #panel .bulk-switch button[aria-pressed="true"] {
   background: var(--accent); color: #fff; border-color: var(--accent); box-shadow: var(--synth-key);
 }
@@ -1399,6 +1517,25 @@ html[data-ui-style="synth"] #roam {
 }
 html[data-ui-style="synth"] .pet .sw::after,
 html[data-ui-style="synth"] #roam::after { border-radius: 2px; }
+html[data-ui-style="synth"] #themePopover {
+  border-radius: 10px; border: 1.5px solid var(--line-strong);
+}
+html[data-ui-style="synth"] .style-option {
+  border-radius: 6px; border: 1px solid var(--line-soft);
+  background: var(--surface); box-shadow: var(--synth-key);
+}
+html[data-ui-style="synth"] .style-option:hover {
+  border-color: var(--line-strong); background: var(--surface-hover);
+}
+html[data-ui-style="synth"] .style-option[aria-pressed="true"] {
+  border-color: var(--accent); background: var(--surface-hover);
+  box-shadow: 0 0 0 1px var(--accent), var(--synth-key);
+}
+html[data-ui-style="synth"] #appUpdateCheck {
+  min-height: 28px; padding: 0 8px; border-radius: 5px;
+  border: 1px solid var(--line-soft); background: var(--surface); box-shadow: var(--synth-key);
+}
+html[data-ui-style="synth"] #appUpdateCheck:hover { border-color: var(--line-strong); color: var(--accent); }
 
 /* ==========================================================================
    风格 6：软陶捏捏 (data-ui-style="clay") — Claymorphism 治愈软 3D 拟态
@@ -1485,14 +1622,20 @@ html[data-ui-style="clay"] #sceneSub {
 }
 html[data-ui-style="clay"] .sidebar-tabs,
 html[data-ui-style="clay"] #mode,
+html[data-ui-style="clay"] #themeModes,
 html[data-ui-style="clay"] .bulk-switch {
   border: 0; border-radius: 14px; padding: 3.5px; box-shadow: var(--clay-in);
 }
 html[data-ui-style="clay"] .sidebar-tabs .bar-button,
 html[data-ui-style="clay"] #mode button,
+html[data-ui-style="clay"] #themeModes button,
 html[data-ui-style="clay"] .bulk-switch button { border: 0; border-radius: 11px; }
+html[data-ui-style="clay"] #themeModes button:hover {
+  background: var(--surface); color: var(--text);
+}
 html[data-ui-style="clay"] .sidebar-tabs [aria-selected="true"],
 html[data-ui-style="clay"] #mode button[aria-pressed="true"],
+html[data-ui-style="clay"] #themeModes button[aria-pressed="true"],
 html[data-ui-style="clay"] #panel .bulk-switch button[aria-pressed="true"] {
   background: var(--accent); color: var(--accent-fg); box-shadow: var(--clay-btn);
 }
@@ -1557,6 +1700,21 @@ html[data-ui-style="clay"] #roam:checked { background: var(--accent-2); }
 html[data-ui-style="clay"] #themePopover,
 html[data-ui-style="clay"] #hint,
 html[data-ui-style="clay"] .recording-picker { border: 0; border-radius: 22px; }
+html[data-ui-style="clay"] .style-option {
+  border: 0; border-radius: 14px; background: var(--surface); box-shadow: var(--clay-card);
+}
+html[data-ui-style="clay"] .style-option:hover {
+  transform: translateY(-1px); background: var(--surface-hover);
+}
+html[data-ui-style="clay"] .style-option[aria-pressed="true"] {
+  background: var(--accent-soft);
+  box-shadow: 0 6px 14px var(--accent-glow), inset 0 3px 6px rgba(255, 255, 255, .55), inset 0 -3px 6px rgba(255, 122, 104, .22);
+}
+html[data-ui-style="clay"] #appUpdateCheck {
+  min-height: 28px; padding: 0 10px; border: 0; border-radius: 10px;
+  background: var(--surface); box-shadow: var(--clay-card);
+}
+html[data-ui-style="clay"] #appUpdateCheck:hover { background: var(--surface-hover); color: var(--accent); }
 
 /* ================= 场景提示气泡（左上角）与全局主题提示框 ================= */
 #tip, .orbit-label {
@@ -2273,6 +2431,7 @@ html[data-ui-style="retro98"] .sidebar-tabs,
 html[data-ui-style="retro98"] #mode,
 html[data-ui-style="retro98"] #clockMode,
 html[data-ui-style="retro98"] #spatialMode,
+html[data-ui-style="retro98"] #themeModes,
 html[data-ui-style="retro98"] .bulk-switch {
   border: 0; border-radius: 1px; background: var(--panel); box-shadow: var(--bevel-in); padding: 3px;
 }
@@ -2281,6 +2440,9 @@ html[data-ui-style="retro98"] .recipe-pill,
 html[data-ui-style="retro98"] #mode button,
 html[data-ui-style="retro98"] #clockMode button,
 html[data-ui-style="retro98"] #spatialMode button,
+html[data-ui-style="retro98"] #themeModes button,
+html[data-ui-style="retro98"] .style-option,
+html[data-ui-style="retro98"] #appUpdateCheck,
 html[data-ui-style="retro98"] .bulk-switch button,
 html[data-ui-style="retro98"] .toy-btn,
 html[data-ui-style="retro98"] .toy-dock-btn,
@@ -2290,6 +2452,12 @@ html[data-ui-style="retro98"] #view3dPanelToggle,
 html[data-ui-style="retro98"] .toy-capsule-row,
 html[data-ui-style="retro98"] #enter {
   border: 0; border-radius: 1px; background: var(--panel); color: var(--text); box-shadow: var(--bevel-out);
+}
+html[data-ui-style="retro98"] #appUpdateCheck { min-height: 26px; padding: 0 8px; }
+html[data-ui-style="retro98"] #themeModes button:hover,
+html[data-ui-style="retro98"] .style-option:hover,
+html[data-ui-style="retro98"] #appUpdateCheck:hover {
+  background: var(--surface-hover); color: var(--text); box-shadow: var(--bevel-out);
 }
 html[data-ui-style="retro98"] #view3dToggle[aria-pressed="true"],
 html[data-ui-style="retro98"] #view3dPanelToggle[aria-expanded="true"] {
@@ -2304,12 +2472,19 @@ html[data-ui-style="retro98"] .sidebar-tabs [aria-selected="true"],
 html[data-ui-style="retro98"] #mode button[aria-pressed="true"],
 html[data-ui-style="retro98"] #clockMode button[aria-pressed="true"],
 html[data-ui-style="retro98"] #spatialMode button[aria-pressed="true"],
+html[data-ui-style="retro98"] #themeModes button[aria-pressed="true"],
 html[data-ui-style="retro98"] .bulk-switch button[aria-pressed="true"],
 html[data-ui-style="retro98"] .toy-btn[aria-pressed="true"],
 html[data-ui-style="retro98"] .toy-dock-btn[aria-pressed="true"],
+html[data-ui-style="retro98"] #appUpdateCheck:active,
 html[data-ui-style="retro98"] .recipe-pill:active {
   background: var(--inset); color: var(--accent); box-shadow: var(--bevel-in);
 }
+html[data-ui-style="retro98"] .style-option[aria-pressed="true"] {
+  background: var(--inset); color: var(--text);
+  box-shadow: var(--bevel-in), inset 0 0 0 1.5px var(--accent);
+}
+html[data-ui-style="retro98"] .style-option[aria-pressed="true"] .style-info strong { color: var(--accent); }
 html[data-ui-style="retro98"] #enter {
   background: var(--accent); color: var(--accent-fg);
 }
@@ -2416,13 +2591,30 @@ html[data-ui-style="washi"] .pet { border-radius: 3px; border: 1px solid var(--l
 html[data-ui-style="washi"] #clockMode,
 html[data-ui-style="washi"] #mode,
 html[data-ui-style="washi"] #spatialMode,
+html[data-ui-style="washi"] #themeModes,
 html[data-ui-style="washi"] .bulk-switch { border-radius: 3px; border: 1px solid var(--line); background: var(--inset); }
+html[data-ui-style="washi"] #themeModes button { border-radius: 2px; }
 html[data-ui-style="washi"] #clockMode button[aria-pressed="true"],
 html[data-ui-style="washi"] #mode button[aria-pressed="true"],
 html[data-ui-style="washi"] #spatialMode button[aria-pressed="true"],
+html[data-ui-style="washi"] #themeModes button[aria-pressed="true"],
 html[data-ui-style="washi"] .bulk-switch button[aria-pressed="true"] {
   background: var(--accent); color: var(--accent-fg); border-color: var(--accent); border-radius: 2px;
 }
+html[data-ui-style="washi"] .style-option {
+  border-radius: 3px; border: 1px solid var(--line); background: var(--surface); box-shadow: none;
+}
+html[data-ui-style="washi"] .style-option:hover {
+  border-color: var(--accent); background: var(--surface-hover);
+}
+html[data-ui-style="washi"] .style-option[aria-pressed="true"] {
+  border-color: var(--accent); background: var(--accent-soft); box-shadow: 0 0 0 1px var(--accent);
+}
+html[data-ui-style="washi"] #appUpdateCheck {
+  min-height: 28px; padding: 0 8px; border-radius: 2px;
+  border: 1px solid var(--line); background: var(--surface);
+}
+html[data-ui-style="washi"] #appUpdateCheck:hover { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
 html[data-ui-style="washi"] #uiTooltip,
 html[data-ui-style="washi"] #tip,
 html[data-ui-style="washi"] .orbit-label,
@@ -2491,17 +2683,38 @@ html[data-ui-style="crt"] .sidebar-tabs,
 html[data-ui-style="crt"] #mode,
 html[data-ui-style="crt"] #clockMode,
 html[data-ui-style="crt"] #spatialMode,
+html[data-ui-style="crt"] #themeModes,
 html[data-ui-style="crt"] .bulk-switch { border-radius: 4px; border: 1px solid var(--line); }
+html[data-ui-style="crt"] #themeModes button { border-radius: 3px; }
+html[data-ui-style="crt"] #themeModes button:hover {
+  background: var(--accent-soft); color: var(--accent);
+}
 html[data-ui-style="crt"] .sidebar-tabs [aria-selected="true"],
 html[data-ui-style="crt"] #mode button[aria-pressed="true"],
 html[data-ui-style="crt"] #clockMode button[aria-pressed="true"],
 html[data-ui-style="crt"] #spatialMode button[aria-pressed="true"],
+html[data-ui-style="crt"] #themeModes button[aria-pressed="true"],
 html[data-ui-style="crt"] .bulk-switch button[aria-pressed="true"],
 html[data-ui-style="crt"] .toy-btn[aria-pressed="true"],
 html[data-ui-style="crt"] .toy-dock-btn[aria-pressed="true"] {
   background: var(--accent); color: var(--accent-fg); border-color: var(--accent);
   box-shadow: 0 0 10px var(--accent-glow);
 }
+html[data-ui-style="crt"] .style-option {
+  border-radius: 4px; border: 1px solid var(--line); background: var(--surface);
+}
+html[data-ui-style="crt"] .style-option:hover {
+  border-color: var(--accent); box-shadow: 0 0 8px var(--accent-glow);
+}
+html[data-ui-style="crt"] .style-option[aria-pressed="true"] {
+  border-color: var(--accent); background: var(--accent-soft);
+  box-shadow: 0 0 10px var(--accent-glow);
+}
+html[data-ui-style="crt"] #appUpdateCheck {
+  min-height: 28px; padding: 0 8px; border-radius: 4px;
+  border: 1px solid var(--line); background: var(--surface);
+}
+html[data-ui-style="crt"] #appUpdateCheck:hover { border-color: var(--accent); color: var(--accent); box-shadow: 0 0 8px var(--accent-glow); }
 html[data-ui-style="crt"] .recipe-pill { border-radius: 4px; border: 1px solid var(--line); }
 html[data-ui-style="crt"] .recipe-pill:hover { border-color: var(--accent); box-shadow: 0 0 10px var(--accent-glow); }
 html[data-ui-style="crt"] #tabs button { border-radius: 4px; border: 1.5px solid var(--line); }
@@ -2587,6 +2800,23 @@ html[data-ui-style="brutal"] .style-option[aria-pressed="true"],
 html[data-ui-style="brutal"] #themeModes button[aria-pressed="true"] {
   background: var(--brutal-yellow); color: #141414; border-color: var(--line); font-weight: 800;
 }
+html[data-ui-style="brutal"] .style-option {
+  border: 2px solid var(--line); border-radius: 9px; background: var(--surface);
+  box-shadow: 2px 2px 0 var(--brutal-shadow);
+}
+html[data-ui-style="brutal"] .style-option:hover {
+  background: var(--surface-hover); box-shadow: 3px 3px 0 var(--brutal-shadow);
+}
+html[data-ui-style="brutal"] .style-option[aria-pressed="true"] {
+  background: var(--brutal-yellow); color: #141414;
+  box-shadow: 2px 2px 0 var(--brutal-shadow);
+}
+html[data-ui-style="brutal"] .style-option[aria-pressed="true"] small { color: rgba(20, 20, 20, .74); }
+html[data-ui-style="brutal"] #appUpdateCheck {
+  min-height: 28px; padding: 0 9px; border: 2px solid var(--line); border-radius: 8px;
+  background: var(--surface); font-weight: 700; box-shadow: 2px 2px 0 var(--brutal-shadow);
+}
+html[data-ui-style="brutal"] #appUpdateCheck:hover { background: var(--brutal-yellow); color: #141414; }
 html[data-ui-style="brutal"] #sidebarToggle {
   border: 2.5px solid var(--line); border-left: 0; border-radius: 0 10px 10px 0;
   background: var(--surface); box-shadow: 4px 4px 0 var(--brutal-shadow);
@@ -2596,14 +2826,22 @@ html[data-ui-style="brutal"] .sidebar-tabs,
 html[data-ui-style="brutal"] #mode,
 html[data-ui-style="brutal"] #clockMode,
 html[data-ui-style="brutal"] #spatialMode,
+html[data-ui-style="brutal"] #themeModes,
 html[data-ui-style="brutal"] .bulk-switch {
   border: 2px solid var(--line); border-radius: 10px; background: var(--inset);
   box-shadow: 2px 2px 0 var(--brutal-shadow);
+}
+html[data-ui-style="brutal"] #themeModes button {
+  border: 2px solid transparent; border-radius: 7px;
+}
+html[data-ui-style="brutal"] #themeModes button:hover {
+  background: var(--surface); color: var(--text); border-color: var(--line);
 }
 html[data-ui-style="brutal"] .sidebar-tabs [aria-selected="true"],
 html[data-ui-style="brutal"] #mode button[aria-pressed="true"],
 html[data-ui-style="brutal"] #clockMode button[aria-pressed="true"],
 html[data-ui-style="brutal"] #spatialMode button[aria-pressed="true"],
+html[data-ui-style="brutal"] #themeModes button[aria-pressed="true"],
 html[data-ui-style="brutal"] .bulk-switch button[aria-pressed="true"] {
   background: var(--brutal-yellow); color: #141414; border: 2px solid var(--line);
   border-radius: 7px; font-weight: 800; box-shadow: none;
@@ -2662,6 +2900,797 @@ html[data-ui-style="brutal"] .v3d-badge {
 }
 html[data-ui-style="brutal"] #view3dToggle[aria-pressed="true"] .icon,
 html[data-ui-style="brutal"] #view3dPanelToggle[aria-expanded="true"] .icon { color: #141414; }
+
+/* ==========================================================================
+   风格 11：工程蓝图 (data-ui-style="blueprint") — 建筑晒图 CAD 坐标网 + 游标刻度
+   ========================================================================== */
+html[data-ui-style="blueprint"] {
+  --panel: #eef4fb;
+  --panel-bg: none;
+  --panel-blur: none;
+  --surface: #f7fbff; --surface-hover: #ffffff; --surface-solid: #eef4fb; --inset: #dfebf8;
+  --line: #1c4e96; --line-soft: rgba(28, 78, 150, .34); --line-strong: #133970;
+  --text: #102e5e; --muted: #4b70a8;
+  --accent: #d94b2b; --accent-fg: #ffffff; --accent-soft: rgba(217, 75, 43, .13); --accent-glow: rgba(217, 75, 43, .28);
+  --bp-grid: rgba(24, 78, 152, .10); --bp-grid-major: rgba(24, 78, 152, .22);
+  --scroll: rgba(28, 78, 150, .34);
+  --radius-panel: 3px; --radius-card: 2px; --radius-btn: 2px; --radius: 3px; --border-w: 1.5px;
+  --shadow: 0 14px 34px rgba(10, 34, 74, .22);
+  --popover-shadow: 0 12px 28px rgba(10, 34, 74, .24);
+}
+html[data-ui-style="blueprint"][data-theme="dark"] {
+  --panel: #0b2956;
+  --surface: #10356c; --surface-hover: #154182; --surface-solid: #0b2956; --inset: #071d3f;
+  --line: #a9d5ff; --line-soft: rgba(169, 213, 255, .34); --line-strong: #d8edff;
+  --text: #eaf5ff; --muted: #8cbce6;
+  --accent: #ffbf47; --accent-fg: #091d3d; --accent-soft: rgba(255, 191, 71, .18); --accent-glow: rgba(255, 191, 71, .34);
+  --bp-grid: rgba(168, 214, 255, .09); --bp-grid-major: rgba(168, 214, 255, .22);
+  --scroll: rgba(169, 213, 255, .36);
+  --shadow: 0 18px 42px rgba(2, 10, 26, .58);
+  --popover-shadow: 0 16px 36px rgba(2, 10, 26, .62);
+}
+html[data-ui-style="blueprint"] #panel,
+html[data-ui-style="blueprint"] #themePopover,
+html[data-ui-style="blueprint"] #recipePopover,
+html[data-ui-style="blueprint"] #sharePopover,
+html[data-ui-style="blueprint"] #view3dPanel,
+html[data-ui-style="blueprint"] #gate .card,
+html[data-ui-style="blueprint"] #appUpdateDialog {
+  background-color: var(--panel);
+  background-image:
+    linear-gradient(var(--bp-grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--bp-grid) 1px, transparent 1px),
+    linear-gradient(var(--bp-grid-major) 1px, transparent 1px),
+    linear-gradient(90deg, var(--bp-grid-major) 1px, transparent 1px);
+  background-size: 12px 12px, 12px 12px, 48px 48px, 48px 48px;
+  border: 1.5px solid var(--line); border-radius: 2px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "PingFang SC", monospace;
+}
+html[data-ui-style="blueprint"] #panel::before,
+html[data-ui-style="blueprint"] #panel::after {
+  content: ''; position: absolute; width: 12px; height: 12px; pointer-events: none; z-index: 2;
+}
+html[data-ui-style="blueprint"] #panel::before {
+  top: 5px; left: 5px; border-top: 2px solid var(--accent); border-left: 2px solid var(--accent);
+}
+html[data-ui-style="blueprint"] #panel::after {
+  bottom: 5px; right: 5px; border-bottom: 2px solid var(--accent); border-right: 2px solid var(--accent);
+}
+html[data-ui-style="blueprint"] #sidebarToggle {
+  border-radius: 0 2px 2px 0; border: 1.5px solid var(--line); border-left: 0;
+  background: var(--panel); color: var(--text);
+}
+html[data-ui-style="blueprint"] #sidebarToggle:hover { background: var(--accent); color: var(--accent-fg); }
+html[data-ui-style="blueprint"] .sidebar-top {
+  padding: 9px 10px 7px; border-bottom: 1px dashed var(--line-soft); margin-bottom: 4px;
+}
+html[data-ui-style="blueprint"] .scene-badge {
+  border-radius: 2px; border: 1.5px solid var(--line); background: var(--surface); color: var(--line); box-shadow: none;
+}
+html[data-ui-style="blueprint"] #sceneName { letter-spacing: .04em; }
+html[data-ui-style="blueprint"] .master-volume {
+  border-radius: 2px; border: 1px solid var(--line); padding: 0 7px 0 2px; background: var(--surface);
+}
+html[data-ui-style="blueprint"] #mute,
+html[data-ui-style="blueprint"] #themeButton { border-radius: 2px; }
+html[data-ui-style="blueprint"] #themeButton { border: 1px solid var(--line-soft); }
+html[data-ui-style="blueprint"] #themeButton:hover {
+  background: var(--accent-soft); color: var(--accent); border-color: var(--accent);
+}
+html[data-ui-style="blueprint"] .sidebar-tabs,
+html[data-ui-style="blueprint"] #mode,
+html[data-ui-style="blueprint"] #clockMode,
+html[data-ui-style="blueprint"] #spatialMode,
+html[data-ui-style="blueprint"] #themeModes,
+html[data-ui-style="blueprint"] .bulk-switch {
+  border-radius: 2px; border: 1px solid var(--line); background: var(--inset); padding: 2px;
+}
+html[data-ui-style="blueprint"] .sidebar-tabs .bar-button,
+html[data-ui-style="blueprint"] #mode button,
+html[data-ui-style="blueprint"] #clockMode button,
+html[data-ui-style="blueprint"] #spatialMode button,
+html[data-ui-style="blueprint"] #themeModes button,
+html[data-ui-style="blueprint"] .bulk-switch button {
+  border-radius: 1px; border: 1px solid transparent;
+}
+html[data-ui-style="blueprint"] #themeModes button:hover {
+  background: var(--surface); color: var(--text); border-color: var(--line-soft);
+}
+html[data-ui-style="blueprint"] .sidebar-tabs [aria-selected="true"],
+html[data-ui-style="blueprint"] #mode button[aria-pressed="true"],
+html[data-ui-style="blueprint"] #clockMode button[aria-pressed="true"],
+html[data-ui-style="blueprint"] #spatialMode button[aria-pressed="true"],
+html[data-ui-style="blueprint"] #themeModes button[aria-pressed="true"],
+html[data-ui-style="blueprint"] .bulk-switch button[aria-pressed="true"],
+html[data-ui-style="blueprint"] .toy-btn[aria-pressed="true"],
+html[data-ui-style="blueprint"] .toy-dock-btn[aria-pressed="true"],
+html[data-ui-style="blueprint"] #view3dToggle[aria-pressed="true"],
+html[data-ui-style="blueprint"] #view3dPanelToggle[aria-expanded="true"],
+html[data-ui-style="blueprint"] .v3d-seg button[aria-pressed="true"],
+html[data-ui-style="blueprint"] .v3d-toggles button[aria-pressed="true"] {
+  background: var(--line); color: var(--panel); border-color: var(--line); box-shadow: none; font-weight: 700;
+}
+html[data-ui-style="blueprint"] #view3dToggle[aria-pressed="true"] .icon,
+html[data-ui-style="blueprint"] #view3dPanelToggle[aria-expanded="true"] .icon { color: var(--panel); }
+html[data-ui-style="blueprint"] .style-option {
+  border-radius: 2px; border: 1px solid var(--line-soft);
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+}
+html[data-ui-style="blueprint"] .style-option:hover { border-color: var(--line); background: var(--surface); }
+html[data-ui-style="blueprint"] .style-option[aria-pressed="true"] {
+  border-color: var(--accent); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent);
+}
+html[data-ui-style="blueprint"] #appUpdateCheck,
+html[data-ui-style="blueprint"] .recipe-pill {
+  border-radius: 2px; border: 1px solid var(--line); background: var(--surface);
+}
+html[data-ui-style="blueprint"] #appUpdateCheck { min-height: 28px; padding: 0 8px; }
+html[data-ui-style="blueprint"] #appUpdateCheck:hover,
+html[data-ui-style="blueprint"] .recipe-pill:hover {
+  border-color: var(--accent); color: var(--accent); background: var(--accent-soft);
+}
+html[data-ui-style="blueprint"] #tabs button {
+  border-radius: 2px; border: 1px solid var(--line); box-shadow: none;
+}
+html[data-ui-style="blueprint"] #tabs button.on {
+  border-color: var(--accent); box-shadow: 0 0 0 1.5px var(--accent);
+}
+html[data-ui-style="blueprint"] #time,
+html[data-ui-style="blueprint"] .src,
+html[data-ui-style="blueprint"] .setting-row,
+html[data-ui-style="blueprint"] .toy-section,
+html[data-ui-style="blueprint"] .moment-options,
+html[data-ui-style="blueprint"] #spatialRow,
+html[data-ui-style="blueprint"] .pet {
+  border-radius: 2px; border: 1px solid var(--line-soft);
+  background: color-mix(in srgb, var(--surface) 84%, transparent); box-shadow: none;
+}
+html[data-ui-style="blueprint"] .pet.on { border-color: var(--accent); background: var(--accent-soft); }
+/* 工程游标标尺音轨 */
+html[data-ui-style="blueprint"] .src .meter {
+  background:
+    repeating-linear-gradient(90deg, var(--line-soft) 0 1px, transparent 1px 8px) bottom / 100% 5px no-repeat,
+    linear-gradient(var(--line-soft), var(--line-soft)) center / 100% 1px no-repeat;
+}
+html[data-ui-style="blueprint"] .src .meter i { height: 4px; border-radius: 0; background: var(--accent); }
+html[data-ui-style="blueprint"] .src .meter::after {
+  width: 9px; height: 14px; border-radius: 1px;
+  background: var(--accent); border: 1px solid var(--line); box-shadow: none;
+}
+html[data-ui-style="blueprint"] #vol::-webkit-slider-runnable-track {
+  height: 5px; border-radius: 0;
+  background:
+    linear-gradient(90deg, var(--accent) var(--vol), transparent var(--vol)),
+    repeating-linear-gradient(90deg, var(--line-soft) 0 1px, var(--inset) 1px 7px);
+}
+html[data-ui-style="blueprint"] #vol::-webkit-slider-thumb {
+  width: 9px; height: 15px; margin-top: -5px; border-radius: 1px;
+  background: var(--accent); border: 1px solid var(--line); box-shadow: none;
+}
+html[data-ui-style="blueprint"] #clockDial,
+html[data-ui-style="blueprint"] #seasonDial {
+  border: 1.5px dashed var(--line); background: var(--inset); box-shadow: none;
+}
+html[data-ui-style="blueprint"] #uiTooltip,
+html[data-ui-style="blueprint"] #tip,
+html[data-ui-style="blueprint"] .orbit-label,
+html[data-ui-style="blueprint"] #toast,
+html[data-ui-style="blueprint"] #immersiveToggle,
+html[data-ui-style="blueprint"] #view3dToggle,
+html[data-ui-style="blueprint"] #view3dPanelToggle,
+html[data-ui-style="blueprint"] .toy-capsule-row,
+html[data-ui-style="blueprint"] #toyTray,
+html[data-ui-style="blueprint"] #hint,
+html[data-ui-style="blueprint"] .recording-picker {
+  border-radius: 2px; border: 1.5px solid var(--line);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+html[data-ui-style="blueprint"] #enter {
+  border-radius: 2px; background: var(--accent); color: var(--accent-fg); border: 1.5px solid var(--line);
+}
+
+/* ==========================================================================
+   风格 12：水滴千禧 (data-ui-style="aero") — Frutiger Aero / 2000s 液态果冻高光
+   ========================================================================== */
+html[data-ui-style="aero"] {
+  --panel: rgba(232, 248, 255, .86);
+  --panel-bg: linear-gradient(180deg, rgba(255, 255, 255, .90) 0%, rgba(226, 246, 255, .80) 52%, rgba(208, 240, 254, .88) 100%);
+  --panel-blur: blur(22px) saturate(165%);
+  --surface: rgba(255, 255, 255, .74); --surface-hover: rgba(255, 255, 255, .92);
+  --surface-solid: #e8f7ff; --inset: #cde9f9;
+  --line: rgba(38, 128, 192, .42); --line-soft: rgba(38, 128, 192, .24); --line-strong: rgba(20, 108, 178, .58);
+  --text: #0b3554; --muted: #3c6c8c;
+  --accent: #0d82e6; --accent-fg: #ffffff; --accent-soft: rgba(18, 152, 240, .16); --accent-glow: rgba(18, 152, 240, .38);
+  --aero-gem: linear-gradient(180deg, #9be4ff 0%, #49c2ff 48%, #0a78df 52%, #39b8ff 100%);
+  --aero-green: linear-gradient(180deg, #a8f8c8 0%, #6ce68f 48%, #15a858 52%, #4ce08c 100%);
+  --aero-pill: linear-gradient(180deg, rgba(255, 255, 255, .92) 0%, rgba(224, 244, 255, .76) 50%, rgba(196, 232, 252, .86) 51%, rgba(236, 250, 255, .94) 100%);
+  --aero-tube: linear-gradient(180deg, #b8ddf4 0%, #e4f6ff 100%);
+  --scroll: rgba(20, 114, 184, .34);
+  --radius-panel: 20px; --radius-card: 14px; --radius-btn: 999px; --radius: 18px; --border-w: 1px;
+  --shadow: 0 18px 42px rgba(8, 56, 102, .26), inset 0 1px 0 rgba(255, 255, 255, .92), inset 0 -1px 0 rgba(255, 255, 255, .45);
+  --popover-shadow: 0 16px 36px rgba(8, 56, 102, .28), inset 0 1px 0 rgba(255, 255, 255, .92);
+}
+html[data-ui-style="aero"][data-theme="dark"] {
+  --panel: rgba(11, 36, 62, .88);
+  --panel-bg: linear-gradient(180deg, rgba(28, 86, 134, .78) 0%, rgba(11, 36, 62, .88) 52%, rgba(8, 28, 48, .92) 100%);
+  --surface: rgba(20, 62, 100, .64); --surface-hover: rgba(30, 86, 134, .78);
+  --surface-solid: #0f3254; --inset: #06182a;
+  --line: rgba(110, 212, 255, .38); --line-soft: rgba(110, 212, 255, .20); --line-strong: rgba(132, 224, 255, .56);
+  --text: #e8f8ff; --muted: #8cc4e6;
+  --accent: #4ad8ff; --accent-fg: #ffffff; --accent-soft: rgba(56, 206, 255, .20); --accent-glow: rgba(56, 206, 255, .42);
+  --aero-gem: linear-gradient(180deg, #9cf0ff 0%, #44cfff 48%, #0976d6 52%, #2ec4ff 100%);
+  --aero-green: linear-gradient(180deg, #a6ffd2 0%, #5eeea6 48%, #10a668 52%, #3ee296 100%);
+  --aero-pill: linear-gradient(180deg, rgba(66, 144, 204, .68) 0%, rgba(24, 72, 118, .72) 50%, rgba(12, 48, 86, .88) 51%, rgba(26, 88, 138, .80) 100%);
+  --aero-tube: linear-gradient(180deg, #051322 0%, #0e2d4a 100%);
+  --scroll: rgba(110, 212, 255, .34);
+  --shadow: 0 22px 48px rgba(0, 8, 20, .60), inset 0 1px 0 rgba(185, 240, 255, .42), inset 0 -1px 0 rgba(110, 212, 255, .16);
+  --popover-shadow: 0 20px 44px rgba(0, 8, 20, .64), inset 0 1px 0 rgba(185, 240, 255, .36);
+}
+html[data-ui-style="aero"] #panel::before {
+  content: ''; position: absolute; left: -12%; right: -12%; top: -54px; height: 108px;
+  border-radius: 50%; pointer-events: none; z-index: 0;
+  background: linear-gradient(180deg, rgba(255, 255, 255, .58), rgba(255, 255, 255, .02));
+}
+html[data-ui-style="aero"][data-theme="dark"] #panel::before {
+  background: linear-gradient(180deg, rgba(160, 235, 255, .20), rgba(255, 255, 255, .01));
+}
+html[data-ui-style="aero"] #sidebarToggle {
+  border-radius: 0 999px 999px 0; background: var(--aero-pill);
+  box-shadow: 0 4px 12px rgba(10, 72, 126, .22), inset 0 1px 1px rgba(255, 255, 255, .80);
+}
+html[data-ui-style="aero"] .scene-badge {
+  border-radius: 50%; background: var(--aero-gem); color: #fff; border: 1px solid var(--line);
+  box-shadow: 0 3px 10px var(--accent-glow), inset 0 1px 1px rgba(255, 255, 255, .85);
+}
+html[data-ui-style="aero"] .master-volume,
+html[data-ui-style="aero"] .recipe-pill,
+html[data-ui-style="aero"] #appUpdateCheck,
+html[data-ui-style="aero"] #immersiveToggle,
+html[data-ui-style="aero"] #view3dToggle,
+html[data-ui-style="aero"] #view3dPanelToggle,
+html[data-ui-style="aero"] .toy-btn,
+html[data-ui-style="aero"] .toy-dock-btn {
+  border-radius: 999px; border: 1px solid var(--line); background: var(--aero-pill);
+  box-shadow: 0 3px 8px rgba(10, 72, 128, .16), inset 0 1px 1px rgba(255, 255, 255, .80);
+}
+html[data-ui-style="aero"] #appUpdateCheck { min-height: 28px; padding: 0 11px; }
+html[data-ui-style="aero"] #mute,
+html[data-ui-style="aero"] #themeButton { border-radius: 50%; }
+html[data-ui-style="aero"] #themeButton {
+  background: var(--aero-pill); border: 1px solid var(--line);
+  box-shadow: 0 2px 6px rgba(10, 72, 128, .16), inset 0 1px 1px rgba(255, 255, 255, .78);
+}
+html[data-ui-style="aero"] #themeButton:has(+ :popover-open) {
+  background: var(--aero-gem); color: #fff; border-color: var(--line-strong);
+  box-shadow: 0 3px 10px var(--accent-glow), inset 0 1px 1px rgba(255, 255, 255, .85);
+}
+html[data-ui-style="aero"] .sidebar-tabs,
+html[data-ui-style="aero"] #mode,
+html[data-ui-style="aero"] #clockMode,
+html[data-ui-style="aero"] #spatialMode,
+html[data-ui-style="aero"] #themeModes,
+html[data-ui-style="aero"] .bulk-switch {
+  border-radius: 999px; border: 1px solid var(--line); padding: 3px;
+  background: var(--aero-tube);
+  box-shadow: inset 0 2px 5px rgba(8, 50, 92, .24), 0 1px 0 rgba(255, 255, 255, .55);
+}
+html[data-ui-style="aero"] .sidebar-tabs .bar-button,
+html[data-ui-style="aero"] #mode button,
+html[data-ui-style="aero"] #clockMode button,
+html[data-ui-style="aero"] #spatialMode button,
+html[data-ui-style="aero"] #themeModes button,
+html[data-ui-style="aero"] .bulk-switch button {
+  border-radius: 999px; border: 0;
+}
+html[data-ui-style="aero"] #themeModes button:hover {
+  background: var(--surface-hover); color: var(--text);
+}
+html[data-ui-style="aero"] .sidebar-tabs [aria-selected="true"],
+html[data-ui-style="aero"] #mode button[aria-pressed="true"],
+html[data-ui-style="aero"] #clockMode button[aria-pressed="true"],
+html[data-ui-style="aero"] #spatialMode button[aria-pressed="true"],
+html[data-ui-style="aero"] #themeModes button[aria-pressed="true"],
+html[data-ui-style="aero"] .bulk-switch button[aria-pressed="true"],
+html[data-ui-style="aero"] .toy-btn[aria-pressed="true"],
+html[data-ui-style="aero"] .toy-dock-btn[aria-pressed="true"],
+html[data-ui-style="aero"] #view3dToggle[aria-pressed="true"],
+html[data-ui-style="aero"] #view3dPanelToggle[aria-expanded="true"],
+html[data-ui-style="aero"] .v3d-seg button[aria-pressed="true"],
+html[data-ui-style="aero"] .v3d-toggles button[aria-pressed="true"],
+html[data-ui-style="aero"] #enter {
+  background: var(--aero-gem); color: #ffffff; border-color: var(--line-strong);
+  text-shadow: 0 -1px 0 rgba(0, 48, 102, .42);
+  box-shadow: 0 3px 11px var(--accent-glow), inset 0 1px 1px rgba(255, 255, 255, .86);
+}
+html[data-ui-style="aero"] #view3dToggle[aria-pressed="true"] .icon,
+html[data-ui-style="aero"] #view3dPanelToggle[aria-expanded="true"] .icon { color: #ffffff; }
+html[data-ui-style="aero"] .style-option {
+  border-radius: 14px; border: 1px solid var(--line); background: var(--aero-pill);
+  box-shadow: 0 3px 8px rgba(10, 72, 128, .12), inset 0 1px 0 rgba(255, 255, 255, .72);
+}
+html[data-ui-style="aero"] .style-option[aria-pressed="true"] {
+  border-color: var(--accent); background: var(--accent-soft);
+  box-shadow: 0 0 0 1.5px var(--accent-glow), inset 0 1px 1px rgba(255, 255, 255, .75);
+}
+html[data-ui-style="aero"] #tabs button {
+  border-radius: 14px; border: 1.5px solid var(--line);
+  box-shadow: 0 5px 14px rgba(10, 62, 114, .18), inset 0 1px 0 rgba(255, 255, 255, .72);
+}
+html[data-ui-style="aero"] #tabs button.on {
+  border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-glow), 0 6px 16px var(--accent-glow);
+}
+html[data-ui-style="aero"] #time,
+html[data-ui-style="aero"] .src,
+html[data-ui-style="aero"] .setting-row,
+html[data-ui-style="aero"] .toy-section,
+html[data-ui-style="aero"] .moment-options,
+html[data-ui-style="aero"] #spatialRow,
+html[data-ui-style="aero"] .pet {
+  border-radius: 15px; border: 1px solid var(--line); background: var(--surface);
+  box-shadow: 0 4px 12px rgba(10, 68, 120, .12), inset 0 1px 0 rgba(255, 255, 255, .70);
+}
+html[data-ui-style="aero"] .pet.on {
+  border-color: var(--accent); background: var(--accent-soft);
+  box-shadow: 0 4px 14px var(--accent-glow), inset 0 1px 0 rgba(255, 255, 255, .75);
+}
+/* 液态玻璃管滑槽 + 水珠滑块 */
+html[data-ui-style="aero"] .src .meter {
+  background: var(--aero-tube); border: 1px solid var(--line); border-radius: 999px;
+  height: 10px; box-shadow: inset 0 2px 4px rgba(8, 48, 86, .24);
+}
+html[data-ui-style="aero"] .src .meter i {
+  height: 100%; border-radius: 999px; background: var(--aero-green);
+  box-shadow: 0 0 8px rgba(32, 198, 114, .42);
+}
+html[data-ui-style="aero"] .src .meter::after {
+  width: 16px; height: 16px; border-radius: 50%;
+  background: radial-gradient(circle at 34% 28%, #ffffff 0%, #d8f4ff 50%, #7cc6ec 100%);
+  border: 1px solid rgba(25, 112, 172, .55);
+  box-shadow: 0 2px 6px rgba(10, 62, 110, .34);
+}
+html[data-ui-style="aero"] #vol::-webkit-slider-runnable-track {
+  height: 9px; border-radius: 999px; border: 1px solid var(--line);
+  box-shadow: inset 0 2px 4px rgba(8, 48, 86, .24);
+  background:
+    linear-gradient(90deg, transparent var(--vol), var(--inset) var(--vol)),
+    var(--aero-gem);
+}
+html[data-ui-style="aero"] #vol::-webkit-slider-thumb {
+  width: 17px; height: 17px; margin-top: -5px; border-radius: 50%;
+  background: radial-gradient(circle at 34% 28%, #ffffff 0%, #d8f4ff 50%, #7cc6ec 100%);
+  border: 1px solid rgba(25, 112, 172, .55);
+  box-shadow: 0 2px 6px rgba(10, 62, 110, .34);
+}
+html[data-ui-style="aero"] #clockDial,
+html[data-ui-style="aero"] #seasonDial {
+  background: var(--aero-pill); border: 1.5px solid var(--line);
+  box-shadow: 0 6px 16px rgba(10, 68, 120, .18), inset 0 2px 4px rgba(255, 255, 255, .75);
+}
+html[data-ui-style="aero"] #themePopover,
+html[data-ui-style="aero"] #recipePopover,
+html[data-ui-style="aero"] #sharePopover,
+html[data-ui-style="aero"] #view3dPanel,
+html[data-ui-style="aero"] #hint,
+html[data-ui-style="aero"] .recording-picker,
+html[data-ui-style="aero"] #uiTooltip,
+html[data-ui-style="aero"] #tip,
+html[data-ui-style="aero"] .orbit-label,
+html[data-ui-style="aero"] #toast,
+html[data-ui-style="aero"] .toy-capsule-row,
+html[data-ui-style="aero"] #toyTray,
+html[data-ui-style="aero"] #gate .card {
+  background: var(--panel-bg), var(--surface-solid);
+  backdrop-filter: blur(26px) saturate(180%); -webkit-backdrop-filter: blur(26px) saturate(180%);
+  border: 1px solid var(--line); border-radius: 18px;
+}
+
+/* ==========================================================================
+   风格 13：涂鸦童话 (data-ui-style="fairy") — 奶油绘本蜡笔涂鸦 / 星空晚安童话
+   ========================================================================== */
+html[data-ui-style="fairy"] {
+  --panel: #fff8f0;
+  --panel-bg: none;
+  --panel-blur: none;
+  --surface: #ffffff; --surface-hover: #fff4f8; --surface-solid: #fff8f0; --inset: #ffeff5;
+  --line: #7a5248; --line-soft: rgba(122, 82, 72, .38); --line-strong: #5a3d36;
+  --text: #5a3d36; --muted: #98746c;
+  --accent: #ff7ba9; --accent-fg: #4a2a23; --accent-soft: #ffe8f1; --accent-glow: rgba(255, 123, 169, .34);
+  --fairy-yellow: #ffe382; --fairy-mint: #7ee3cb; --fairy-lav: #c3a6ff; --fairy-shadow: #ffc9de;
+  --fairy-dot: rgba(255, 133, 179, .22); --fairy-star: rgba(255, 200, 87, .36);
+  --scroll: rgba(122, 82, 72, .32);
+  --radius-panel: 22px; --radius-card: 16px; --radius-btn: 999px; --radius: 20px; --border-w: 2.5px;
+  --shadow: 5px 5px 0 var(--fairy-shadow);
+  --popover-shadow: 5px 5px 0 var(--fairy-shadow);
+  --ease: cubic-bezier(.34, 1.56, .64, 1);
+}
+html[data-ui-style="fairy"][data-theme="dark"] {
+  --panel: #211c36;
+  --surface: #2c2548; --surface-hover: #362e57; --surface-solid: #211c36; --inset: #18132a;
+  --line: #d6c3ff; --line-soft: rgba(214, 195, 255, .36); --line-strong: #eee4ff;
+  --text: #fff4ec; --muted: #c2b3de;
+  --accent: #ff98c4; --accent-fg: #26193b; --accent-soft: rgba(255, 152, 196, .20); --accent-glow: rgba(255, 152, 196, .36);
+  --fairy-yellow: #ffe082; --fairy-mint: #82f0d8; --fairy-lav: #b89eff; --fairy-shadow: rgba(184, 158, 255, .36);
+  --fairy-dot: rgba(255, 224, 130, .20); --fairy-star: rgba(255, 152, 196, .22);
+  --scroll: rgba(214, 195, 255, .32);
+  --shadow: 5px 5px 0 var(--fairy-shadow);
+  --popover-shadow: 5px 5px 0 var(--fairy-shadow);
+}
+html[data-ui-style="fairy"] #panel,
+html[data-ui-style="fairy"] #themePopover,
+html[data-ui-style="fairy"] #recipePopover,
+html[data-ui-style="fairy"] #sharePopover,
+html[data-ui-style="fairy"] #view3dPanel,
+html[data-ui-style="fairy"] #gate .card,
+html[data-ui-style="fairy"] #appUpdateDialog {
+  background-color: var(--panel);
+  background-image:
+    radial-gradient(circle 2.2px at 14px 16px, var(--fairy-dot) 99%, transparent 100%),
+    radial-gradient(circle 1.6px at 38px 34px, var(--fairy-star) 99%, transparent 100%);
+  background-size: 48px 48px;
+  border: 2.5px solid var(--line);
+  border-radius: 22px 18px 24px 19px / 19px 24px 18px 22px;
+  box-shadow: 5px 5px 0 var(--fairy-shadow);
+  font-family: "YouYuan", "Hiragino Maru Gothic ProN", "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+html[data-ui-style="fairy"] #sidebarToggle {
+  border: 2.5px solid var(--line); border-left: 0; border-radius: 0 18px 18px 0;
+  background: var(--surface); box-shadow: 4px 4px 0 var(--fairy-shadow);
+}
+html[data-ui-style="fairy"] #sidebarToggle:hover {
+  background: var(--fairy-yellow); color: #5a3d36;
+}
+html[data-ui-style="fairy"] .sidebar-top {
+  margin: 6px 6px 4px; padding: 5px 6px; gap: 4px;
+  border: 2px solid var(--line); border-radius: 16px 13px 15px 17px;
+  background: linear-gradient(90deg,
+    color-mix(in srgb, var(--fairy-yellow) 62%, var(--surface)),
+    color-mix(in srgb, var(--accent) 32%, var(--surface)),
+    color-mix(in srgb, var(--fairy-mint) 46%, var(--surface)));
+  box-shadow: 3px 3px 0 var(--fairy-shadow);
+}
+html[data-ui-style="fairy"][data-theme="dark"] .sidebar-top {
+  background: linear-gradient(90deg, rgba(184, 158, 255, .28), rgba(255, 152, 196, .24), rgba(130, 240, 216, .20));
+}
+html[data-ui-style="fairy"] .scene-badge {
+  width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--line);
+  background: var(--fairy-yellow); color: #5a3d36; box-shadow: 2px 2px 0 var(--fairy-shadow);
+}
+html[data-ui-style="fairy"] .master-volume {
+  border: 2px solid var(--line); border-radius: 999px; padding: 0 6px 0 2px; gap: 4px;
+  background: var(--surface); box-shadow: 2px 2px 0 var(--fairy-shadow);
+}
+html[data-ui-style="fairy"] #vol { width: 72px; }
+html[data-ui-style="fairy"] #mute,
+html[data-ui-style="fairy"] #themeButton { border-radius: 50%; }
+html[data-ui-style="fairy"] #themeButton {
+  border: 2px solid var(--line); background: var(--surface); box-shadow: 2px 2px 0 var(--fairy-shadow);
+}
+html[data-ui-style="fairy"] #themeButton:hover,
+html[data-ui-style="fairy"] #themeButton:has(+ :popover-open) {
+  background: var(--fairy-yellow); color: #5a3d36;
+}
+html[data-ui-style="fairy"] .sidebar-tabs,
+html[data-ui-style="fairy"] #mode,
+html[data-ui-style="fairy"] #clockMode,
+html[data-ui-style="fairy"] #spatialMode,
+html[data-ui-style="fairy"] #themeModes,
+html[data-ui-style="fairy"] .bulk-switch {
+  border: 2px dashed color-mix(in srgb, var(--line) 78%, transparent);
+  border-radius: 16px; background: var(--inset); padding: 3.5px;
+}
+html[data-ui-style="fairy"] .sidebar-tabs .bar-button,
+html[data-ui-style="fairy"] #mode button,
+html[data-ui-style="fairy"] #clockMode button,
+html[data-ui-style="fairy"] #spatialMode button,
+html[data-ui-style="fairy"] #themeModes button,
+html[data-ui-style="fairy"] .bulk-switch button {
+  border-radius: 12px; border: 2px solid transparent;
+}
+html[data-ui-style="fairy"] #themeModes button:hover {
+  background: var(--surface); color: var(--text);
+}
+html[data-ui-style="fairy"] .sidebar-tabs [aria-selected="true"],
+html[data-ui-style="fairy"] #mode button[aria-pressed="true"],
+html[data-ui-style="fairy"] #clockMode button[aria-pressed="true"],
+html[data-ui-style="fairy"] #spatialMode button[aria-pressed="true"],
+html[data-ui-style="fairy"] #themeModes button[aria-pressed="true"],
+html[data-ui-style="fairy"] .bulk-switch button[aria-pressed="true"],
+html[data-ui-style="fairy"] .toy-btn[aria-pressed="true"],
+html[data-ui-style="fairy"] .toy-dock-btn[aria-pressed="true"],
+html[data-ui-style="fairy"] #view3dToggle[aria-pressed="true"],
+html[data-ui-style="fairy"] #view3dPanelToggle[aria-expanded="true"],
+html[data-ui-style="fairy"] .v3d-seg button[aria-pressed="true"],
+html[data-ui-style="fairy"] .v3d-toggles button[aria-pressed="true"],
+html[data-ui-style="fairy"] #enter {
+  background: linear-gradient(135deg, var(--fairy-yellow), color-mix(in srgb, var(--accent) 55%, var(--fairy-yellow)));
+  color: #4f2f28; border: 2px solid var(--line); font-weight: 700;
+  box-shadow: 2px 2.5px 0 var(--fairy-shadow);
+}
+html[data-ui-style="fairy"][data-theme="dark"] .sidebar-tabs [aria-selected="true"],
+html[data-ui-style="fairy"][data-theme="dark"] #mode button[aria-pressed="true"],
+html[data-ui-style="fairy"][data-theme="dark"] #clockMode button[aria-pressed="true"],
+html[data-ui-style="fairy"][data-theme="dark"] #spatialMode button[aria-pressed="true"],
+html[data-ui-style="fairy"][data-theme="dark"] #themeModes button[aria-pressed="true"],
+html[data-ui-style="fairy"][data-theme="dark"] .bulk-switch button[aria-pressed="true"],
+html[data-ui-style="fairy"][data-theme="dark"] #view3dToggle[aria-pressed="true"],
+html[data-ui-style="fairy"][data-theme="dark"] #view3dPanelToggle[aria-expanded="true"],
+html[data-ui-style="fairy"][data-theme="dark"] #enter {
+  background: linear-gradient(135deg, var(--fairy-yellow), var(--accent));
+  color: #26193b;
+}
+html[data-ui-style="fairy"] #view3dToggle[aria-pressed="true"] .icon,
+html[data-ui-style="fairy"] #view3dPanelToggle[aria-expanded="true"] .icon { color: currentColor; }
+html[data-ui-style="fairy"] .style-option {
+  border: 2px solid var(--line); border-radius: 15px 12px 16px 13px;
+  background: var(--surface); box-shadow: 2.5px 2.5px 0 var(--fairy-shadow);
+}
+html[data-ui-style="fairy"] .style-option:hover {
+  transform: translateY(-1px); background: var(--surface-hover);
+}
+html[data-ui-style="fairy"] .style-option[aria-pressed="true"] {
+  border-color: var(--line); background: var(--accent-soft);
+  box-shadow: 2.5px 2.5px 0 var(--accent);
+}
+html[data-ui-style="fairy"] #appUpdateCheck,
+html[data-ui-style="fairy"] .recipe-pill {
+  border: 2px solid var(--line); border-radius: 999px; background: var(--surface);
+  box-shadow: 2.5px 2.5px 0 var(--fairy-shadow); font-weight: 700;
+}
+html[data-ui-style="fairy"] #appUpdateCheck { min-height: 28px; padding: 0 10px; }
+html[data-ui-style="fairy"] #appUpdateCheck:hover,
+html[data-ui-style="fairy"] .recipe-pill:hover { background: var(--fairy-yellow); color: #5a3d36; }
+html[data-ui-style="fairy"] #tabs button {
+  border: 2px solid var(--line); border-radius: 16px 13px 17px 14px;
+  box-shadow: 3px 3px 0 var(--fairy-shadow);
+}
+html[data-ui-style="fairy"] #tabs button.on {
+  border-color: var(--accent); box-shadow: 0 0 0 2px var(--fairy-yellow), 3px 3px 0 var(--fairy-shadow);
+}
+html[data-ui-style="fairy"] #time,
+html[data-ui-style="fairy"] .src,
+html[data-ui-style="fairy"] .setting-row,
+html[data-ui-style="fairy"] .toy-section,
+html[data-ui-style="fairy"] .moment-options,
+html[data-ui-style="fairy"] #spatialRow,
+html[data-ui-style="fairy"] .pet {
+  border: 2px solid var(--line); border-radius: 16px 13px 17px 14px;
+  background: var(--surface); box-shadow: 3px 3px 0 var(--fairy-shadow);
+}
+html[data-ui-style="fairy"] .pet.on { background: var(--accent-soft); box-shadow: 3px 3px 0 var(--accent); }
+/* 糖果蜡笔渐变音轨 + 星星圆滑块 */
+html[data-ui-style="fairy"] .src .meter {
+  background: var(--inset); border: 1.8px solid var(--line); border-radius: 999px; height: 10px;
+}
+html[data-ui-style="fairy"] .src .meter i {
+  height: 100%; border-radius: 999px;
+  background: linear-gradient(90deg, var(--fairy-yellow), var(--accent), var(--fairy-lav));
+}
+html[data-ui-style="fairy"] .src .meter::after {
+  width: 16px; height: 16px; border-radius: 50%;
+  background: var(--fairy-yellow); border: 2px solid var(--line);
+  box-shadow: 1.5px 1.5px 0 var(--fairy-shadow);
+}
+html[data-ui-style="fairy"] #vol::-webkit-slider-runnable-track {
+  height: 9px; border-radius: 999px; border: 1.8px solid var(--line);
+  background:
+    linear-gradient(90deg, transparent var(--vol), var(--inset) var(--vol)),
+    linear-gradient(90deg, var(--fairy-yellow), var(--accent), var(--fairy-mint));
+}
+html[data-ui-style="fairy"] #vol::-webkit-slider-thumb {
+  width: 17px; height: 17px; margin-top: -5.5px; border-radius: 50%;
+  background: var(--fairy-yellow); border: 2px solid var(--line);
+  box-shadow: 1.5px 1.5px 0 var(--fairy-shadow);
+}
+html[data-ui-style="fairy"] #clockDial,
+html[data-ui-style="fairy"] #seasonDial {
+  border: 2px solid var(--line); background: var(--surface);
+  box-shadow: 3px 3px 0 var(--fairy-shadow);
+}
+html[data-ui-style="fairy"] #uiTooltip,
+html[data-ui-style="fairy"] #tip,
+html[data-ui-style="fairy"] .orbit-label,
+html[data-ui-style="fairy"] #toast,
+html[data-ui-style="fairy"] #immersiveToggle,
+html[data-ui-style="fairy"] #view3dToggle,
+html[data-ui-style="fairy"] #view3dPanelToggle,
+html[data-ui-style="fairy"] .toy-capsule-row,
+html[data-ui-style="fairy"] #toyTray,
+html[data-ui-style="fairy"] #hint,
+html[data-ui-style="fairy"] .recording-picker {
+  border: 2px solid var(--line); border-radius: 16px 13px 17px 14px;
+  box-shadow: 3px 3px 0 var(--fairy-shadow);
+}
+
+/* ==========================================================================
+   风格 14：黑板粉笔 (data-ui-style="chalk") — 教室黑板粉笔 / 浅色白板马克笔
+   ========================================================================== */
+html[data-ui-style="chalk"] {
+  --panel: #fafaf6;
+  --panel-bg: none;
+  --panel-blur: none;
+  --surface: #ffffff; --surface-hover: #fffdf0; --surface-solid: #fafaf6; --inset: #f0efe7;
+  --line: #344150; --line-soft: rgba(52, 65, 80, .38); --line-strong: #1e2833;
+  --text: #27323f; --muted: #647182;
+  --accent: #e05246; --accent-fg: #ffffff; --accent-soft: rgba(255, 224, 92, .48); --accent-glow: rgba(224, 82, 70, .28);
+  --chalk-blue: #2478d4;
+  --scroll: rgba(52, 65, 80, .34);
+  --radius-panel: 16px; --radius-card: 12px; --radius-btn: 10px; --radius: 14px; --border-w: 2px;
+  --shadow: 4px 5px 0 rgba(36, 48, 64, .18);
+  --popover-shadow: 4px 5px 0 rgba(36, 48, 64, .20);
+}
+html[data-ui-style="chalk"][data-theme="dark"] {
+  --panel: #1e3329;
+  --surface: rgba(255, 255, 255, .05); --surface-hover: rgba(255, 255, 255, .10);
+  --surface-solid: #1e3329; --inset: rgba(0, 0, 0, .22);
+  --line: rgba(244, 242, 232, .74); --line-soft: rgba(244, 242, 232, .34); --line-strong: #f6f4ea;
+  --text: #f4f2e8; --muted: #b5c8bc;
+  --accent: #ffe07d; --accent-fg: #1b2e24; --accent-soft: rgba(255, 224, 125, .24); --accent-glow: rgba(255, 224, 125, .32);
+  --chalk-blue: #8cd8ff;
+  --scroll: rgba(244, 242, 232, .30);
+  --shadow: inset 0 0 38px rgba(0, 0, 0, .30), 0 16px 36px rgba(0, 0, 0, .44);
+  --popover-shadow: inset 0 0 28px rgba(0, 0, 0, .28), 0 14px 32px rgba(0, 0, 0, .48);
+}
+html[data-ui-style="chalk"] #panel,
+html[data-ui-style="chalk"] #themePopover,
+html[data-ui-style="chalk"] #recipePopover,
+html[data-ui-style="chalk"] #sharePopover,
+html[data-ui-style="chalk"] #view3dPanel,
+html[data-ui-style="chalk"] #gate .card,
+html[data-ui-style="chalk"] #appUpdateDialog {
+  background-color: var(--panel);
+  background-image:
+    radial-gradient(circle at 22% 18%, rgba(255, 255, 255, .07), transparent 44%),
+    radial-gradient(circle at 80% 78%, rgba(255, 255, 255, .05), transparent 46%);
+  border: 2px solid var(--line);
+  border-radius: 18px 8px 16px 10px / 10px 16px 8px 18px;
+  font-family: "Kaiti SC", "STKaiti", "Comic Sans MS", "PingFang SC", cursive, sans-serif;
+}
+html[data-ui-style="chalk"][data-theme="dark"] #panel,
+html[data-ui-style="chalk"][data-theme="dark"] #themePopover,
+html[data-ui-style="chalk"][data-theme="dark"] #recipePopover,
+html[data-ui-style="chalk"][data-theme="dark"] #sharePopover,
+html[data-ui-style="chalk"][data-theme="dark"] #view3dPanel,
+html[data-ui-style="chalk"][data-theme="dark"] #gate .card {
+  border-style: dashed;
+}
+html[data-ui-style="chalk"] #sidebarToggle {
+  border: 2px solid var(--line); border-left: 0; border-radius: 0 12px 10px 0;
+  background: var(--panel); color: var(--text);
+}
+html[data-ui-style="chalk"] #sidebarToggle:hover { background: var(--accent-soft); color: var(--text); }
+html[data-ui-style="chalk"] .sidebar-top {
+  padding: 9px 10px 7px; border-bottom: 1.8px dashed var(--line-soft); margin-bottom: 4px;
+}
+html[data-ui-style="chalk"] .scene-badge {
+  border-radius: 10px 5px 11px 6px / 6px 11px 5px 10px;
+  border: 1.8px solid var(--line); background: var(--accent-soft); color: var(--text); box-shadow: none;
+}
+html[data-ui-style="chalk"] .master-volume {
+  border: 1.8px solid var(--line); border-radius: 12px 6px 11px 7px / 6px 11px 6px 12px;
+  padding: 0 7px 0 2px; background: var(--surface);
+}
+html[data-ui-style="chalk"] #mute,
+html[data-ui-style="chalk"] #themeButton { border-radius: 10px 5px 9px 6px; }
+html[data-ui-style="chalk"] #themeButton { border: 1.6px solid var(--line-soft); }
+html[data-ui-style="chalk"] #themeButton:hover,
+html[data-ui-style="chalk"] #themeButton:has(+ :popover-open) {
+  background: var(--accent-soft); color: var(--text); border-color: var(--accent);
+}
+html[data-ui-style="chalk"] .sidebar-tabs,
+html[data-ui-style="chalk"] #mode,
+html[data-ui-style="chalk"] #clockMode,
+html[data-ui-style="chalk"] #spatialMode,
+html[data-ui-style="chalk"] #themeModes,
+html[data-ui-style="chalk"] .bulk-switch {
+  border: 1.8px solid var(--line); background: var(--inset); padding: 3.5px;
+  border-radius: 12px 6px 14px 8px / 7px 14px 6px 12px;
+}
+html[data-ui-style="chalk"] .sidebar-tabs .bar-button,
+html[data-ui-style="chalk"] #mode button,
+html[data-ui-style="chalk"] #clockMode button,
+html[data-ui-style="chalk"] #spatialMode button,
+html[data-ui-style="chalk"] #themeModes button,
+html[data-ui-style="chalk"] .bulk-switch button {
+  border: 1.6px solid transparent;
+  border-radius: 10px 5px 11px 6px / 6px 11px 5px 10px;
+}
+html[data-ui-style="chalk"] #themeModes button:hover {
+  background: var(--surface); color: var(--text); border-color: var(--line-soft);
+}
+html[data-ui-style="chalk"] .sidebar-tabs [aria-selected="true"],
+html[data-ui-style="chalk"] #mode button[aria-pressed="true"],
+html[data-ui-style="chalk"] #clockMode button[aria-pressed="true"],
+html[data-ui-style="chalk"] #spatialMode button[aria-pressed="true"],
+html[data-ui-style="chalk"] #themeModes button[aria-pressed="true"],
+html[data-ui-style="chalk"] .bulk-switch button[aria-pressed="true"],
+html[data-ui-style="chalk"] .toy-btn[aria-pressed="true"],
+html[data-ui-style="chalk"] .toy-dock-btn[aria-pressed="true"],
+html[data-ui-style="chalk"] #view3dToggle[aria-pressed="true"],
+html[data-ui-style="chalk"] #view3dPanelToggle[aria-expanded="true"],
+html[data-ui-style="chalk"] .v3d-seg button[aria-pressed="true"],
+html[data-ui-style="chalk"] .v3d-toggles button[aria-pressed="true"],
+html[data-ui-style="chalk"] #enter {
+  background: var(--accent-soft); color: var(--text);
+  border: 1.8px solid var(--accent); font-weight: 700; box-shadow: none;
+}
+html[data-ui-style="chalk"] #view3dToggle[aria-pressed="true"] .icon,
+html[data-ui-style="chalk"] #view3dPanelToggle[aria-expanded="true"] .icon { color: var(--accent); }
+html[data-ui-style="chalk"] .style-option {
+  border: 1.6px solid var(--line); background: var(--surface);
+  border-radius: 12px 5px 11px 7px / 6px 11px 5px 12px;
+}
+html[data-ui-style="chalk"] .style-option:hover { border-color: var(--accent); background: var(--surface-hover); }
+html[data-ui-style="chalk"] .style-option[aria-pressed="true"] {
+  border: 1.8px solid var(--accent); background: var(--accent-soft); box-shadow: none;
+}
+html[data-ui-style="chalk"] #appUpdateCheck,
+html[data-ui-style="chalk"] .recipe-pill {
+  border: 1.8px solid var(--line); background: var(--surface);
+  border-radius: 12px 5px 10px 7px / 6px 10px 5px 12px;
+}
+html[data-ui-style="chalk"] #appUpdateCheck { min-height: 28px; padding: 0 9px; }
+html[data-ui-style="chalk"] #appUpdateCheck:hover,
+html[data-ui-style="chalk"] .recipe-pill:hover { background: var(--accent-soft); border-color: var(--accent); }
+html[data-ui-style="chalk"] #tabs button {
+  border: 1.8px solid var(--line);
+  border-radius: 12px 5px 11px 7px / 6px 11px 5px 12px; box-shadow: none;
+}
+html[data-ui-style="chalk"] #tabs button.on {
+  border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft);
+}
+html[data-ui-style="chalk"] #time,
+html[data-ui-style="chalk"] .src,
+html[data-ui-style="chalk"] .setting-row,
+html[data-ui-style="chalk"] .toy-section,
+html[data-ui-style="chalk"] .moment-options,
+html[data-ui-style="chalk"] #spatialRow,
+html[data-ui-style="chalk"] .pet {
+  border: 1.6px solid var(--line); background: var(--surface);
+  border-radius: 14px 6px 12px 8px / 8px 12px 6px 14px; box-shadow: none;
+}
+html[data-ui-style="chalk"] .pet.on { border-color: var(--accent); background: var(--accent-soft); }
+/* 手绘斜线粉笔涂抹音轨 */
+html[data-ui-style="chalk"] .src .meter {
+  height: 10px; border-radius: 18px 5px 16px 7px;
+  border: 1.5px dashed var(--line-soft); background: var(--inset);
+}
+html[data-ui-style="chalk"] .src .meter i {
+  height: 100%; border-radius: 14px 4px 12px 6px;
+  background: repeating-linear-gradient(-45deg, var(--accent) 0 4px, color-mix(in srgb, var(--accent) 68%, transparent) 4px 6px);
+}
+html[data-ui-style="chalk"] .src .meter::after {
+  width: 14px; height: 14px; border-radius: 50% 44% 54% 48%;
+  background: var(--accent); border: 1.8px solid var(--line); box-shadow: none;
+}
+html[data-ui-style="chalk"] #vol::-webkit-slider-runnable-track {
+  height: 8px; border-radius: 14px 4px 12px 6px;
+  border: 1.4px dashed var(--line-soft);
+  background:
+    linear-gradient(90deg, transparent var(--vol), var(--inset) var(--vol)),
+    repeating-linear-gradient(-45deg, var(--chalk-blue) 0 4px, color-mix(in srgb, var(--chalk-blue) 70%, transparent) 4px 6px);
+}
+html[data-ui-style="chalk"] #vol::-webkit-slider-thumb {
+  width: 15px; height: 15px; margin-top: -5px; border-radius: 50% 44% 54% 48%;
+  background: var(--accent); border: 1.8px solid var(--line); box-shadow: none;
+}
+html[data-ui-style="chalk"] #clockDial,
+html[data-ui-style="chalk"] #seasonDial {
+  border: 1.8px dashed var(--line); background: var(--inset); box-shadow: none;
+}
+html[data-ui-style="chalk"] #uiTooltip,
+html[data-ui-style="chalk"] #tip,
+html[data-ui-style="chalk"] .orbit-label,
+html[data-ui-style="chalk"] #toast,
+html[data-ui-style="chalk"] #immersiveToggle,
+html[data-ui-style="chalk"] #view3dToggle,
+html[data-ui-style="chalk"] #view3dPanelToggle,
+html[data-ui-style="chalk"] .toy-capsule-row,
+html[data-ui-style="chalk"] #toyTray,
+html[data-ui-style="chalk"] #hint,
+html[data-ui-style="chalk"] .recording-picker {
+  border: 1.8px solid var(--line);
+  border-radius: 14px 6px 12px 8px / 8px 12px 6px 14px;
+}
 
 .app-update-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; font-size: 12px; }
 #appUpdateCheck { display: inline-flex; gap: 7px; align-items: center; white-space: nowrap; }

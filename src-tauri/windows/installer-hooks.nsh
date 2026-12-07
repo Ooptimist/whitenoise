@@ -1,4 +1,5 @@
 ; Keep shortcut metadata (including AppUserModelID), but stop reusing the cached EXE icon.
+!include "${__FILEDIR__}\updater-cache.nsh"
 !macro SetDoudouShortcutIcon shortcut
   ${If} ${FileExists} "${shortcut}"
     !insertmacro IsShortcutTarget "${shortcut}" "$INSTDIR\${MAINBINARYNAME}.exe"
@@ -21,6 +22,7 @@
 !macroend
 
 !macro NSIS_HOOK_POSTINSTALL
+  !insertmacro CacheCurrentInstaller
   !insertmacro SetDoudouShortcutIcon "$DESKTOP\${PRODUCTNAME}.lnk"
   !insertmacro SetDoudouShortcutIcon "$SMPROGRAMS\${PRODUCTNAME}.lnk"
   !if "${STARTMENUFOLDER}" != ""
