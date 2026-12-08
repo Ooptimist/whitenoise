@@ -234,6 +234,7 @@ window.Farm3D = (() => {
     cafeOn: true,
     bakeryOn: true,
     pets: [],         // 来自主程序的实时宠物列表 [{ spr, frame, x, y, facing, scale, hopY, active }]
+    decors: [],       // 来自主程序的实时场景小摆件 [{ uid, id, x, y, lit }]
     clickRing: null,  // { wx, wz, t }
   };
 
@@ -1320,6 +1321,33 @@ window.Farm3D = (() => {
         cx += w + 2;
         if (h > rowH) rowH = h;
       });
+    }
+    // 将全部 24 种小摆件精灵也打包进同一张 512×512 像素图集，支持 3D 箱庭同步显示！
+    if (typeof DECOR_DEFS !== 'undefined' && typeof drawDecorItem === 'function') {
+      cx = 1; cy += rowH + 4; rowH = 0;
+      for (const def of DECOR_DEFS) {
+        const w = 36, h = 30;
+        if (cx + w + 2 > AW) { cx = 1; cy += rowH + 2; rowH = 0; }
+        if (cy + h + 2 > AH) break;
+        const tmp = document.createElement('canvas');
+        tmp.width = w; tmp.height = h;
+        const tg = tmp.getContext('2d');
+        tg.imageSmoothingEnabled = false;
+        drawDecorItem(tg, {
+          uid: 0, id: def.id, def, x: 18, y: 28, pop: 0, slots: [],
+          wiggleT: 0, dip: 0, tilt: 0.25, spin: 0.4, spinBoost: 0,
+          ballPhase: 0.5, ballSwing: 0, food: 5, playing: true, stokeT: 0, rippleT: 0,
+          burstT: 0, swayBoost: 0,
+        }, 'all', 0, true);
+        g.drawImage(tmp, cx, cy);
+        petSpriteMap.set('decor:' + def.id, {
+          u0: cx / AW, v0: cy / AH,
+          u1: (cx + w) / AW, v1: (cy + h) / AH,
+          w, h,
+        });
+        cx += w + 2;
+        if (h > rowH) rowH = h;
+      }
     }
 
     petAtlasTex = gl.createTexture();
@@ -5268,8 +5296,8 @@ window.Farm3D = (() => {
     gl.bindVertexArray(petVao);
     petVbo = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, petVbo);
-    // 每只宠物 3 层立体切片 × 6 顶点 × 7 floats (pos3, uv2, shade1, depthBias1)
-    gl.bufferData(gl.ARRAY_BUFFER, 32 * 3 * 6 * 7 * 4, gl.DYNAMIC_DRAW);
+    // 每只宠物/小摆件 3 层立体切片 × 6 顶点 × 7 floats (pos3, uv2, shade1, depthBias1)
+    gl.bufferData(gl.ARRAY_BUFFER, 48 * 3 * 6 * 7 * 4, gl.DYNAMIC_DRAW);
     const B = 4, S = 7 * B;
     gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, S, 0);
     gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 2, gl.FLOAT, false, S, 3 * B);
@@ -5282,7 +5310,7 @@ window.Farm3D = (() => {
     shadowVbo = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, shadowVbo);
     // 每只影子 6 顶点 × 6 floats (pos3, localUv2, kind1: 0=影子 1=点击波纹)
-    gl.bufferData(gl.ARRAY_BUFFER, 36 * 6 * 6 * 4, gl.DYNAMIC_DRAW);
+    gl.bufferData(gl.ARRAY_BUFFER, 52 * 6 * 6 * 4, gl.DYNAMIC_DRAW);
     const SS = 6 * B;
     gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, SS, 0);
     gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 2, gl.FLOAT, false, SS, 3 * B);
@@ -6298,6 +6326,39 @@ window.Farm3D = (() => {
       }
     }
 
+    // 渲染放置在场景里的 3D 像素小摆件（与宠物共用 3 层立体挤出切片）
+    if (live.decors && live.decors.length && petAtlasTex) {
+      const isSpace = currentSceneId === 'space';
+      for (let i = 0; i < live.decors.length; i++) {
+        const d = live.decors[i];
+        const sp = petSpriteMap.get('decor:' + d.id);
+        if (!sp) continue;
+        const wx = mapX(d.x);
+        const wz = isSpace ? (-3.8 + ((i * 2.9) % 7.2)) : mapZ(d.y);
+        const worldW = (sp.w / 16) * 1.15;
+        const worldH = (sp.h / 16) * 1.15;
+        if (!isSpace) pushShadowQuad(wx, wz, worldW * 0.36, worldW * 0.24, 0.0);
+        const hw = worldW * 0.5;
+        const y0 = isSpace ? lerp(5.4, 1.0, clamp01((d.y - 19) / 154)) : (groundYAt(wx, wz) + 0.02);
+        const y1 = y0 + worldH;
+        const slices = [[-0.11, 0.74], [0.00, 0.92], [0.11, 1.00]];
+        for (const [dzOff, shade] of slices) {
+          const cx = wx + fwdX * dzOff;
+          const cz = wz + fwdZ * dzOff;
+          const x0 = cx - rightX * hw, z0 = cz - rightZ * hw;
+          const x1 = cx + rightX * hw, z1 = cz + rightZ * hw;
+          petData.push(
+            x0, y0, z0, sp.u0, sp.v1, shade, 0.0,
+            x1, y0, z1, sp.u1, sp.v1, shade, 0.0,
+            x1, y1, z1, sp.u1, sp.v0, shade, 0.0,
+            x0, y0, z0, sp.u0, sp.v1, shade, 0.0,
+            x1, y1, z1, sp.u1, sp.v0, shade, 0.0,
+            x0, y1, z0, sp.u0, sp.v0, shade, 0.0,
+          );
+        }
+      }
+    }
+
     // 1) 画地面柔影与点击波纹（启用混合、只读深度不写深度）
     if (shadowData.length) {
       gl.enable(gl.BLEND);
@@ -6853,6 +6914,7 @@ window.Farm3D = (() => {
       if (appState.cafeOn !== undefined) live.cafeOn = !!appState.cafeOn;
       if (appState.bakeryOn !== undefined) live.bakeryOn = !!appState.bakeryOn;
       if (appState.pets !== undefined) live.pets = appState.pets;
+      if (appState.decors !== undefined) live.decors = appState.decors;
     },
   };
 })();

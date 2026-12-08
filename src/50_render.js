@@ -583,6 +583,7 @@ function drawLights(g, scene, t, byId, night, darkK, fx) {
     lg.fillRect(l.x - r, l.y - r, r * 2, r * 2);
     lg.restore();
   }
+  if (typeof punchDecorLights === 'function') punchDecorLights(lg, t, darkK);
   g.drawImage(light.c, 0, 0);
   g.globalCompositeOperation = 'lighter';
   for (const l of scene.lights) {

@@ -1,6 +1,6 @@
 'use strict';
 /* ---------- 应用主体：状态、输入、主循环、界面 ---------- */
-const state = { sceneId: 'farm', volume: 0.8, muted: false, roam: true, active: 0, px: 0, py: 0, ear: { x: 160, y: 140 }, mode: 'pet', clock: 15, season: 0, clockMode: 'fixed', spatial: 'binaural', toy: null, dn: null, pageKey: '' };
+const state = { sceneId: 'farm', volume: 0.8, muted: false, roam: true, active: 0, px: 0, py: 0, ear: { x: 160, y: 140 }, mode: 'pet', clock: 15, season: 0, clockMode: 'fixed', spatial: 'binaural', toy: null, decor: null, dn: null, pageKey: '' };
 try {
   const savedSpatial = localStorage.getItem('wn-spatial');
   if (['mono', 'stereo', 'binaural'].includes(savedSpatial)) state.spatial = savedSpatial;
@@ -272,11 +272,12 @@ function updatePet(p, i, dt) {
   if (p.cabinCoffee && updateCabinCoffeePose(p, dt)) return;
   if (p.gardenTea && updateGardenTeaPose(p, fx.environment, dt)) return;
   /* 隐藏的宠物不游走、不互动，留在原地等再次出现 */
-  if (!p.on) { p.state = 'idle'; p.target = null; p.react = 0; return; }
+  if (!p.on) { releasePetDecor(p); p.state = 'idle'; p.target = null; p.react = 0; return; }
   if (dragPet === p) {
     if (!p.seat && (moved || !p.interaction?.holdForDrag)) p.state = 'drag';
     return;
   }
+  if (p.decorRef?.phase === 'use') return;
   if (scene.environment?.posePet?.(p, fx, dt)) return;
   p.seatCooldown = Math.max(0, p.seatCooldown - dt);
   if (p.seat) {
@@ -443,6 +444,7 @@ function loadScene(id) {
   }
   dragPet = null; downPos = downTarget = null; moved = false; hover = null; marker = null;
   clearToyEffects();
+  loadSceneDecors(id);
   document.getElementById('wrap').style.backgroundColor = scene.pageBg;
   document.getElementById('sceneName').textContent = scene.name;
   document.getElementById('sceneIcon').setAttribute('href', '#i-' + id);
@@ -626,6 +628,8 @@ function petRenderPose(p) {
   if (moment) return moment;
   const interactionPose = petInteractionPose(p);
   if (interactionPose) return interactionPose;
+  const decorPose = petDecorPose(p);
+  if (decorPose) return decorPose;
   if (p.gardenTea?.lift) return { x: p.x, y: p.y - p.gardenTea.lift };
   const localPose = scene.environment?.petPose?.(p, fx);
   if (localPose) return localPose;
@@ -784,6 +788,10 @@ function refreshToyCursor() {
 canvas.addEventListener('pointerdown', e => {
   if (e.button !== 0) return;
   const p = toLocal(e);
+  if (state.decor) {
+    placeDecorAt(state.decor, p.x, p.y);
+    return;
+  }
   if (state.toy && state.toy !== 'pet') {
     toyPointerDown = true;
     toyPressUntil = performance.now() + (state.toy === 'treat' ? 280 : 180);
@@ -805,15 +813,33 @@ canvas.addEventListener('pointerdown', e => {
   }
   if (downTarget && downTarget.pet) {
     dragPet = downTarget.pet;
+    releasePetDecor(dragPet);
     if(!dragPet.interaction?.holdForDrag)interruptPetInteractions(dragPet);
     setActive(pets.indexOf(dragPet));
     if (AE.ctx) ACCENTS.pick(AE.bus, AE.ctx.currentTime);
     canvas.setPointerCapture(e.pointerId);
-  } else if (downTarget?.action?.drag) canvas.setPointerCapture(e.pointerId);
+  } else {
+    const dHit = hitDecorAt(p.x, p.y);
+    if (dHit >= 0) {
+      const d = decorState.items[dHit];
+      decorState.dragDecor = d;
+      decorState.dragOffsetX = d.x - p.x;
+      decorState.dragOffsetY = d.y - p.y;
+      decorState.dragMoved = false;
+      canvas.setPointerCapture(e.pointerId);
+    } else if (downTarget?.action?.drag) {
+      canvas.setPointerCapture(e.pointerId);
+    }
+  }
 });
 canvas.addEventListener('contextmenu', e => {
   e.preventDefault();
   const p = toLocal(e);
+  const dHit = hitDecorAt(p.x, p.y);
+  if (dHit >= 0) {
+    removeDecorAt(dHit);
+    return;
+  }
   const horizonY = scene.horizon ? scene.horizon(clamp(Math.round(p.x), 0, W - 1)) : Math.round(H * 0.48);
   const isSky = p.y < Math.max(46, horizonY + 4) && !walkable(p.x, p.y);
   if (isSky) {
@@ -861,6 +887,20 @@ canvas.addEventListener('pointermove', e => {
       if (toyState.sparkles.length > 84) toyState.sparkles.shift();
     }
   }
+  if (decorState.dragDecor) {
+    if (moved) {
+      if (!decorState.dragMoved) {
+        decorState.dragMoved = true;
+        releaseAllPetsFromDecor(decorState.dragDecor);
+      }
+      const pt = settleDecorPoint(p.x + decorState.dragOffsetX, p.y + decorState.dragOffsetY);
+      decorState.dragDecor.x = pt.x;
+      decorState.dragDecor.y = pt.y;
+      setCanvasCursor('grabbing');
+    }
+    hover = null;
+    return;
+  }
   if (dragPet) {
     if (moved) {
       standPet(dragPet);
@@ -897,6 +937,21 @@ function finishPetDrag(point) {
 }
 canvas.addEventListener('pointerup', e => {
   toyPointerDown = false;
+  if (decorState.dragDecor) {
+    const d = decorState.dragDecor;
+    const wasMoved = decorState.dragMoved;
+    decorState.dragDecor = null;
+    decorState.dragMoved = false;
+    downPos = null; downTarget = null; moved = false;
+    if (wasMoved) {
+      saveSceneDecors();
+      playDecorSfx('place', d.x);
+      invitePetToDecor(d);
+    } else {
+      interactDecor(d);
+    }
+    return;
+  }
   if (!downPos) return;
   const p = toLocal(e);
   if (dragPet) {
@@ -914,13 +969,18 @@ canvas.addEventListener('pointerup', e => {
       dismissYarnBall(ballHit);
     } else {
       const L = activePet(), s = settle(p.x, p.y);
-      if (L && !L.interaction?.holdForDrag) { interruptPetInteractions(L); standPet(L); L.target = { x: s.x, y: s.y }; L.react = 0; marker = { x: s.x, y: s.y, t: 0 }; }
+      if (L && !L.interaction?.holdForDrag) { releasePetDecor(L); interruptPetInteractions(L); standPet(L); L.target = { x: s.x, y: s.y }; L.react = 0; marker = { x: s.x, y: s.y, t: 0 }; }
     }
   }
   downPos = null; downTarget = null; moved = false;
 });
 function cancelStageDrag() {
   toyPointerDown = false;
+  if (decorState.dragDecor) {
+    if (decorState.dragMoved) saveSceneDecors();
+    decorState.dragDecor = null;
+    decorState.dragMoved = false;
+  }
   if (!downPos) return;
   if (dragPet) finishPetDrag(null);
   else if (moved && downTarget?.action?.drag) downTarget.action.drag.end(fx, null);
@@ -1096,6 +1156,7 @@ function update(dt) {
   tickSceneMoment(dt);
   updatePetSocial(dt);
   updateToyEffects(dt);
+  updateDecors(dt);
   if (fx.farm) updateFarmWorm(dt, itemById.hen, fx.farm.worm);
   pets.forEach((p, i) => {
     updatePet(p, i, dt);
@@ -1310,9 +1371,27 @@ function update(dt) {
 
 function updateTip() {
   const tip = document.getElementById('tip');
+  if (state.decor) {
+    const def = DECOR_BY_ID[state.decor];
+    const label = document.getElementById('tipName'), detail = document.getElementById('tipAction');
+    if (def && pointerInStage) {
+      label.textContent = '放置 · ' + def.name;
+      detail.textContent = '点击地面放下 · Esc 退出';
+      tip.style.opacity = 1;
+    } else {
+      tip.style.opacity = 0;
+    }
+    setCanvasCursor('crosshair');
+    return;
+  }
   if (state.toy) {
     tip.style.opacity = 0;
     refreshToyCursor();
+    return;
+  }
+  if (decorState.dragDecor) {
+    tip.style.opacity = 0;
+    setCanvasCursor('grabbing');
     return;
   }
   const movingTarget = (scene === TOWN && state.py >= scene.train.y && state.py < townTrack.top) ||
@@ -1323,6 +1402,20 @@ function updateTip() {
   const drop = dragPet && moved && petPropAt(Math.floor(state.px),Math.floor(state.py),true);
   const target = drop ? {action:drop} : hover;
   if (!target) {
+    const dHit = pointerInStage ? hitDecorAt(state.px, state.py) : -1;
+    if (dHit >= 0) {
+      const d = decorState.items[dHit];
+      const label = document.getElementById('tipName'), detail = document.getElementById('tipAction');
+      const dAct = d.id === 'bowl' ? (d.food > 0 ? `余量 ${d.food}/5 · 点击加满 · 右键收回` : '碗空了 · 点击加满 · 右键收回')
+        : d.id === 'gramophone' ? (d.playing ? '点击暂停 · 拖拽挪位 · 右键收回' : '点击播放 · 拖拽挪位 · 右键收回')
+        : '点击互动 · 拖拽挪位 · 右键收回';
+      if (label.textContent !== d.def.name) label.textContent = d.def.name;
+      if (detail.textContent !== dAct) detail.textContent = dAct;
+      tip.classList.remove('drop-hint');
+      tip.style.opacity = 1;
+      setCanvasCursor('grab');
+      return;
+    }
     tip.style.opacity = 0;
     const overBall = pointerInStage && hitYarnBallAt(state.px, state.py) >= 0;
     setCanvasCursor(overBall ? getToyCursor('ball', { overBall: true }) : 'default');
@@ -1449,6 +1542,7 @@ function drawPetSprite(g, p) {
   if (p.munchT > 0) yo += Math.floor(p.munchT * 14) % 2;
   const own = p.interaction;
   if (own && !own.stop && (own.kind === 'nap' || own.kind === 'shelter') && frames[3]) f=3;
+  if (petDecorSleepFrame(p) && frames[3]) f = 3;
   /* 出现和隐藏时以脚底为锚点缩放，像从地里弹出来、缩回去 */
   const k = p.vis < 1 ? Math.max(0.12, p.vis * p.vis * (3 - 2 * p.vis)) : 1;
   const img = frames[f];
@@ -1616,6 +1710,11 @@ function render() {
   pets.forEach(p => list.push({ y: p.y, p }));
   for (const tr of toyState.treats) list.push({ y: tr.y, tr });
   for (const ball of toyState.balls) list.push({ y: ball.y, ball });
+  for (const d of decorState.items) {
+    const underPet = d.def.layered || d.id === 'cushion' || d.id === 'trampoline' || d.id === 'seesaw' || d.id === 'picnic';
+    list.push({ y: d.y - (underPet ? 1.5 : 0.1), decor: d, part: d.def.layered ? 'back' : 'all' });
+    if (d.def.layered) list.push({ y: d.y + 0.5, decor: d, part: 'front' });
+  }
   if (scene === TOWN) {
     const { umbrella, takeaway, crowd } = fx.environment.life;
     for (const walker of [umbrella, takeaway, ...crowd]) if (walker) list.push({ y: walker.y, walker });
@@ -1637,6 +1736,7 @@ function render() {
     if (e.walker) { drawTownWalker(ctx, scene, e.walker); continue; }
     if (e.tr) { drawToyTreat(ctx, e.tr); continue; }
     if (e.ball) { drawToyBall(ctx, e.ball); continue; }
+    if (e.decor) { drawDecorItem(ctx, e.decor, e.part, time); continue; }
     if (e.p) { drawPet(e.p); continue; }
     const it = e.it, d = it.def;
     if (d.fire) {
@@ -1699,9 +1799,12 @@ function render() {
   /* 夜里盖一层暗色、再在光源周围挖亮。室内的场景（indoor）白天也留一层很淡的暗色：屋里的亮处来自壁炉和窗户 */
   const nightK = dn ? Math.max(dn.dark * (scene.nightMax ?? 0.5), scene.indoor ? 0.16 : 0) : scene.night;
   drawLights(ctx, scene, time, itemById, nightK, dn ? dn.lit : 1, fx);
+  drawDecorGlows(ctx, nightK);
   scene.environment?.glow?.(ctx, fx, itemById, time, dn);
   if (fx.farm && dn.season.winter < .60) drawFarmFireflies(ctx, fx.farm.yard, time);
   drawToyWishesAndHearts(ctx);
+  drawDecorParticles(ctx);
+  if (state.decor && pointerInStage) drawDecorGhost(ctx, state.decor, state.px, state.py);
   if (hover && !dragPet) drawHoverOutline(ctx, hover);
   if (dragPet && moved) {
     const prop=petPropAt(Math.floor(state.px),Math.floor(state.py),true);
@@ -1964,6 +2067,11 @@ document.getElementById('panel').addEventListener('keydown', e => {
 });
 window.addEventListener('keydown', e => {
   if (e.defaultPrevented || e.key !== 'Escape') return;
+  if (state.decor) {
+    e.preventDefault();
+    setDecorMode(null);
+    return;
+  }
   if (state.toy) {
     e.preventDefault();
     setToyMode(null);
@@ -2422,12 +2530,64 @@ const toyDockIconEl = document.getElementById('toyDockIcon');
 const toyDockLabelEl = document.getElementById('toyDockLabel');
 const toyDockClearEl = document.getElementById('toyDockClear');
 const petToyGridEl = document.getElementById('petToyGrid');
+const decorTrayEl = document.getElementById('decorTray');
+const decorTrayGridEl = document.getElementById('decorTrayGrid');
+const decorTrayTabsEl = document.getElementById('decorTrayTabs');
+const decorTrayCountEl = document.getElementById('decorTrayCount');
+let decorTrayCat = 'all';
+const decorClearAllEl = document.getElementById('decorClearAll');
+const decorDockToggleEl = document.getElementById('decorDockToggle');
+const decorDockIconEl = document.getElementById('decorDockIcon');
+const decorDockLabelEl = document.getElementById('decorDockLabel');
+const decorDockCountEl = document.getElementById('decorDockCount');
+const decorDockClearEl = document.getElementById('decorDockClear');
 
 function setToyTrayOpen(open) {
   if (!toyTrayEl || !toyDockToggleEl) return;
+  if (open) setDecorTrayOpen(false);
   toyTrayEl.hidden = !open;
   toyDockToggleEl.setAttribute('aria-expanded', String(!!open));
   toyDockEl?.classList.toggle('open', !!open);
+}
+
+function setDecorTrayOpen(open) {
+  if (!decorTrayEl || !decorDockToggleEl) return;
+  if (open && toyTrayEl && !toyTrayEl.hidden) {
+    toyTrayEl.hidden = true;
+    toyDockToggleEl?.setAttribute('aria-expanded', 'false');
+    toyDockEl?.classList.remove('open');
+  }
+  decorTrayEl.hidden = !open;
+  decorDockToggleEl.setAttribute('aria-expanded', String(!!open));
+  toyDockEl?.classList.toggle('decor-open', !!open);
+}
+
+function syncDecorDockUi() {
+  const n = decorState.items.length;
+  if (decorTrayCountEl) decorTrayCountEl.textContent = `${n}/${MAX_SCENE_DECORS}`;
+  if (decorDockCountEl) {
+    decorDockCountEl.textContent = String(n);
+    decorDockCountEl.hidden = n === 0 || !!state.decor;
+  }
+  if (decorClearAllEl) decorClearAllEl.disabled = n === 0;
+}
+
+function renderDecorTrayGrid() {
+  if (!decorTrayGridEl) return;
+  const list = decorTrayCat === 'all'
+    ? DECOR_DEFS
+    : DECOR_DEFS.filter(def => def.cat === decorTrayCat);
+  decorTrayGridEl.replaceChildren(...list.map(def => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'toy-dock-btn';
+    b.dataset.decor = def.id;
+    b.setAttribute('aria-pressed', String(state.decor === def.id));
+    b.title = def.hint;
+    b.innerHTML = `<svg class="icon" aria-hidden="true"><use href="#${def.icon}"/></svg><span>${def.name}</span>`;
+    b.addEventListener('click', () => setDecorMode(def.id));
+    return b;
+  }));
 }
 
 function buildToyButtons() {
@@ -2448,18 +2608,36 @@ function buildToyButtons() {
   if (toyTrayEl) {
     toyTrayEl.replaceChildren(...TOY_DEFS.map(d => makeBtn(d, 'toy-dock-btn')));
   }
+  renderDecorTrayGrid();
+  syncDecorDockUi();
 }
 buildToyButtons();
 
+decorTrayTabsEl?.addEventListener('click', e => {
+  const btn = e.target.closest('button[data-decor-cat]');
+  if (!btn) return;
+  decorTrayCat = btn.dataset.decorCat || 'all';
+  decorTrayTabsEl.querySelectorAll('button[data-decor-cat]').forEach(b => {
+    b.setAttribute('aria-selected', String(b === btn));
+  });
+  renderDecorTrayGrid();
+});
+
 toyDockToggleEl?.addEventListener('click', () => setToyTrayOpen(toyTrayEl.hidden));
 toyDockClearEl?.addEventListener('click', () => setToyMode(null));
+decorDockToggleEl?.addEventListener('click', () => setDecorTrayOpen(decorTrayEl.hidden));
+decorDockClearEl?.addEventListener('click', () => setDecorMode(null));
+decorClearAllEl?.addEventListener('click', () => clearSceneDecors());
 document.addEventListener('pointerdown', e => {
-  if (!toyTrayEl || toyTrayEl.hidden) return;
-  if (!toyDockEl?.contains(e.target)) setToyTrayOpen(false);
+  if (!toyDockEl?.contains(e.target)) {
+    if (toyTrayEl && !toyTrayEl.hidden) setToyTrayOpen(false);
+    if (decorTrayEl && !decorTrayEl.hidden) setDecorTrayOpen(false);
+  }
 });
 
 function setToyMode(toy) {
   const next = state.toy === toy ? null : toy;
+  if (next && state.decor) setDecorMode(null);
   state.toy = next;
   document.querySelectorAll('[data-toy]').forEach(b => b.setAttribute('aria-pressed', b.dataset.toy === next));
   const def = next ? TOY_DEFS.find(t => t.id === next) : null;
@@ -2467,6 +2645,20 @@ function setToyMode(toy) {
   if (toyDockLabelEl) toyDockLabelEl.textContent = def ? def.name : '小道具';
   if (toyDockClearEl) toyDockClearEl.hidden = !def;
   setToyTrayOpen(false);
+  updateTip();
+}
+
+function setDecorMode(decorId) {
+  const next = state.decor === decorId ? null : decorId;
+  if (next && state.toy) setToyMode(null);
+  state.decor = next;
+  document.querySelectorAll('[data-decor]').forEach(b => b.setAttribute('aria-pressed', b.dataset.decor === next));
+  const def = next ? DECOR_BY_ID[next] : null;
+  if (decorDockIconEl) decorDockIconEl.setAttribute('href', '#' + (def ? def.icon : 'i-decor'));
+  if (decorDockLabelEl) decorDockLabelEl.textContent = def ? def.name : '小摆件';
+  if (decorDockClearEl) decorDockClearEl.hidden = !def;
+  setDecorTrayOpen(false);
+  syncDecorDockUi();
   updateTip();
 }
 
@@ -2781,6 +2973,7 @@ function collectFarm3dPets() {
     if (p.munchT > 0) yo += Math.floor(p.munchT * 14) % 2;
     const own = p.interaction;
     if (own && !own.stop && (own.kind === 'nap' || own.kind === 'shelter') && frames[3]) f = 3;
+    if (petDecorSleepFrame(p) && frames[3]) f = 3;
     const pose = petRenderPose(p);
     if (pose.hidden) continue;
     const off = petInteractionOffset(p);
@@ -2814,6 +3007,7 @@ function syncFarm3dLive() {
     cafeOn: !!itemById.cafe?.on,
     bakeryOn: !!itemById.bell?.on,
     pets: collectFarm3dPets(),
+    decors: collectFarm3dDecors(),
   });
 }
 

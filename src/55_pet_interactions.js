@@ -30,6 +30,7 @@ function cancelPetInteraction(p) {
 
 function interruptPetInteractions(p) {
   cancelPetInteraction(p);
+  if (typeof releasePetDecor === 'function') releasePetDecor(p);
   p.listening = null;
   p.moodAt = null;
   if(p.escort && p.target===p.escort.stop) p.target=p.routeTarget=null;

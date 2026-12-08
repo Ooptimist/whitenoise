@@ -2204,6 +2204,9 @@ html[data-ui-style="clay"] .recipe-pill:active {
   display: flex; flex-direction: column; align-items: flex-end; gap: 6px;
   transition: opacity .24s var(--ease), transform .22s var(--ease);
 }
+.toy-dock-bar {
+  display: inline-flex; align-items: center; gap: 6px;
+}
 .toy-capsule-row {
   display: inline-flex; align-items: center; gap: 2px; padding: 2px;
   min-height: 32px; box-sizing: border-box;
@@ -2213,35 +2216,99 @@ html[data-ui-style="clay"] .recipe-pill:active {
   backdrop-filter: var(--panel-blur); -webkit-backdrop-filter: var(--panel-blur);
   box-shadow: 0 6px 18px rgba(0, 0, 0, .18);
 }
-#toyDockToggle {
+#toyDockToggle,
+#decorDockToggle {
   display: inline-flex; align-items: center; gap: 5px;
   height: 26px; padding: 0 9px; border: 0; border-radius: calc(var(--radius-btn) - 2px);
   background: transparent; color: var(--text); font: inherit; font-size: 12px; font-weight: 650;
   cursor: pointer; transition: background .15s, color .15s;
 }
-#toyDockToggle .icon { width: 14px; height: 14px; color: var(--accent); }
-#toyDockToggle:hover { background: var(--surface-hover); color: var(--accent); }
+#toyDockToggle .icon,
+#decorDockToggle .icon { width: 14px; height: 14px; color: var(--accent); }
+#toyDockToggle:hover,
+#decorDockToggle:hover { background: var(--surface-hover); color: var(--accent); }
 #toyDock.open #toyDockToggle,
-#toyDock:has([aria-pressed="true"]) #toyDockToggle {
+#toyDock:has(#toyTray [aria-pressed="true"]) #toyDockToggle,
+#toyDock.decor-open #decorDockToggle,
+#toyDock:has(#decorTray [aria-pressed="true"]) #decorDockToggle {
   background: var(--accent-soft); color: var(--accent);
 }
-#toyDockClear {
+.decor-count-badge {
+  display: inline-grid; place-items: center; min-width: 15px; height: 15px; padding: 0 4px;
+  border-radius: 999px; background: var(--accent); color: var(--accent-fg);
+  font-size: 10px; font-weight: 750; line-height: 1;
+}
+.decor-count-badge[hidden] { display: none; }
+#toyDockClear,
+#decorDockClear {
   width: 24px; height: 24px; border: 0; border-radius: calc(var(--radius-btn) - 2px);
   background: transparent; color: var(--muted); font: inherit; font-size: 14px; line-height: 1;
   display: grid; place-items: center; cursor: pointer;
 }
-#toyDockClear[hidden] { display: none; }
-#toyDockClear:hover { background: var(--surface-hover); color: var(--text); }
+#toyDockClear[hidden],
+#decorDockClear[hidden] { display: none; }
+#toyDockClear:hover,
+#decorDockClear:hover { background: var(--surface-hover); color: var(--text); }
 
-#toyTray {
-  display: grid; grid-template-columns: repeat(4, minmax(66px, 1fr)); gap: 4px;
+#toyTray,
+#decorTray {
   padding: 7px; border-radius: 14px;
   border: var(--border-w) solid var(--line);
   background: var(--panel-bg), var(--surface-solid);
   backdrop-filter: var(--panel-blur); -webkit-backdrop-filter: var(--panel-blur);
   box-shadow: var(--popover-shadow);
 }
-#toyTray[hidden] { display: none; }
+#toyTray {
+  display: grid; grid-template-columns: repeat(4, minmax(66px, 1fr)); gap: 4px;
+}
+#decorTray {
+  display: flex; flex-direction: column; gap: 6px;
+}
+#toyTray[hidden],
+#decorTray[hidden] { display: none; }
+.decor-tray-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  padding: 1px 2px 4px; border-bottom: 1px solid var(--line-soft);
+}
+.decor-tray-title {
+  font-size: 11.5px; font-weight: 700; color: var(--text);
+  display: inline-flex; align-items: center; gap: 4px; white-space: nowrap;
+}
+.decor-tray-title small {
+  font-size: 10.5px; font-weight: 600; color: var(--muted);
+}
+.decor-tray-tabs {
+  display: inline-flex; align-items: center; gap: 2px;
+  padding: 2px; border-radius: 7px;
+  background: var(--surface); border: 1px solid var(--line-soft);
+}
+.decor-tray-tabs button {
+  height: 18px; padding: 0 6px; border: 0; border-radius: 5px;
+  background: transparent; color: var(--muted);
+  font: inherit; font-size: 10.5px; font-weight: 600; cursor: pointer;
+  transition: background .15s, color .15s;
+}
+.decor-tray-tabs button:hover { color: var(--text); }
+.decor-tray-tabs button[aria-selected="true"] {
+  background: var(--accent); color: var(--accent-fg);
+}
+#decorClearAll {
+  height: 21px; padding: 0 7px; border-radius: 6px;
+  border: 1px solid var(--line-soft); background: var(--surface); color: var(--muted);
+  font: inherit; font-size: 10.5px; font-weight: 600; cursor: pointer; white-space: nowrap;
+  transition: background .15s, color .15s, border-color .15s;
+}
+#decorClearAll:hover:not(:disabled) {
+  background: var(--surface-hover); border-color: var(--line-strong); color: var(--text);
+}
+#decorClearAll:disabled { opacity: .42; cursor: default; }
+#decorTrayGrid {
+  display: grid; grid-template-columns: repeat(4, minmax(68px, 1fr)); gap: 4px;
+  max-height: 224px; overflow-y: auto; scrollbar-width: thin; padding-right: 1px;
+}
+.decor-tray-hint {
+  margin: 0; font-size: 10px; color: var(--muted); text-align: center; line-height: 1.3;
+}
 .toy-dock-btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 4px;
   height: 26px; padding: 0 7px; border: 1px solid var(--line-soft); border-radius: 8px;
@@ -2258,14 +2325,17 @@ html[data-ui-style="clay"] .recipe-pill:active {
   opacity: 0; transform: translateY(4px); pointer-events: none;
 }
 #wrap.immersive #toyDock .toy-capsule-row { min-height: 28px; }
-#wrap.immersive #toyDockToggle { height: 22px; padding: 0 8px; font-size: 11.5px; }
+#wrap.immersive #toyDockToggle,
+#wrap.immersive #decorDockToggle { height: 22px; padding: 0 8px; font-size: 11.5px; }
 #wrap.immersive.toy-near #toyDock,
 #wrap.immersive #toyDock.open,
+#wrap.immersive #toyDock.decor-open,
 #wrap.immersive #toyDock:has([aria-pressed="true"]) {
   opacity: .34; transform: translateY(0); pointer-events: auto;
 }
 #wrap.immersive #toyDock:hover,
-#wrap.immersive #toyDock.open {
+#wrap.immersive #toyDock.open,
+#wrap.immersive #toyDock.decor-open {
   opacity: .78; transform: translateY(0); pointer-events: auto;
 }
 
@@ -2350,10 +2420,13 @@ html[data-ui-style="pixel"] .preset-card,
 html[data-ui-style="pixel"] .toy-btn,
 html[data-ui-style="pixel"] .toy-capsule-row,
 html[data-ui-style="pixel"] #toyTray,
+html[data-ui-style="pixel"] #decorTray,
 html[data-ui-style="pixel"] .toy-dock-btn,
-html[data-ui-style="pixel"] #toyDockToggle { border-radius: 6px; }
+html[data-ui-style="pixel"] #toyDockToggle,
+html[data-ui-style="pixel"] #decorDockToggle { border-radius: 6px; }
 html[data-ui-style="pixel"] .toy-capsule-row,
-html[data-ui-style="pixel"] #toyTray { border: 2.5px solid var(--line); box-shadow: 3px 3px 0 var(--pixel-shadow); }
+html[data-ui-style="pixel"] #toyTray,
+html[data-ui-style="pixel"] #decorTray { border: 2.5px solid var(--line); box-shadow: 3px 3px 0 var(--pixel-shadow); }
 html[data-ui-style="synth"] #clockMode button[aria-pressed="true"],
 html[data-ui-style="synth"] #spatialMode button[aria-pressed="true"],
 html[data-ui-style="clay"] #clockMode button[aria-pressed="true"],
@@ -2398,6 +2471,7 @@ html[data-ui-style="retro98"] #tip,
 html[data-ui-style="retro98"] .orbit-label,
 html[data-ui-style="retro98"] #toast,
 html[data-ui-style="retro98"] #toyTray,
+html[data-ui-style="retro98"] #decorTray,
 html[data-ui-style="retro98"] #gate .card {
   border-radius: 2px; border: 0; box-shadow: var(--bevel-out), 4px 4px 0 rgba(0, 0, 0, .24);
 }
@@ -2625,6 +2699,7 @@ html[data-ui-style="washi"] #view3dPanelToggle,
 html[data-ui-style="washi"] #view3dPanel,
 html[data-ui-style="washi"] .toy-capsule-row,
 html[data-ui-style="washi"] #toyTray,
+html[data-ui-style="washi"] #decorTray,
 html[data-ui-style="washi"] #themePopover,
 html[data-ui-style="washi"] #recipePopover,
 html[data-ui-style="washi"] #sharePopover {
@@ -2743,6 +2818,7 @@ html[data-ui-style="crt"] #view3dPanelToggle,
 html[data-ui-style="crt"] #view3dPanel,
 html[data-ui-style="crt"] .toy-capsule-row,
 html[data-ui-style="crt"] #toyTray,
+html[data-ui-style="crt"] #decorTray,
 html[data-ui-style="crt"] #themePopover,
 html[data-ui-style="crt"] #recipePopover,
 html[data-ui-style="crt"] #sharePopover {
@@ -2883,6 +2959,7 @@ html[data-ui-style="brutal"] #view3dPanelToggle,
 html[data-ui-style="brutal"] #view3dPanel,
 html[data-ui-style="brutal"] .toy-capsule-row,
 html[data-ui-style="brutal"] #toyTray,
+html[data-ui-style="brutal"] #decorTray,
 html[data-ui-style="brutal"] #themePopover,
 html[data-ui-style="brutal"] #recipePopover,
 html[data-ui-style="brutal"] #sharePopover,
@@ -3080,6 +3157,7 @@ html[data-ui-style="blueprint"] #view3dToggle,
 html[data-ui-style="blueprint"] #view3dPanelToggle,
 html[data-ui-style="blueprint"] .toy-capsule-row,
 html[data-ui-style="blueprint"] #toyTray,
+html[data-ui-style="blueprint"] #decorTray,
 html[data-ui-style="blueprint"] #hint,
 html[data-ui-style="blueprint"] .recording-picker {
   border-radius: 2px; border: 1.5px solid var(--line);
@@ -3278,6 +3356,7 @@ html[data-ui-style="aero"] .orbit-label,
 html[data-ui-style="aero"] #toast,
 html[data-ui-style="aero"] .toy-capsule-row,
 html[data-ui-style="aero"] #toyTray,
+html[data-ui-style="aero"] #decorTray,
 html[data-ui-style="aero"] #gate .card {
   background: var(--panel-bg), var(--surface-solid);
   backdrop-filter: blur(26px) saturate(180%); -webkit-backdrop-filter: blur(26px) saturate(180%);
@@ -3495,6 +3574,7 @@ html[data-ui-style="fairy"] #view3dToggle,
 html[data-ui-style="fairy"] #view3dPanelToggle,
 html[data-ui-style="fairy"] .toy-capsule-row,
 html[data-ui-style="fairy"] #toyTray,
+html[data-ui-style="fairy"] #decorTray,
 html[data-ui-style="fairy"] #hint,
 html[data-ui-style="fairy"] .recording-picker {
   border: 2px solid var(--line); border-radius: 16px 13px 17px 14px;
@@ -3686,6 +3766,7 @@ html[data-ui-style="chalk"] #view3dToggle,
 html[data-ui-style="chalk"] #view3dPanelToggle,
 html[data-ui-style="chalk"] .toy-capsule-row,
 html[data-ui-style="chalk"] #toyTray,
+html[data-ui-style="chalk"] #decorTray,
 html[data-ui-style="chalk"] #hint,
 html[data-ui-style="chalk"] .recording-picker {
   border: 1.8px solid var(--line);
