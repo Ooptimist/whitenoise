@@ -2945,6 +2945,8 @@ const v3dStat = document.getElementById('v3dStat');
 const v3dOutlineBtn = document.getElementById('v3dOutline');
 const v3dDitherBtn = document.getElementById('v3dDither');
 const v3dSpinBtn = document.getElementById('v3dSpin');
+const v3dBrightInput = document.getElementById('v3dBright');
+const v3dBrightInfo = document.getElementById('v3dBrightInfo');
 let view3dPanelOpen = true;
 
 function collectFarm3dPets() {
@@ -3022,6 +3024,13 @@ function syncView3dControls() {
   v3dOutlineBtn?.setAttribute('aria-pressed', String(!!c.outline));
   v3dDitherBtn?.setAttribute('aria-pressed', String(!!c.dither));
   v3dSpinBtn?.setAttribute('aria-pressed', String(!!c.spin));
+  if (v3dBrightInput) {
+    const pct = Math.round(c.bright * 100);
+    const lo = Number(v3dBrightInput.min), hi = Number(v3dBrightInput.max);
+    v3dBrightInput.value = pct;
+    v3dBrightInput.style.setProperty('--pos', ((pct - lo) / (hi - lo) * 100).toFixed(2) + '%');
+    if (v3dBrightInfo) v3dBrightInfo.textContent = pct + '%';
+  }
   if (v3dModeBadge) v3dModeBadge.textContent = c.mode === 'cuboid' ? 'Blockbench' : 'Pixel Splats';
 }
 
@@ -3115,6 +3124,10 @@ if (window.Farm3D && view3dCanvas) {
   });
   v3dSpinBtn?.addEventListener('click', () => {
     window.Farm3D.setConfig({ spin: !window.Farm3D.getConfig().spin });
+    syncView3dControls();
+  });
+  v3dBrightInput?.addEventListener('input', () => {
+    window.Farm3D.setConfig({ bright: Number(v3dBrightInput.value) / 100 });
     syncView3dControls();
   });
 }
@@ -3265,6 +3278,7 @@ if (location.search.includes('nogate')) {
       if (v3p.get('v3dCam')) patch.cam = v3p.get('v3dCam');
       if (v3p.get('v3dTod')) patch.tod = v3p.get('v3dTod');
       if (v3p.has('v3dRes')) patch.res = Number(v3p.get('v3dRes'));
+      if (v3p.has('v3dBright')) patch.bright = Number(v3p.get('v3dBright')) / 100;
       if (v3p.get('v3dPanel') === '0') view3dPanelOpen = false;
       window.Farm3D.setConfig(patch);
       setView3dEnabled(true, true);

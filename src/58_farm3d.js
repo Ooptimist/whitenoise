@@ -213,6 +213,7 @@ window.Farm3D = (() => {
     outline: true,
     dither: true,
     spin: false,
+    bright: 1.0,      // 画面亮度倍率（0.3 ~ 1.2）：天空与场景受光面一起变，篝火、灯笼、亮窗等自发光像素不变
     yaw: -0.46,       // 偏正面略带等轴测纵深，一眼看清与 2D 一致的左屋右树空间关系！
     pitch: 0.48,
     zoom: 1.0,
@@ -259,6 +260,7 @@ window.Farm3D = (() => {
   let splatBatch = null;
   const sceneCache = {};
   let cuboidProg = null, splatProg = null, postProg = null, weatherProg = null, petProg = null, shadowProg = null, beamProg = null;
+  let castShadowProg = null;
   let emptyVao = null, weatherVao = null, rainVao = null, beamVao = null, weatherCount = 0;
   let petVao = null, petVbo = null, shadowVao = null, shadowVbo = null;
   let fbo = null, colorTex = null, metaTex = null, depthRb = null;
@@ -5068,17 +5070,114 @@ window.Farm3D = (() => {
     return [size[0], size[1]];
   }
 
+  /* ==================== 烘焙光影辅助：体素占据栅格 + 地面接触 AO 贴图 ==================== */
+  const AO_CELL = 0.3;
+  const GROUND_AO_SIZE = 128;
+
+  // 平移类动画件（列车、滚动外景）烘焙时位置是错的，一律排除在 AO 与地面贴图之外
+  const isMovingPart = b => b.part === 10 || b.part === 19 || b.part === 20;
+
+  function cuboidAabb(b) {
+    const m = Mat4.trs(b.pos, b.rot, b.size);
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (let i = 0; i < 8; i++) {
+      const lx = i & 1 ? 0.5 : -0.5, ly = i & 2 ? 0.5 : -0.5, lz = i & 4 ? 0.5 : -0.5;
+      const wx = m[0] * lx + m[4] * ly + m[8] * lz + m[12];
+      const wy = m[1] * lx + m[5] * ly + m[9] * lz + m[13];
+      const wz = m[2] * lx + m[6] * ly + m[10] * lz + m[14];
+      if (wx < x0) x0 = wx; if (wx > x1) x1 = wx;
+      if (wy < y0) y0 = wy; if (wy > y1) y1 = wy;
+      if (wz < z0) z0 = wz; if (wz > z1) z1 = wz;
+    }
+    return [x0, x1, y0, y1, z0, z1];
+  }
+
+  // 返回 (px,py,pz) => AO 系数，用于给每个顶点烘焙接触阴影
+  function buildOccupancyAo() {
+    const CELL = AO_CELL;
+    const gx0 = BOARD_MIN_X - 1.5, gy0 = -1.8, gz0 = BOARD_MIN_Z - 1.5;
+    const nx = Math.ceil((BOARD_SIZE + 3.0) / CELL), ny = Math.ceil(12.0 / CELL), nz = Math.ceil((BOARD_SIZE + 3.0) / CELL);
+    const occ = new Uint8Array(nx * ny * nz);
+    const boxes = cuboids.map(cuboidAabb);
+    cuboids.forEach((b, bi) => {
+      if (b.tag === 6 || b.tag === 7 || b.tag === 8 || isMovingPart(b)) return;
+      const [x0, x1, y0, y1, z0, z1] = boxes[bi];
+      const i0 = Math.max(0, Math.ceil((x0 - gx0) / CELL - 0.5)), i1 = Math.min(nx - 1, Math.floor((x1 - gx0) / CELL - 0.5));
+      const j0 = Math.max(0, Math.ceil((y0 - gy0) / CELL - 0.5)), j1 = Math.min(ny - 1, Math.floor((y1 - gy0) / CELL - 0.5));
+      const k0 = Math.max(0, Math.ceil((z0 - gz0) / CELL - 0.5)), k1 = Math.min(nz - 1, Math.floor((z1 - gz0) / CELL - 0.5));
+      for (let k = k0; k <= k1; k++) for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) occ[(k * ny + j) * nx + i] = 1;
+    });
+    const occAt = (x, y, z) => {
+      const i = Math.floor((x - gx0) / CELL), j = Math.floor((y - gy0) / CELL), k = Math.floor((z - gz0) / CELL);
+      if (i < 0 || j < 0 || k < 0 || i >= nx || j >= ny || k >= nz) return 0;
+      return occ[(k * ny + j) * nx + i];
+    };
+    return (px, py, pz) => {
+      let c = 0;
+      for (let dk = -1; dk <= 1; dk++) for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+        c += occAt(px + di * CELL, py + dj * CELL, pz + dk * CELL);
+      }
+      return Math.max(0.45, 1 - 0.75 * c / 27);
+    };
+  }
+
+  // 地面接触 AO：把落在地表上的构件投影成一张 128×128 的遮挡图（1=无遮挡）
+  function buildGroundAoTexture() {
+    const N = GROUND_AO_SIZE;
+    const tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    const pixels = new Uint8Array(N * N);
+    const g = new Float32Array(N * N);
+    const bx0 = BOARD_MIN_X, bz0 = BOARD_MIN_Z, bs = BOARD_SIZE;
+    cuboids.forEach((b) => {
+      if (b.tag === 6 || b.tag === 7 || b.tag === 8 || isMovingPart(b)) return;
+      const [x0, x1, y0, y1, z0, z1] = cuboidAabb(b);
+      if (y1 <= 0.12 || y0 > 6.5) return;
+      if (x1 - x0 < 0.28 || z1 - z0 < 0.28 || (x1 - x0) * (z1 - z0) < 0.15) return;
+      const w = y0 <= 0.45 ? 1.0 : 0.36;
+      const i0 = Math.max(0, Math.floor((x0 - bx0) / bs * N)), i1 = Math.min(N - 1, Math.floor((x1 - bx0) / bs * N));
+      const k0 = Math.max(0, Math.floor((z0 - bz0) / bs * N)), k1 = Math.min(N - 1, Math.floor((z1 - bz0) / bs * N));
+      for (let k = k0; k <= k1; k++) for (let i = i0; i <= i1; i++) g[k * N + i] = Math.max(g[k * N + i], w);
+    });
+    const tmp = new Float32Array(N * N);
+    for (let pass = 0; pass < 2; pass++) {
+      for (let k = 0; k < N; k++) for (let i = 0; i < N; i++) {
+        let s = 0, c = 0;
+        for (let d = -2; d <= 2; d++) { const ii = i + d; if (ii >= 0 && ii < N) { s += g[k * N + ii]; c++; } }
+        tmp[k * N + i] = s / c;
+      }
+      for (let k = 0; k < N; k++) for (let i = 0; i < N; i++) {
+        let s = 0, c = 0;
+        for (let d = -2; d <= 2; d++) { const kk = k + d; if (kk >= 0 && kk < N) { s += tmp[kk * N + i]; c++; } }
+        g[k * N + i] = s / c;
+      }
+    }
+    for (let i = 0; i < N * N; i++) pixels[i] = Math.round(255 * Math.max(0.42, 1 - 0.56 * g[i]));
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, N, N, 0, gl.RED, gl.UNSIGNED_BYTE, pixels);
+    return tex;
+  }
+
   function buildCuboidBatch() {
     const unit = buildUnitCubeGeo();
-    const stride = 15;
+    const stride = 16;
     const totalVerts = cuboids.length * unit.count + customTris.length * 3;
     const data = new Float32Array(totalVerts * stride);
+    const aoAt = buildOccupancyAo();
     let ptr = 0;
 
     cuboids.forEach(b => {
       const m = Mat4.trs(b.pos, b.rot, b.size);
       const mr = Mat4.trs([0, 0, 0], b.rot, [1, 1, 1]);
       const piv = b.pivot || [0, 0, 0];
+      // 整块底座只有 4 个顶角，逐顶点 AO 只会拉出一条横跨全场的错误渐变，地面改由 AO 贴图负责
+      const useAo = !(b.size[0] >= 18 && b.size[2] >= 18);
+      // 草簇/碎石/小花这类小细节件不参与烘焙 AO（否则 2~3 像素的小方块会被压成一团黑）
+      const isDetail = Math.max(b.size[0], b.size[1], b.size[2]) <= 0.5;
 
       for (let i = 0; i < unit.count; i++) {
         const lx = unit.pos[i * 3], ly = unit.pos[i * 3 + 1], lz = unit.pos[i * 3 + 2];
@@ -5112,6 +5211,7 @@ window.Farm3D = (() => {
         data[ptr++] = b.tag;
         data[ptr++] = b.part;
         data[ptr++] = piv[0]; data[ptr++] = piv[1]; data[ptr++] = piv[2];
+        data[ptr++] = isDetail ? 2.0 : (useAo ? aoAt(wx + wnx * 0.42, wy + wny * 0.42, wz + wnz * 0.42) : 1.0);
       }
     });
 
@@ -5130,6 +5230,7 @@ window.Farm3D = (() => {
         data[ptr++] = tr.tag;
         data[ptr++] = tr.part || 0;
         data[ptr++] = piv[0]; data[ptr++] = piv[1]; data[ptr++] = piv[2];
+        data[ptr++] = 1.0;
       });
     });
 
@@ -5139,12 +5240,12 @@ window.Farm3D = (() => {
     gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
     gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
     const B = 4;
-    for (const [loc, sz, off] of [[0,3,0],[1,3,3],[2,2,6],[3,2,8],[4,1,10],[5,1,11],[6,3,12]]) {
+    for (const [loc, sz, off] of [[0,3,0],[1,3,3],[2,2,6],[3,2,8],[4,1,10],[5,1,11],[6,3,12],[7,1,15]]) {
       gl.enableVertexAttribArray(loc);
       gl.vertexAttribPointer(loc, sz, gl.FLOAT, false, stride * B, off * B);
     }
     gl.bindVertexArray(null);
-    cuboidBatch = { vao, count: totalVerts };
+    cuboidBatch = { vao, count: totalVerts, groundAoTex: buildGroundAoTexture() };
   }
 
   /* ==================== 惰性构建 Pixel Splats 点云 ==================== */
@@ -5385,6 +5486,7 @@ window.Farm3D = (() => {
   uniform vec3 uMtnMidTint;
   uniform float uSnowMix;
   uniform float uRainOn;
+  uniform float uBright;
 
   vec3 applySeason(vec3 base, vec3 W, vec3 N, float tag) {
     vec3 c = base;
@@ -5423,7 +5525,7 @@ window.Farm3D = (() => {
       return albedo * (1.28 + 0.25 * uFireStr);
     }
     if (t == 7) {
-      return mix(vec3(0.76, 0.80, 0.86), vec3(0.42, 0.46, 0.56), uWinGlow * 0.65);
+      return mix(vec3(0.76, 0.80, 0.86), vec3(0.42, 0.46, 0.56), uWinGlow * 0.65) * uBright;
     }
     vec3 c = applySeason(albedo, W, N, tag);
     float ndl = max(dot(N, normalize(uSunDir)), 0.0);
@@ -5432,12 +5534,7 @@ window.Farm3D = (() => {
 
     if (t == 9) col = mix(col, uSkyCol * 1.18, 0.16);
     else if (t == 10) col = mix(col, uSkyCol * 1.12, 0.07);
-    else if (t == 12) {
-      col = mix(col, uSkyCol * 1.05, 0.16);
-      float isWall = 1.0 - step(0.5, abs(N.y));
-      float isWin = isWall * smoothstep(0.24, 0.34, albedo.b - albedo.r);
-      col = mix(col, vec3(0.98, 0.80, 0.44) * 1.18, isWin * uWinGlow * 0.92);
-    }
+    else if (t == 12) col = mix(col, uSkyCol * 1.05, 0.16);
 
     if (uFireStr > 0.02) {
       vec3 toF = uFirePos - W;
@@ -5453,8 +5550,22 @@ window.Farm3D = (() => {
       float lndl = max(dot(N, normalize(toL)), 0.24);
       col += c * vec3(1.0, 0.76, 0.36) * (attL * lndl * uLanternStr * 1.32);
     }
-    if ((t == 4 || t == 13) && uWinGlow > 0.02) {
+    // 画面亮度只作用于受光表面；下面叠加的篝火、灯笼、亮窗等自发光像素保持原样
+    col *= uBright;
+
+    if (t == 12) {
+      float isWall = 1.0 - step(0.5, abs(N.y));
+      float isWin = isWall * smoothstep(0.24, 0.34, albedo.b - albedo.r);
+      col = mix(col, vec3(0.98, 0.80, 0.44) * 1.18, isWin * uWinGlow * 0.92);
+    }
+    if (t == 4 && uWinGlow > 0.02) {
       float isGlass = smoothstep(0.05, 0.18, albedo.b - albedo.r * 0.75);
+      vec3 warmWin = mix(vec3(1.0, 0.80, 0.38), vec3(1.0, 0.93, 0.66), albedo.g);
+      col = mix(col, warmWin * 1.28, isGlass * uWinGlow);
+    } else if (t == 13 && uWinGlow > 0.02) {
+      // 末班电车整车用的是一张混合贴片（奶油车壁 + 青绿腰线 + 亮蓝车窗），
+      // 必须只认亮蓝车窗像素，否则入夜后整车都会被染成暖黄
+      float isGlass = smoothstep(0.14, 0.19, albedo.b - albedo.g);
       vec3 warmWin = mix(vec3(1.0, 0.80, 0.38), vec3(1.0, 0.93, 0.66), albedo.g);
       col = mix(col, warmWin * 1.28, isGlass * uWinGlow);
     }
@@ -5482,6 +5593,7 @@ window.Farm3D = (() => {
     layout(location=4) in float aTag;
     layout(location=5) in float aPart;
     layout(location=6) in vec3 aPivot;
+    layout(location=7) in float aAO;
 
     uniform mat4 uVP;
     uniform mat4 uV;
@@ -5501,6 +5613,7 @@ window.Farm3D = (() => {
     flat out vec2 vTile;
     flat out float vTag;
     out float vViewZ;
+    out float vAO;
 
     vec3 rotZ(vec3 p, float a) { float c = cos(a), s = sin(a); return vec3(p.x*c - p.y*s, p.x*s + p.y*c, p.z); }
     vec3 rotY(vec3 p, float a) { float c = cos(a), s = sin(a); return vec3(p.x*c + p.z*s, p.y, -p.x*s + p.z*c); }
@@ -5598,6 +5711,7 @@ window.Farm3D = (() => {
       vTile = aTile;
       vTag = aTag;
       vViewZ = -vp.z;
+      vAO = aAO;
       gl_Position = uVP * vec4(p, 1.0);
     }`;
 
@@ -5611,9 +5725,12 @@ window.Farm3D = (() => {
     flat in vec2 vTile;
     flat in float vTag;
     in float vViewZ;
+    in float vAO;
 
     uniform sampler2D uAtlas;
     uniform float uTime;
+    uniform sampler2D uGroundAO;
+    uniform vec4 uBoard;
     ${COMMON_LIGHT_GLSL}
 
     layout(location=0) out vec4 outColor;
@@ -5643,7 +5760,7 @@ window.Farm3D = (() => {
         float lit = ndl > 0.28 ? 1.06 : (ndl > -0.14 ? 0.78 : 0.26);
         float rim = pow(1.0 - max(0.0, N.z), 2.2);
         col = col * lit + vec3(0.36, 0.80, 1.0) * rim * (0.45 + 0.45 * max(0.0, ndl + 0.3));
-        outColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+        outColor = vec4(clamp(col * uBright, 0.0, 1.0), 1.0);
         outMeta = vec4(normalize(vVNrm) * 0.5 + 0.5, clamp(vViewZ / 86.0, 0.0, 1.0));
         return;
       }
@@ -5661,7 +5778,7 @@ window.Farm3D = (() => {
         float ndl = dot(N, normalize(vec3(-0.62, 0.44, 0.65)));
         float lit = ndl > 0.22 ? 1.06 : (ndl > -0.18 ? 0.74 : 0.24);
         col *= lit;
-        outColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+        outColor = vec4(clamp(col * uBright, 0.0, 1.0), 1.0);
         outMeta = vec4(normalize(vVNrm) * 0.5 + 0.5, clamp(vViewZ / 86.0, 0.0, 1.0));
         return;
       }
@@ -5698,11 +5815,15 @@ window.Farm3D = (() => {
       }
 
       float ao = 1.0;
-      if (vWPos.y < 0.08 && int(vTag + 0.5) == 1) {
-        if (vWPos.x > -9.6 && vWPos.x < -4.2 && vWPos.z > -8.3 && vWPos.z < -4.0) ao *= 0.68;
-        if (vWPos.x > -4.6 && vWPos.x < -1.9 && vWPos.z > -1.9 && vWPos.z < 0.8) ao *= 0.72;
-        if (length(vWPos.xz - vec2(0.06, -0.57)) < 1.35) ao *= 0.72;
-        if (length(vWPos.xz - vec2(8.0, -3.5)) < 2.8) ao *= 0.74;
+      {
+        bool isDetail = vAO > 1.5;
+        ao = isDetail ? 1.0 : vAO;
+        if (!isDetail) {
+          if (N.y > 0.5 && vWPos.y < 0.06 && vWPos.y > -0.02) {
+            ao *= texture(uGroundAO, (vWPos.xz - uBoard.xy) / uBoard.zw).r;
+          }
+          if (abs(N.y) < 0.5 && vWPos.y > -0.05) ao *= mix(0.74, 1.0, smoothstep(0.0, 0.65, vWPos.y));
+        }
       }
 
       vec3 col = shadeWorld(albedo, vWPos, N, ao, vTag);
@@ -5816,6 +5937,7 @@ window.Farm3D = (() => {
     uniform float uFireStr;
     uniform vec3 uLanternPos;
     uniform float uLanternStr;
+    uniform float uBright;
     layout(location=0) out vec4 outColor;
     layout(location=1) out vec4 outMeta;
     void main() {
@@ -5834,7 +5956,7 @@ window.Farm3D = (() => {
         col += tex.rgb * vec3(1.0, 0.78, 0.38) * (uLanternStr * 0.95 / (1.0 + dL * dL * 0.65));
       }
       // 保留宠物原有像素描边与细节，alpha=0.88 避免二次粗描边糊掉小宠物五官
-      outColor = vec4(col, 0.88);
+      outColor = vec4(col * uBright, 0.88);
       outMeta = vec4(0.5, 0.75, 0.85, clamp(vViewZ / 86.0, 0.0, 1.0));
     }`;
 
@@ -5980,6 +6102,7 @@ window.Farm3D = (() => {
     uniform float uLanternGlow;
     uniform float uStarVis;
     uniform float uTime;
+    uniform float uBright;
 
     out vec4 fragColor;
 
@@ -6009,6 +6132,8 @@ window.Farm3D = (() => {
           sky += vec3(0.96, 0.93, 0.80) * tw * 0.72 * uStarVis;
         }
       }
+      // 天空与场景受光面同步变亮/变暗，场景本体的倍率在 shadeWorld 里按材质标签处理
+      sky = clamp(sky * uBright, 0.0, 1.0);
 
       vec3 col = isBg ? sky : base.rgb;
 
@@ -6055,12 +6180,41 @@ window.Farm3D = (() => {
         float b = bayer4(pxCoord);
         float levels = 20.0;
         col = floor(clamp(col, 0.0, 1.0) * levels + b * 0.85 + 0.5) / levels;
+      } else {
+        col = clamp(col, 0.0, 1.0);
       }
 
       fragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
     }`;
 
     cuboidProg = link(cuboidVS, cuboidFS);
+    // 烘焙光影风格用：把同一批构件沿太阳方向压到地表，形成平面投影阴影
+    const castShadowVS = cuboidVS
+      .replace('uniform mat4 uVP;', 'uniform mat4 uVP;\n    uniform vec3 uSunDir;')
+      .replace('out float vAO;', 'out float vAO;\n    out float vSrcY;')
+      .replace('gl_Position = uVP * vec4(p, 1.0);', `
+      int sTag = int(aTag + 0.5);
+      int sPart = int(aPart + 0.5);
+      if (sTag == 6 || sTag == 7 || sTag == 8 || sPart == 19 || sPart == 20) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+      vSrcY = p.y;
+      vec3 sp = p - uSunDir * (max(p.y - 0.03, 0.0) / max(uSunDir.y, 0.08));
+      vWPos = sp;
+      gl_Position = uVP * vec4(sp, 1.0);`);
+    const castShadowFS = `#version 300 es
+    precision highp float;
+    in vec3 vWPos;
+    in float vSrcY;
+    uniform vec4 uBoard;
+    uniform float uShadowA;
+    layout(location=0) out vec4 outColor;
+    layout(location=1) out vec4 outMeta;
+    void main() {
+      if (vSrcY < 0.06) discard;
+      if (vWPos.x < uBoard.x || vWPos.x > uBoard.x + uBoard.z || vWPos.z < uBoard.y || vWPos.z > uBoard.y + uBoard.w) discard;
+      outColor = vec4(0.09, 0.13, 0.25, uShadowA);
+      outMeta = vec4(0.0);
+    }`;
+    castShadowProg = link(castShadowVS, castShadowFS);
     splatProg = link(splatVS, splatFS);
     petProg = link(petVS, petFS);
     shadowProg = link(shadowVS, shadowFS);
@@ -6114,10 +6268,10 @@ window.Farm3D = (() => {
     metaTex = makeTex();
     depthRb = gl.createRenderbuffer();
     gl.bindRenderbuffer(gl.RENDERBUFFER, depthRb);
-    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, w, h);
+    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH24_STENCIL8, w, h);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, colorTex, 0);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, metaTex, 0);
-    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depthRb);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_STENCIL_ATTACHMENT, gl.RENDERBUFFER, depthRb);
     gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     notifyStats();
@@ -6388,6 +6542,7 @@ window.Farm3D = (() => {
       gl.uniform1f(gl.getUniformLocation(petProg, 'uFireStr'), fireStr);
       gl.uniform3fv(gl.getUniformLocation(petProg, 'uLanternPos'), lanternPos);
       gl.uniform1f(gl.getUniformLocation(petProg, 'uLanternStr'), lanternStr);
+      gl.uniform1f(gl.getUniformLocation(petProg, 'uBright'), cfg.bright);
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, petAtlasTex);
       gl.uniform1i(gl.getUniformLocation(petProg, 'uPetAtlas'), 0);
@@ -6602,13 +6757,14 @@ window.Farm3D = (() => {
       : -40.0;
 
     /* --- Pass 1: 离屏低分辨率像素缓冲 --- */
+    fireStr *= 1.18;
     gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
     gl.viewport(0, 0, lw, lh);
     gl.enable(gl.DEPTH_TEST);
     gl.depthFunc(gl.LESS);
     gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0]);
     gl.clearBufferfv(gl.COLOR, 1, [0.5, 0.5, 1.0, 1.0]);
-    gl.clearBufferfv(gl.DEPTH, 0, [1.0]);
+    gl.clearBufferfi(gl.DEPTH_STENCIL, 0, 1.0, 0);
 
     const applyCommon = prog => {
       gl.uniformMatrix4fv(gl.getUniformLocation(prog, 'uVP'), false, VP);
@@ -6629,6 +6785,7 @@ window.Farm3D = (() => {
       gl.uniform1f(gl.getUniformLocation(prog, 'uSnowMix'), S.snowMix);
       gl.uniform1f(gl.getUniformLocation(prog, 'uFireOn'), live.fireOn ? 1.0 : 0.0);
       gl.uniform1f(gl.getUniformLocation(prog, 'uRainOn'), live.rainOn ? 1.0 : 0.0);
+      gl.uniform1f(gl.getUniformLocation(prog, 'uBright'), cfg.bright);
     };
 
     if (currentSceneId === 'train' && live.trainOn) live.trainScroll += dt * 4.4;
@@ -6645,9 +6802,13 @@ window.Farm3D = (() => {
       gl.uniform1f(gl.getUniformLocation(cuboidProg, 'uScrollX'), scrollX);
       gl.uniform1f(gl.getUniformLocation(cuboidProg, 'uFanOn'), live.fanOn ? 1.0 : 0.0);
       gl.uniform1f(gl.getUniformLocation(cuboidProg, 'uClockOn'), live.clockOn ? 1.0 : 0.0);
+      gl.uniform4f(gl.getUniformLocation(cuboidProg, 'uBoard'), BOARD_MIN_X, BOARD_MIN_Z, BOARD_SIZE, BOARD_SIZE);
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, atlasTex);
       gl.uniform1i(gl.getUniformLocation(cuboidProg, 'uAtlas'), 0);
+      gl.activeTexture(gl.TEXTURE2);
+      gl.bindTexture(gl.TEXTURE_2D, cuboidBatch.groundAoTex);
+      gl.uniform1i(gl.getUniformLocation(cuboidProg, 'uGroundAO'), 2);
       gl.bindVertexArray(cuboidBatch.vao);
       gl.drawArrays(gl.TRIANGLES, 0, cuboidBatch.count);
     } else {
@@ -6660,6 +6821,40 @@ window.Farm3D = (() => {
       gl.uniform1i(gl.getUniformLocation(splatProg, 'uIsOrtho'), isOrtho ? 1 : 0);
       gl.bindVertexArray(splatBatch.vao);
       gl.drawArrays(gl.POINTS, 0, splatBatch.count);
+    }
+
+    // 把全部构件沿太阳方向压到地表，叠一层不重复压暗的平面投影阴影
+    if (L.sunDir[1] > 0.12 && cuboidBatch) {
+      const sunLum = L.sunCol[0] * 0.30 + L.sunCol[1] * 0.50 + L.sunCol[2] * 0.20;
+      const shA = 0.36 * Math.min(1.0, Math.max(0.35, sunLum));
+      gl.useProgram(castShadowProg);
+      gl.uniformMatrix4fv(gl.getUniformLocation(castShadowProg, 'uVP'), false, VP);
+      gl.uniformMatrix4fv(gl.getUniformLocation(castShadowProg, 'uV'), false, V);
+      gl.uniform3fv(gl.getUniformLocation(castShadowProg, 'uSunDir'), L.sunDir);
+      gl.uniform1f(gl.getUniformLocation(castShadowProg, 'uTime'), animTime);
+      gl.uniform1f(gl.getUniformLocation(castShadowProg, 'uFireOn'), live.fireOn ? 1.0 : 0.0);
+      gl.uniform1f(gl.getUniformLocation(castShadowProg, 'uRainOn'), live.rainOn ? 1.0 : 0.0);
+      gl.uniform1f(gl.getUniformLocation(castShadowProg, 'uTrainX'), trainX);
+      gl.uniform1f(gl.getUniformLocation(castShadowProg, 'uClockHour'), live.clock);
+      gl.uniform1f(gl.getUniformLocation(castShadowProg, 'uScrollX'), scrollX);
+      gl.uniform1f(gl.getUniformLocation(castShadowProg, 'uFanOn'), live.fanOn ? 1.0 : 0.0);
+      gl.uniform1f(gl.getUniformLocation(castShadowProg, 'uClockOn'), live.clockOn ? 1.0 : 0.0);
+      gl.uniform4f(gl.getUniformLocation(castShadowProg, 'uBoard'), BOARD_MIN_X, BOARD_MIN_Z, BOARD_SIZE, BOARD_SIZE);
+      gl.uniform1f(gl.getUniformLocation(castShadowProg, 'uShadowA'), shA);
+      gl.enable(gl.BLEND);
+      gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
+      gl.depthMask(false);
+      gl.enable(gl.STENCIL_TEST);
+      gl.stencilFunc(gl.EQUAL, 0, 0xff);
+      gl.stencilOp(gl.KEEP, gl.KEEP, gl.INCR);
+      gl.enable(gl.POLYGON_OFFSET_FILL);
+      gl.polygonOffset(-2.0, -4.0);
+      gl.bindVertexArray(cuboidBatch.vao);
+      gl.drawArrays(gl.TRIANGLES, 0, cuboidBatch.count);
+      gl.disable(gl.POLYGON_OFFSET_FILL);
+      gl.disable(gl.STENCIL_TEST);
+      gl.depthMask(true);
+      gl.disable(gl.BLEND);
     }
 
     // 渲染实时在 3D 庭院行走的全部宠物（含接地柔影与真实 3D 遮挡！）
@@ -6753,6 +6948,7 @@ window.Farm3D = (() => {
     gl.uniform1f(gl.getUniformLocation(postProg, 'uLanternGlow'), clamp01(lanternStr * 0.52));
     gl.uniform1f(gl.getUniformLocation(postProg, 'uStarVis'), L.starVis);
     gl.uniform1f(gl.getUniformLocation(postProg, 'uTime'), animTime);
+    gl.uniform1f(gl.getUniformLocation(postProg, 'uBright'), cfg.bright);
 
     gl.bindVertexArray(emptyVao);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -6885,6 +7081,7 @@ window.Farm3D = (() => {
     },
     setConfig(patch) {
       Object.assign(cfg, patch);
+      cfg.bright = Math.min(1.2, Math.max(0.3, Number(cfg.bright) || 1.0));
       if (patch.cam) {
         if (patch.cam === 'front') { cfg.yaw = 0.0; cfg.pitch = 0.14; cfg.zoom = 1.06; }
         else if (patch.cam === 'iso') { cfg.yaw = -0.46; cfg.pitch = 0.48; cfg.zoom = 1.0; }
