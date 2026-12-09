@@ -843,11 +843,30 @@ html[data-ui-style="glass"] .moment-options {
   -webkit-backdrop-filter: blur(18px) saturate(160%);
 }
 html[data-ui-style="glass"] #themePopover,
+html[data-ui-style="glass"] #festivalPopover,
 html[data-ui-style="glass"] #hint,
 html[data-ui-style="glass"] .recording-picker {
   background: color-mix(in srgb, var(--surface-solid) 72%, transparent);
   backdrop-filter: blur(32px) saturate(190%);
   -webkit-backdrop-filter: blur(32px) saturate(190%);
+}
+html[data-ui-style="glass"] #festivalMenuBtn {
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--inset) 82%, transparent);
+}
+html[data-ui-style="glass"] #festivalMenuBtn:hover,
+html[data-ui-style="glass"] #festivalMenuBtn:has(+ :popover-open) {
+  background: color-mix(in srgb, var(--surface-hover) 86%, transparent);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .32);
+}
+html[data-ui-style="glass"] .festival-sys-row button[aria-pressed="true"] {
+  background: var(--surface-hover); color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 36%, var(--line-soft));
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .10), inset 0 1px 0 rgba(255, 255, 255, .36);
+}
+html[data-ui-style="glass"] .festival-pop-list button[aria-pressed="true"] {
+  background: var(--accent-soft); border-color: var(--accent);
+  box-shadow: 0 2px 8px var(--accent-glow), inset 0 1px 0 rgba(255, 255, 255, .30);
 }
 html[data-ui-style="glass"] #themeModes {
   border-radius: 12px;
@@ -1196,6 +1215,27 @@ html[data-ui-style="journal"] #appUpdateCheck {
   border: 1px solid var(--line); background: var(--surface);
 }
 html[data-ui-style="journal"] #appUpdateCheck:hover { border-color: var(--accent); color: var(--accent); }
+html[data-ui-style="journal"] #festivalMenuBtn {
+  border-radius: 8px; border: 1px solid var(--line); background: var(--surface);
+  box-shadow: 0 1px 3px rgba(45, 26, 12, .08);
+}
+html[data-ui-style="journal"] #festivalMenuBtn:hover,
+html[data-ui-style="journal"] #festivalMenuBtn:has(+ :popover-open) {
+  background: var(--accent-soft); border-color: var(--accent); box-shadow: none;
+}
+html[data-ui-style="journal"] #festivalPopover { border-radius: 14px; border: 1px solid var(--line); }
+html[data-ui-style="journal"] .festival-pop-head { border-bottom: 1px dashed var(--line-strong); }
+html[data-ui-style="journal"] .festival-sys-row button {
+  border-radius: 7px; border: 1px solid var(--line); background: var(--surface);
+}
+html[data-ui-style="journal"] .festival-sys-row button[aria-pressed="true"] {
+  background: var(--accent); color: var(--accent-fg); border-color: var(--accent);
+}
+html[data-ui-style="journal"] .festival-pop-list button { border-radius: 8px; }
+html[data-ui-style="journal"] .festival-pop-list button[aria-pressed="true"] {
+  border-color: var(--accent); background: var(--accent-soft);
+  box-shadow: 0 0 0 1px var(--accent-glow);
+}
 
 /* ==========================================================================
    风格 4：极简悬浮 (data-ui-style="studio") — 克制黑白灰 + 工作室精调风
@@ -1301,7 +1341,27 @@ html[data-ui-style="studio"] .pet {
 html[data-ui-style="studio"] .pet.on { box-shadow: none; }
 html[data-ui-style="studio"] #roam::after,
 html[data-ui-style="studio"] .pet .sw::after { background: var(--accent-fg); }
-html[data-ui-style="studio"] #themePopover { border-radius: 11px; }
+html[data-ui-style="studio"] #themePopover,
+html[data-ui-style="studio"] #festivalPopover { border-radius: 11px; }
+html[data-ui-style="studio"] #festivalMenuBtn {
+  border-radius: 7px; border: 1px solid var(--line); background: transparent;
+}
+html[data-ui-style="studio"] #festivalMenuBtn:hover,
+html[data-ui-style="studio"] #festivalMenuBtn:has(+ :popover-open) {
+  background: var(--surface-hover); border-color: var(--line-strong);
+}
+html[data-ui-style="studio"] .festival-sys-row button {
+  border-radius: 6px; border: 1px solid var(--line); background: transparent;
+}
+html[data-ui-style="studio"] .festival-sys-row button[aria-pressed="true"] {
+  background: var(--accent); color: var(--accent-fg); border-color: var(--accent);
+}
+html[data-ui-style="studio"] .festival-pop-list button { border-radius: 6px; }
+html[data-ui-style="studio"] .festival-pop-list button[aria-pressed="true"] {
+  background: var(--surface); border-color: var(--accent); color: var(--text);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+html[data-ui-style="studio"] .festival-pop-list button[aria-pressed="true"] small { color: var(--muted); opacity: 1; }
 html[data-ui-style="studio"] #themeModes {
   border: 1px solid var(--line); border-radius: 8px; background: var(--inset);
 }
@@ -1517,8 +1577,40 @@ html[data-ui-style="synth"] #roam {
 }
 html[data-ui-style="synth"] .pet .sw::after,
 html[data-ui-style="synth"] #roam::after { border-radius: 2px; }
-html[data-ui-style="synth"] #themePopover {
+html[data-ui-style="synth"] #themePopover,
+html[data-ui-style="synth"] #festivalPopover {
   border-radius: 10px; border: 1.5px solid var(--line-strong);
+}
+html[data-ui-style="synth"] #festivalPopover {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+html[data-ui-style="synth"] #festivalMenuBtn {
+  border-radius: 5px; border: 1px solid var(--line-strong); background: var(--surface);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  box-shadow: var(--synth-key);
+}
+html[data-ui-style="synth"] #festivalMenuBtn:hover,
+html[data-ui-style="synth"] #festivalMenuBtn:has(+ :popover-open) {
+  border-color: var(--accent);
+  box-shadow: var(--synth-key), 0 0 8px var(--accent-glow);
+}
+html[data-ui-style="synth"] .festival-sys-row button {
+  border-radius: 4px; border: 1px solid var(--line-soft); background: var(--surface);
+  box-shadow: var(--synth-key);
+}
+html[data-ui-style="synth"] .festival-sys-row button[aria-pressed="true"] {
+  background: var(--accent); color: #fff; border-color: var(--accent);
+  box-shadow: var(--synth-key);
+}
+html[data-ui-style="synth"] .festival-pop-list button {
+  border-radius: 5px; border: 1px solid transparent;
+}
+html[data-ui-style="synth"] .festival-pop-list button:hover {
+  border-color: var(--line-strong); background: var(--surface-hover);
+}
+html[data-ui-style="synth"] .festival-pop-list button[aria-pressed="true"] {
+  border-color: var(--accent); background: var(--surface-hover);
+  box-shadow: 0 0 0 1px var(--accent), var(--synth-key);
 }
 html[data-ui-style="synth"] .style-option {
   border-radius: 6px; border: 1px solid var(--line-soft);
@@ -1698,8 +1790,36 @@ html[data-ui-style="clay"] #roam { border: 0; box-shadow: var(--clay-in); }
 html[data-ui-style="clay"] .pet:not(.off) .sw,
 html[data-ui-style="clay"] #roam:checked { background: var(--accent-2); }
 html[data-ui-style="clay"] #themePopover,
+html[data-ui-style="clay"] #festivalPopover,
 html[data-ui-style="clay"] #hint,
 html[data-ui-style="clay"] .recording-picker { border: 0; border-radius: 22px; }
+html[data-ui-style="clay"] #festivalMenuBtn {
+  border: 0; border-radius: 12px; background: var(--surface);
+  box-shadow: var(--clay-card);
+}
+html[data-ui-style="clay"] #festivalMenuBtn:hover {
+  background: var(--surface-hover);
+  box-shadow: var(--clay-card), 0 0 0 1.5px var(--accent-glow);
+}
+html[data-ui-style="clay"] #festivalMenuBtn:active,
+html[data-ui-style="clay"] #festivalMenuBtn:has(+ :popover-open) {
+  box-shadow: var(--clay-in);
+}
+html[data-ui-style="clay"] .festival-sys-row button {
+  border: 0; border-radius: 10px; background: var(--surface);
+  box-shadow: var(--clay-card);
+}
+html[data-ui-style="clay"] .festival-sys-row button[aria-pressed="true"] {
+  background: var(--accent); color: var(--accent-fg); box-shadow: var(--clay-btn);
+}
+html[data-ui-style="clay"] .festival-pop-list button { border: 0; border-radius: 12px; }
+html[data-ui-style="clay"] .festival-pop-list button:hover {
+  background: var(--surface-hover); box-shadow: var(--clay-card);
+}
+html[data-ui-style="clay"] .festival-pop-list button[aria-pressed="true"] {
+  background: var(--accent-soft);
+  box-shadow: 0 5px 12px var(--accent-glow), inset 0 3px 5px rgba(255, 255, 255, .55), inset 0 -3px 5px rgba(255, 122, 104, .22);
+}
 html[data-ui-style="clay"] .style-option {
   border: 0; border-radius: 14px; background: var(--surface); box-shadow: var(--clay-card);
 }
@@ -2161,6 +2281,82 @@ html[data-ui-style="clay"] .recipe-pill:active {
   border-color: var(--line-soft); box-shadow: 0 1px 4px rgba(0, 0, 0, .09);
 }
 
+/* 节日装扮单行触发条 + 二级弹出菜单（按全年时间顺序排列，全 14 套主题自适应） */
+#festivalRow { margin-top: 6px; }
+#festivalRow[hidden] { display: none; }
+#festivalMenuBtn {
+  anchor-name: --festival-toggle;
+  width: 100%; min-height: 27px; padding: 3px 8px;
+  display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  border-radius: 9px; border: 1px solid var(--line-soft);
+  background: var(--inset); color: var(--text); font: inherit;
+  cursor: pointer; transition: all .15s var(--ease);
+}
+#festivalMenuBtn:hover {
+  background: var(--surface-hover); border-color: var(--line-strong);
+}
+.festival-label {
+  display: inline-flex; align-items: center; gap: 5px;
+  font-size: 11px; font-weight: 600; color: var(--muted); white-space: nowrap;
+}
+.festival-label .icon { width: 13px; height: 13px; color: var(--accent); flex: none; }
+.festival-current {
+  display: inline-flex; align-items: center; gap: 3px;
+  font-size: 11px; font-weight: 650; color: var(--accent);
+}
+.festival-arrow { width: 12px; height: 12px; color: var(--muted); transform: rotate(-90deg); transition: transform .16s var(--ease); }
+#festivalMenuBtn:has(+ :popover-open) .festival-arrow { transform: rotate(90deg); }
+
+#festivalPopover {
+  position: fixed; inset: auto auto 64px 24px; margin: 0; width: 224px; max-width: calc(100vw - 24px);
+  padding: 9px; border: 1px solid var(--line-strong); border-radius: 14px;
+  background: var(--surface-solid); color: var(--text); box-shadow: var(--popover-shadow);
+}
+#festivalPopover:popover-open { display: grid; gap: 8px; }
+@supports (bottom: anchor(top)) {
+  #festivalPopover {
+    position-anchor: --festival-toggle; inset: auto;
+    bottom: calc(anchor(top) + 6px); right: anchor(right);
+  }
+}
+.festival-pop-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  padding-bottom: 6px; border-bottom: 1px solid var(--line-soft);
+}
+.festival-sys-row {
+  display: inline-grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px;
+}
+.festival-sys-row button {
+  height: 22px; padding: 0 8px; border: 1px solid var(--line-soft); border-radius: 6px;
+  background: var(--surface); color: var(--muted); font: inherit; font-size: 11px; font-weight: 600;
+  cursor: pointer; transition: all .15s var(--ease);
+}
+.festival-sys-row button:hover { color: var(--text); background: var(--surface-hover); }
+.festival-sys-row button[aria-pressed="true"] {
+  background: var(--accent); border-color: var(--accent); color: var(--accent-fg);
+}
+.festival-pop-list {
+  display: grid; gap: 3px;
+}
+.festival-pop-list button {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  width: 100%; min-height: 28px; padding: 0 9px;
+  border: 1px solid transparent; border-radius: 8px;
+  background: transparent; color: var(--text); font: inherit; font-size: 11.5px; font-weight: 600;
+  cursor: pointer; text-align: left; transition: all .15s var(--ease);
+}
+.festival-pop-list button:hover {
+  background: var(--surface-hover); border-color: var(--line-soft);
+}
+.festival-pop-list button[aria-pressed="true"] {
+  background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  color: var(--accent);
+}
+.fest-item-name { display: inline-flex; align-items: center; gap: 6px; }
+.fest-item-name em { font-style: normal; font-size: 13px; line-height: 1; }
+.festival-pop-list small { font-size: 10.5px; font-weight: 500; color: var(--muted); }
+.festival-pop-list button[aria-pressed="true"] small { color: var(--accent); opacity: .85; }
+
 /* 双耳立体声场切换 + 混音器实时声像条 */
 #spatialRow {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
@@ -2440,7 +2636,45 @@ html[data-ui-style="clay"] #toast {
 
 /* 特殊主题适配：像素 / 工业合成器 / 软陶 */
 html[data-ui-style="pixel"] #recipePopover,
-html[data-ui-style="pixel"] #sharePopover { border-radius: 6px; border: 2.5px solid var(--line); }
+html[data-ui-style="pixel"] #sharePopover,
+html[data-ui-style="pixel"] #festivalPopover { border-radius: 6px; border: 2.5px solid var(--line); }
+html[data-ui-style="pixel"] #festivalMenuBtn {
+  border-radius: 5px; border: 2px solid var(--line); background: var(--surface);
+  box-shadow: 2px 2px 0 var(--pixel-shadow);
+}
+html[data-ui-style="pixel"] #festivalMenuBtn:hover {
+  border-color: var(--accent); background: var(--surface-hover);
+  box-shadow: 2px 2px 0 var(--pixel-shadow);
+}
+html[data-ui-style="pixel"] #festivalMenuBtn:active,
+html[data-ui-style="pixel"] #festivalMenuBtn:has(+ :popover-open) {
+  background: var(--accent-soft); border-color: var(--line);
+  box-shadow: inset 1px 1px 0 var(--pixel-shadow);
+}
+html[data-ui-style="pixel"] .festival-pop-head { border-bottom: 2px solid var(--line-soft); }
+html[data-ui-style="pixel"] .festival-sys-row button {
+  border-radius: 4px; border: 2px solid var(--line-soft); background: var(--surface);
+}
+html[data-ui-style="pixel"] .festival-sys-row button:hover {
+  border-color: var(--line); background: var(--surface-hover);
+}
+html[data-ui-style="pixel"] .festival-sys-row button[aria-pressed="true"] {
+  border-color: var(--line); background: var(--accent); color: var(--accent-fg);
+  box-shadow: 2px 2px 0 var(--pixel-shadow);
+}
+html[data-ui-style="pixel"] .festival-pop-list button {
+  border-radius: 4px; border: 2px solid transparent;
+}
+html[data-ui-style="pixel"] .festival-pop-list button:hover {
+  border-color: var(--line-soft); background: var(--surface-hover);
+}
+html[data-ui-style="pixel"] .festival-pop-list button[aria-pressed="true"] {
+  border-color: var(--line); background: var(--accent-soft);
+  box-shadow: 2px 2px 0 var(--pixel-shadow);
+}
+html[data-ui-style="pixel"] .festival-pop-list small {
+  font-family: ui-monospace, SFMono-Regular, monospace;
+}
 html[data-ui-style="pixel"] .recipe-pill,
 html[data-ui-style="pixel"] .preset-card,
 html[data-ui-style="pixel"] .toy-btn,
@@ -2490,6 +2724,7 @@ html[data-ui-style="retro98"] #panel,
 html[data-ui-style="retro98"] #themePopover,
 html[data-ui-style="retro98"] #recipePopover,
 html[data-ui-style="retro98"] #sharePopover,
+html[data-ui-style="retro98"] #festivalPopover,
 html[data-ui-style="retro98"] #hint,
 html[data-ui-style="retro98"] .recording-picker,
 html[data-ui-style="retro98"] #uiTooltip,
@@ -2537,6 +2772,8 @@ html[data-ui-style="retro98"] .bulk-switch {
 }
 html[data-ui-style="retro98"] .sidebar-tabs .bar-button,
 html[data-ui-style="retro98"] .recipe-pill,
+html[data-ui-style="retro98"] #festivalMenuBtn,
+html[data-ui-style="retro98"] .festival-sys-row button,
 html[data-ui-style="retro98"] #mode button,
 html[data-ui-style="retro98"] #clockMode button,
 html[data-ui-style="retro98"] #spatialMode button,
@@ -2577,8 +2814,27 @@ html[data-ui-style="retro98"] .bulk-switch button[aria-pressed="true"],
 html[data-ui-style="retro98"] .toy-btn[aria-pressed="true"],
 html[data-ui-style="retro98"] .toy-dock-btn[aria-pressed="true"],
 html[data-ui-style="retro98"] #appUpdateCheck:active,
-html[data-ui-style="retro98"] .recipe-pill:active {
+html[data-ui-style="retro98"] .recipe-pill:active,
+html[data-ui-style="retro98"] #festivalMenuBtn:active,
+html[data-ui-style="retro98"] #festivalMenuBtn:has(+ :popover-open),
+html[data-ui-style="retro98"] .festival-sys-row button[aria-pressed="true"] {
   background: var(--inset); color: var(--accent); box-shadow: var(--bevel-in);
+}
+html[data-ui-style="retro98"] .festival-pop-head { border-bottom: 1px solid var(--line-soft); }
+html[data-ui-style="retro98"] .festival-pop-list button { border: 0; border-radius: 1px; }
+html[data-ui-style="retro98"] .festival-pop-list button:hover {
+  background: var(--accent); color: var(--accent-fg);
+}
+html[data-ui-style="retro98"] .festival-pop-list button:hover small { color: var(--accent-fg); opacity: .9; }
+html[data-ui-style="retro98"] .festival-pop-list button[aria-pressed="true"] {
+  background: var(--inset); color: var(--accent);
+  box-shadow: var(--bevel-in), inset 0 0 0 1px var(--accent);
+}
+html[data-ui-style="retro98"] .festival-pop-list button[aria-pressed="true"]:hover {
+  background: var(--accent); color: var(--accent-fg); box-shadow: none;
+}
+html[data-ui-style="retro98"] .festival-pop-list button[aria-pressed="true"]:hover small {
+  color: var(--accent-fg); opacity: .9;
 }
 html[data-ui-style="retro98"] .style-option[aria-pressed="true"] {
   background: var(--inset); color: var(--text);
@@ -2676,8 +2932,22 @@ html[data-ui-style="washi"] .sidebar-tabs .bar-button { border-radius: 2px; bord
 html[data-ui-style="washi"] .sidebar-tabs [aria-selected="true"] {
   background: transparent; color: var(--accent); border-bottom-color: var(--accent); box-shadow: none;
 }
-html[data-ui-style="washi"] .recipe-pill { border-radius: 2px; background: var(--surface); border: 1px solid var(--line); }
-html[data-ui-style="washi"] .recipe-pill:hover { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); box-shadow: none; }
+html[data-ui-style="washi"] .recipe-pill,
+html[data-ui-style="washi"] #festivalMenuBtn { border-radius: 2px; background: var(--surface); border: 1px solid var(--line); }
+html[data-ui-style="washi"] .recipe-pill:hover,
+html[data-ui-style="washi"] #festivalMenuBtn:hover,
+html[data-ui-style="washi"] #festivalMenuBtn:has(+ :popover-open) { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); box-shadow: none; }
+html[data-ui-style="washi"] .festival-pop-head { border-bottom: 1px solid var(--line); }
+html[data-ui-style="washi"] .festival-sys-row button {
+  border-radius: 2px; border: 1px solid var(--line); background: var(--surface);
+}
+html[data-ui-style="washi"] .festival-sys-row button[aria-pressed="true"] {
+  background: var(--accent); color: var(--accent-fg); border-color: var(--accent);
+}
+html[data-ui-style="washi"] .festival-pop-list button { border-radius: 2px; }
+html[data-ui-style="washi"] .festival-pop-list button[aria-pressed="true"] {
+  border-color: var(--accent); background: var(--accent-soft); box-shadow: 0 0 0 1px var(--accent);
+}
 html[data-ui-style="washi"] #tabs button { border-radius: 3px; border: 1px solid var(--line); box-shadow: none; }
 html[data-ui-style="washi"] #tabs button.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 html[data-ui-style="washi"] #tabs button.on span::after { border-radius: 1px; }
@@ -2728,7 +2998,8 @@ html[data-ui-style="washi"] #toyTray,
 html[data-ui-style="washi"] #decorTray,
 html[data-ui-style="washi"] #themePopover,
 html[data-ui-style="washi"] #recipePopover,
-html[data-ui-style="washi"] #sharePopover {
+html[data-ui-style="washi"] #sharePopover,
+html[data-ui-style="washi"] #festivalPopover {
   border-radius: 3px; border: 1px solid var(--line);
   font-family: "Noto Serif SC", "Songti SC", Georgia, serif;
 }
@@ -2816,8 +3087,27 @@ html[data-ui-style="crt"] #appUpdateCheck {
   border: 1px solid var(--line); background: var(--surface);
 }
 html[data-ui-style="crt"] #appUpdateCheck:hover { border-color: var(--accent); color: var(--accent); box-shadow: 0 0 8px var(--accent-glow); }
-html[data-ui-style="crt"] .recipe-pill { border-radius: 4px; border: 1px solid var(--line); }
-html[data-ui-style="crt"] .recipe-pill:hover { border-color: var(--accent); box-shadow: 0 0 10px var(--accent-glow); }
+html[data-ui-style="crt"] .recipe-pill,
+html[data-ui-style="crt"] #festivalMenuBtn { border-radius: 4px; border: 1px solid var(--line); background: var(--surface); }
+html[data-ui-style="crt"] .recipe-pill:hover,
+html[data-ui-style="crt"] #festivalMenuBtn:hover,
+html[data-ui-style="crt"] #festivalMenuBtn:has(+ :popover-open) { border-color: var(--accent); box-shadow: 0 0 10px var(--accent-glow); }
+html[data-ui-style="crt"] .festival-pop-head { border-bottom: 1px solid var(--line); }
+html[data-ui-style="crt"] .festival-sys-row button {
+  border-radius: 3px; border: 1px solid var(--line); background: var(--surface);
+}
+html[data-ui-style="crt"] .festival-sys-row button[aria-pressed="true"] {
+  background: var(--accent); color: var(--accent-fg); border-color: var(--accent);
+  box-shadow: 0 0 10px var(--accent-glow);
+}
+html[data-ui-style="crt"] .festival-pop-list button { border-radius: 3px; }
+html[data-ui-style="crt"] .festival-pop-list button:hover {
+  border-color: var(--accent); background: var(--accent-soft);
+}
+html[data-ui-style="crt"] .festival-pop-list button[aria-pressed="true"] {
+  border-color: var(--accent); background: var(--accent-soft);
+  box-shadow: 0 0 10px var(--accent-glow);
+}
 html[data-ui-style="crt"] #tabs button { border-radius: 4px; border: 1.5px solid var(--line); }
 html[data-ui-style="crt"] #tabs button.on { border-color: var(--accent); box-shadow: 0 0 12px var(--accent-glow); }
 html[data-ui-style="crt"] #clockDial,
@@ -2847,7 +3137,8 @@ html[data-ui-style="crt"] #toyTray,
 html[data-ui-style="crt"] #decorTray,
 html[data-ui-style="crt"] #themePopover,
 html[data-ui-style="crt"] #recipePopover,
-html[data-ui-style="crt"] #sharePopover {
+html[data-ui-style="crt"] #sharePopover,
+html[data-ui-style="crt"] #festivalPopover {
   border-radius: 4px; border: 1.5px solid var(--line-strong);
   box-shadow: 0 0 12px var(--accent-glow);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -2959,6 +3250,42 @@ html[data-ui-style="brutal"] #shuffleButton .icon { color: #141414; }
 html[data-ui-style="brutal"] .recipe-pill:hover {
   filter: brightness(1.06); box-shadow: 3px 3px 0 var(--brutal-shadow);
 }
+html[data-ui-style="brutal"] #festivalMenuBtn {
+  border: 2px solid var(--line); border-radius: 8px; background: var(--surface);
+  font-weight: 750; box-shadow: 2px 2px 0 var(--brutal-shadow);
+}
+html[data-ui-style="brutal"] #festivalMenuBtn:hover,
+html[data-ui-style="brutal"] #festivalMenuBtn:has(+ :popover-open) {
+  background: var(--brutal-yellow); color: #141414; box-shadow: 3px 3px 0 var(--brutal-shadow);
+}
+html[data-ui-style="brutal"] #festivalMenuBtn:hover .festival-label,
+html[data-ui-style="brutal"] #festivalMenuBtn:hover .festival-current,
+html[data-ui-style="brutal"] #festivalMenuBtn:hover .festival-arrow,
+html[data-ui-style="brutal"] #festivalMenuBtn:has(+ :popover-open) .festival-label,
+html[data-ui-style="brutal"] #festivalMenuBtn:has(+ :popover-open) .festival-current,
+html[data-ui-style="brutal"] #festivalMenuBtn:has(+ :popover-open) .festival-arrow {
+  color: #141414;
+}
+html[data-ui-style="brutal"] .festival-pop-head { border-bottom: 2px solid var(--line); }
+html[data-ui-style="brutal"] .festival-sys-row button {
+  border: 2px solid var(--line); border-radius: 7px; background: var(--surface); font-weight: 750;
+}
+html[data-ui-style="brutal"] .festival-sys-row button[aria-pressed="true"] {
+  background: var(--brutal-yellow); color: #141414; border-color: var(--line); font-weight: 800;
+}
+html[data-ui-style="brutal"] .festival-pop-list button {
+  border: 2px solid transparent; border-radius: 8px; font-weight: 700;
+}
+html[data-ui-style="brutal"] .festival-pop-list button:hover {
+  background: var(--surface-hover); border-color: var(--line);
+}
+html[data-ui-style="brutal"] .festival-pop-list button[aria-pressed="true"] {
+  background: var(--brutal-yellow); color: #141414; border-color: var(--line);
+  box-shadow: 2px 2px 0 var(--brutal-shadow);
+}
+html[data-ui-style="brutal"] .festival-pop-list button[aria-pressed="true"] small {
+  color: rgba(20, 20, 20, .74); opacity: 1;
+}
 html[data-ui-style="brutal"] #tabs button {
   border: 2px solid var(--line); border-radius: 10px; box-shadow: 3px 3px 0 var(--brutal-shadow);
 }
@@ -2989,6 +3316,7 @@ html[data-ui-style="brutal"] #decorTray,
 html[data-ui-style="brutal"] #themePopover,
 html[data-ui-style="brutal"] #recipePopover,
 html[data-ui-style="brutal"] #sharePopover,
+html[data-ui-style="brutal"] #festivalPopover,
 html[data-ui-style="brutal"] #gate .card,
 html[data-ui-style="brutal"] #enter {
   border: 2.5px solid var(--line); border-radius: 10px; box-shadow: 4px 4px 0 var(--brutal-shadow);
@@ -3036,6 +3364,7 @@ html[data-ui-style="blueprint"] #panel,
 html[data-ui-style="blueprint"] #themePopover,
 html[data-ui-style="blueprint"] #recipePopover,
 html[data-ui-style="blueprint"] #sharePopover,
+html[data-ui-style="blueprint"] #festivalPopover,
 html[data-ui-style="blueprint"] #view3dPanel,
 html[data-ui-style="blueprint"] #gate .card,
 html[data-ui-style="blueprint"] #appUpdateDialog {
@@ -3124,13 +3453,33 @@ html[data-ui-style="blueprint"] .style-option[aria-pressed="true"] {
   border-color: var(--accent); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent);
 }
 html[data-ui-style="blueprint"] #appUpdateCheck,
-html[data-ui-style="blueprint"] .recipe-pill {
+html[data-ui-style="blueprint"] .recipe-pill,
+html[data-ui-style="blueprint"] #festivalMenuBtn {
   border-radius: 2px; border: 1px solid var(--line); background: var(--surface);
 }
 html[data-ui-style="blueprint"] #appUpdateCheck { min-height: 28px; padding: 0 8px; }
 html[data-ui-style="blueprint"] #appUpdateCheck:hover,
-html[data-ui-style="blueprint"] .recipe-pill:hover {
+html[data-ui-style="blueprint"] .recipe-pill:hover,
+html[data-ui-style="blueprint"] #festivalMenuBtn:hover,
+html[data-ui-style="blueprint"] #festivalMenuBtn:has(+ :popover-open) {
   border-color: var(--accent); color: var(--accent); background: var(--accent-soft);
+}
+html[data-ui-style="blueprint"] .festival-pop-head { border-bottom: 1px dashed var(--line-soft); }
+html[data-ui-style="blueprint"] .festival-sys-row button {
+  border-radius: 1px; border: 1px solid var(--line-soft); background: var(--surface);
+}
+html[data-ui-style="blueprint"] .festival-sys-row button[aria-pressed="true"] {
+  background: var(--line); color: var(--panel); border-color: var(--line); font-weight: 700;
+}
+html[data-ui-style="blueprint"] .festival-pop-list button {
+  border-radius: 2px; border: 1px solid transparent;
+}
+html[data-ui-style="blueprint"] .festival-pop-list button:hover {
+  border-color: var(--line); background: var(--surface);
+}
+html[data-ui-style="blueprint"] .festival-pop-list button[aria-pressed="true"] {
+  border-color: var(--accent); background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 html[data-ui-style="blueprint"] #tabs button {
   border-radius: 2px; border: 1px solid var(--line); box-shadow: none;
@@ -3248,6 +3597,8 @@ html[data-ui-style="aero"] .scene-badge {
 }
 html[data-ui-style="aero"] .master-volume,
 html[data-ui-style="aero"] .recipe-pill,
+html[data-ui-style="aero"] #festivalMenuBtn,
+html[data-ui-style="aero"] .festival-sys-row button,
 html[data-ui-style="aero"] #appUpdateCheck,
 html[data-ui-style="aero"] #immersiveToggle,
 html[data-ui-style="aero"] #view3dToggle,
@@ -3301,10 +3652,23 @@ html[data-ui-style="aero"] #view3dToggle[aria-pressed="true"],
 html[data-ui-style="aero"] #view3dPanelToggle[aria-expanded="true"],
 html[data-ui-style="aero"] .v3d-seg button[aria-pressed="true"],
 html[data-ui-style="aero"] .v3d-toggles button[aria-pressed="true"],
+html[data-ui-style="aero"] .festival-sys-row button[aria-pressed="true"],
+html[data-ui-style="aero"] .festival-pop-list button[aria-pressed="true"],
 html[data-ui-style="aero"] #enter {
   background: var(--aero-gem); color: #ffffff; border-color: var(--line-strong);
   text-shadow: 0 -1px 0 rgba(0, 48, 102, .42);
   box-shadow: 0 3px 11px var(--accent-glow), inset 0 1px 1px rgba(255, 255, 255, .86);
+}
+html[data-ui-style="aero"] #festivalMenuBtn:has(+ :popover-open) {
+  border-color: var(--accent);
+  box-shadow: 0 3px 10px var(--accent-glow), inset 0 1px 1px rgba(255, 255, 255, .85);
+}
+html[data-ui-style="aero"] .festival-pop-list button { border-radius: 12px; }
+html[data-ui-style="aero"] .festival-pop-list button:not([aria-pressed="true"]):hover {
+  background: var(--aero-pill); border-color: var(--line);
+}
+html[data-ui-style="aero"] .festival-pop-list button[aria-pressed="true"] small {
+  color: rgba(255, 255, 255, .90); opacity: 1;
 }
 html[data-ui-style="aero"] #view3dToggle[aria-pressed="true"] .icon,
 html[data-ui-style="aero"] #view3dPanelToggle[aria-expanded="true"] .icon { color: #ffffff; }
@@ -3373,6 +3737,7 @@ html[data-ui-style="aero"] #seasonDial {
 html[data-ui-style="aero"] #themePopover,
 html[data-ui-style="aero"] #recipePopover,
 html[data-ui-style="aero"] #sharePopover,
+html[data-ui-style="aero"] #festivalPopover,
 html[data-ui-style="aero"] #view3dPanel,
 html[data-ui-style="aero"] #hint,
 html[data-ui-style="aero"] .recording-picker,
@@ -3424,6 +3789,7 @@ html[data-ui-style="fairy"] #panel,
 html[data-ui-style="fairy"] #themePopover,
 html[data-ui-style="fairy"] #recipePopover,
 html[data-ui-style="fairy"] #sharePopover,
+html[data-ui-style="fairy"] #festivalPopover,
 html[data-ui-style="fairy"] #view3dPanel,
 html[data-ui-style="fairy"] #gate .card,
 html[data-ui-style="fairy"] #appUpdateDialog {
@@ -3537,13 +3903,45 @@ html[data-ui-style="fairy"] .style-option[aria-pressed="true"] {
   box-shadow: 2.5px 2.5px 0 var(--accent);
 }
 html[data-ui-style="fairy"] #appUpdateCheck,
-html[data-ui-style="fairy"] .recipe-pill {
+html[data-ui-style="fairy"] .recipe-pill,
+html[data-ui-style="fairy"] #festivalMenuBtn {
   border: 2px solid var(--line); border-radius: 999px; background: var(--surface);
   box-shadow: 2.5px 2.5px 0 var(--fairy-shadow); font-weight: 700;
 }
 html[data-ui-style="fairy"] #appUpdateCheck { min-height: 28px; padding: 0 10px; }
 html[data-ui-style="fairy"] #appUpdateCheck:hover,
-html[data-ui-style="fairy"] .recipe-pill:hover { background: var(--fairy-yellow); color: #5a3d36; }
+html[data-ui-style="fairy"] .recipe-pill:hover,
+html[data-ui-style="fairy"] #festivalMenuBtn:hover,
+html[data-ui-style="fairy"] #festivalMenuBtn:has(+ :popover-open) { background: var(--fairy-yellow); color: #5a3d36; }
+html[data-ui-style="fairy"] #festivalMenuBtn:hover .festival-label,
+html[data-ui-style="fairy"] #festivalMenuBtn:hover .festival-current,
+html[data-ui-style="fairy"] #festivalMenuBtn:hover .festival-arrow,
+html[data-ui-style="fairy"] #festivalMenuBtn:has(+ :popover-open) .festival-label,
+html[data-ui-style="fairy"] #festivalMenuBtn:has(+ :popover-open) .festival-current,
+html[data-ui-style="fairy"] #festivalMenuBtn:has(+ :popover-open) .festival-arrow { color: #5a3d36; }
+html[data-ui-style="fairy"] .festival-pop-head { border-bottom: 2px dashed var(--line-soft); }
+html[data-ui-style="fairy"] .festival-sys-row button {
+  border: 2px solid var(--line); border-radius: 999px; background: var(--surface);
+}
+html[data-ui-style="fairy"] .festival-sys-row button[aria-pressed="true"] {
+  background: linear-gradient(135deg, var(--fairy-yellow), color-mix(in srgb, var(--accent) 55%, var(--fairy-yellow)));
+  color: #4f2f28; border-color: var(--line); font-weight: 700;
+  box-shadow: 2px 2px 0 var(--fairy-shadow);
+}
+html[data-ui-style="fairy"][data-theme="dark"] .festival-sys-row button[aria-pressed="true"] {
+  background: linear-gradient(135deg, var(--fairy-yellow), var(--accent));
+  color: #26193b;
+}
+html[data-ui-style="fairy"] .festival-pop-list button {
+  border: 2px solid transparent; border-radius: 14px 11px 15px 12px;
+}
+html[data-ui-style="fairy"] .festival-pop-list button:hover {
+  border-color: var(--line); background: var(--surface);
+}
+html[data-ui-style="fairy"] .festival-pop-list button[aria-pressed="true"] {
+  border-color: var(--line); background: var(--accent-soft);
+  box-shadow: 2.5px 2.5px 0 var(--accent);
+}
 html[data-ui-style="fairy"] #tabs button {
   border: 2px solid var(--line); border-radius: 16px 13px 17px 14px;
   box-shadow: 3px 3px 0 var(--fairy-shadow);
@@ -3640,6 +4038,7 @@ html[data-ui-style="chalk"] #panel,
 html[data-ui-style="chalk"] #themePopover,
 html[data-ui-style="chalk"] #recipePopover,
 html[data-ui-style="chalk"] #sharePopover,
+html[data-ui-style="chalk"] #festivalPopover,
 html[data-ui-style="chalk"] #view3dPanel,
 html[data-ui-style="chalk"] #gate .card,
 html[data-ui-style="chalk"] #appUpdateDialog {
@@ -3655,6 +4054,7 @@ html[data-ui-style="chalk"][data-theme="dark"] #panel,
 html[data-ui-style="chalk"][data-theme="dark"] #themePopover,
 html[data-ui-style="chalk"][data-theme="dark"] #recipePopover,
 html[data-ui-style="chalk"][data-theme="dark"] #sharePopover,
+html[data-ui-style="chalk"][data-theme="dark"] #festivalPopover,
 html[data-ui-style="chalk"][data-theme="dark"] #view3dPanel,
 html[data-ui-style="chalk"][data-theme="dark"] #gate .card {
   border-style: dashed;
@@ -3730,13 +4130,38 @@ html[data-ui-style="chalk"] .style-option[aria-pressed="true"] {
   border: 1.8px solid var(--accent); background: var(--accent-soft); box-shadow: none;
 }
 html[data-ui-style="chalk"] #appUpdateCheck,
-html[data-ui-style="chalk"] .recipe-pill {
+html[data-ui-style="chalk"] .recipe-pill,
+html[data-ui-style="chalk"] #festivalMenuBtn {
   border: 1.8px solid var(--line); background: var(--surface);
   border-radius: 12px 5px 10px 7px / 6px 10px 5px 12px;
 }
 html[data-ui-style="chalk"] #appUpdateCheck { min-height: 28px; padding: 0 9px; }
 html[data-ui-style="chalk"] #appUpdateCheck:hover,
-html[data-ui-style="chalk"] .recipe-pill:hover { background: var(--accent-soft); border-color: var(--accent); }
+html[data-ui-style="chalk"] .recipe-pill:hover,
+html[data-ui-style="chalk"] #festivalMenuBtn:hover,
+html[data-ui-style="chalk"] #festivalMenuBtn:has(+ :popover-open) { background: var(--accent-soft); border-color: var(--accent); }
+html[data-ui-style="chalk"] .festival-pop-head { border-bottom: 1.6px dashed var(--line-soft); }
+html[data-ui-style="chalk"] .festival-sys-row button {
+  border: 1.6px solid var(--line); background: var(--surface);
+  border-radius: 10px 5px 11px 6px / 6px 11px 5px 10px;
+}
+html[data-ui-style="chalk"] .festival-sys-row button[aria-pressed="true"] {
+  background: var(--accent-soft); color: var(--text);
+  border: 1.8px solid var(--accent); font-weight: 700;
+}
+html[data-ui-style="chalk"] .festival-pop-list button {
+  border: 1.6px solid transparent;
+  border-radius: 11px 5px 10px 6px / 6px 10px 5px 11px;
+}
+html[data-ui-style="chalk"] .festival-pop-list button:hover {
+  border-color: var(--line-soft); background: var(--surface-hover);
+}
+html[data-ui-style="chalk"] .festival-pop-list button[aria-pressed="true"] {
+  border: 1.8px solid var(--accent); background: var(--accent-soft); color: var(--text);
+}
+html[data-ui-style="chalk"] .festival-pop-list button[aria-pressed="true"] small {
+  color: var(--text); opacity: .78;
+}
 html[data-ui-style="chalk"] #tabs button {
   border: 1.8px solid var(--line);
   border-radius: 12px 5px 11px 7px / 6px 11px 5px 12px; box-shadow: none;

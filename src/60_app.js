@@ -458,6 +458,7 @@ function loadScene(id) {
   clockDial.hidden = !scene.daynight;
   if (typeof clockModeEl !== 'undefined' && clockModeEl) clockModeEl.hidden = !scene.daynight;
   seasonDial.hidden = !scene.seasons;
+  if (typeof syncFestivalUi === 'function') syncFestivalUi();
   if (state.clockMode === 'realtime' && scene.daynight) setClock(realClockHour());
   else if(scene.defaultClock!==undefined)setClock(sceneClocks[id]??scene.defaultClock);
   else if(previous?.defaultClock!==undefined&&sharedSceneClock!==undefined)setClock(sharedSceneClock);
@@ -694,6 +695,10 @@ function hitTest(x, y, forHover = false) {
   }
   for (const action of scene.actions || []) {
     if (inside && action.hit(pixelX, pixelY, fx)) return { action };
+  }
+  if (inside && typeof hitFestivalAction === 'function') {
+    const festAct = hitFestivalAction(pixelX, pixelY);
+    if (festAct) return { action: festAct };
   }
   if (inside) for (const animal of fx.animals) {
     if (hitSceneAnimal(animal, pixelX, pixelY, fx)) return { action: animal.action };
@@ -1157,6 +1162,7 @@ function update(dt) {
   updatePetSocial(dt);
   updateToyEffects(dt);
   updateDecors(dt);
+  if (typeof updateFestival === 'function') updateFestival(dt);
   if (fx.farm) updateFarmWorm(dt, itemById.hen, fx.farm.worm);
   pets.forEach((p, i) => {
     updatePet(p, i, dt);
@@ -1561,6 +1567,7 @@ function drawPetSprite(g, p) {
   drawPetWindDetail(g,p,img);
   drawPetInteractionAccessory(g,p,img);
   scene.petGear?.(g, p, img);
+  if (typeof drawPetFestivalGear === 'function') drawPetFestivalGear(g, p, img, f);
   g.restore();
 }
 function drawPet(p) {
@@ -1639,6 +1646,7 @@ function render() {
     if (scene.paintClouds) scene.paintClouds(sg, time, dn, cloudCover ?? 0);
     else if(scene.weatherProfile?.wet&&cloudCover>.02)FARM.paintClouds(sg,time,dn,cloudCover);
     drawWeatherThunder(sg,scene,itemById.thunder?.flashT??0);
+    if (typeof drawFestivalSkyFireworks === 'function') drawFestivalSkyFireworks(sg, dn);
     sg.globalCompositeOperation = 'destination-out';
     sg.drawImage(skyMask.c, 0, 0);
     if (fx.farm) sg.drawImage(fx.farm.seasonTreeMask.image, 0, 0);
@@ -1663,6 +1671,7 @@ function render() {
   }
   if(scene===CABIN||scene===GLASS_HALL)drawWeatherWindow(ctx,scene,fx,dn,time);
   drawOverlay('back');
+  if (typeof drawFarmFestivalDecor === 'function') drawFarmFestivalDecor(ctx, time, dn);
   drawWeatherSurfaces(ctx,scene,fx,time);
   paintSceneMoment(ctx,'back');
   if (scene===POND) drawPondSeasonSnow(ctx,dn);
@@ -1800,10 +1809,12 @@ function render() {
   const nightK = dn ? Math.max(dn.dark * (scene.nightMax ?? 0.5), scene.indoor ? 0.16 : 0) : scene.night;
   drawLights(ctx, scene, time, itemById, nightK, dn ? dn.lit : 1, fx);
   drawDecorGlows(ctx, nightK);
+  if (typeof drawFestivalGlows === 'function') drawFestivalGlows(ctx, nightK);
   scene.environment?.glow?.(ctx, fx, itemById, time, dn);
   if (fx.farm && dn.season.winter < .60) drawFarmFireflies(ctx, fx.farm.yard, time);
   drawToyWishesAndHearts(ctx);
   drawDecorParticles(ctx);
+  if (typeof drawFestivalParticles === 'function') drawFestivalParticles(ctx);
   if (state.decor && pointerInStage) drawDecorGhost(ctx, state.decor, state.px, state.py);
   if (hover && !dragPet) drawHoverOutline(ctx, hover);
   if (dragPet && moved) {
@@ -2133,6 +2144,51 @@ document.querySelectorAll('#clockMode button').forEach(b => b.addEventListener('
   showToast(tipMap[b.dataset.clockMode]);
 }));
 setClockMode(state.clockMode, false);
+const festivalRowEl = document.getElementById('festivalRow');
+const festivalPopoverEl = document.getElementById('festivalPopover');
+const festivalCurrentLabelEl = document.getElementById('festivalCurrentLabel');
+function syncFestivalUi() {
+  if (!festivalRowEl) return;
+  const supported = typeof sceneSupportsFestival === 'function' && sceneSupportsFestival(scene?.id);
+  festivalRowEl.hidden = !supported;
+  if (!supported && festivalPopoverEl?.matches(':popover-open')) {
+    try { festivalPopoverEl.hidePopover(); } catch (e) {}
+  }
+  const mode = typeof festivalState !== 'undefined' ? festivalState.mode : 'auto';
+  festivalPopoverEl?.querySelectorAll('button[data-festival-mode]').forEach(b => {
+    b.setAttribute('aria-pressed', String(b.dataset.festivalMode === mode));
+  });
+  if (festivalCurrentLabelEl) {
+    const def = typeof FESTIVAL_BY_ID !== 'undefined' ? FESTIVAL_BY_ID[mode] : null;
+    if (mode === 'auto') {
+      const act = typeof activeSceneFestival === 'function' ? activeSceneFestival() : 'none';
+      const adef = FESTIVAL_BY_ID?.[act];
+      festivalCurrentLabelEl.textContent = adef ? `自动 · ${adef.name}` : '自动';
+    } else if (mode === 'off') {
+      festivalCurrentLabelEl.textContent = '已关闭';
+    } else if (def) {
+      festivalCurrentLabelEl.textContent = `${def.icon} ${def.name}`;
+    }
+  }
+}
+festivalPopoverEl?.addEventListener('click', e => {
+  const b = e.target.closest('button[data-festival-mode]');
+  if (!b || typeof setFestivalMode !== 'function') return;
+  const m = b.dataset.festivalMode;
+  setFestivalMode(m, true);
+  if (typeof syncFarm3dLive === 'function') syncFarm3dLive();
+  const def = typeof FESTIVAL_BY_ID !== 'undefined' ? FESTIVAL_BY_ID[m] : null;
+  if (m === 'auto') {
+    const act = activeSceneFestival();
+    const adef = FESTIVAL_BY_ID?.[act];
+    showToast(adef ? `${adef.icon} 节日装扮已设为自动（当前：${adef.name}）` : '🗓️ 节日装扮已设为自动（逢佳节自动换装）');
+  } else if (m === 'off') {
+    showToast('已关闭节日装扮');
+  } else if (def) {
+    showToast(`${def.icon} 已切换「${def.name}装扮」· ${def.tip.split('、').slice(-2).join('、')}`);
+  }
+});
+syncFestivalUi();
 function clockDelta(minutes) {
   const half = dayMinutes / 2;
   return ((minutes + half) % dayMinutes + dayMinutes) % dayMinutes - half;
@@ -3010,6 +3066,7 @@ function syncFarm3dLive() {
     bakeryOn: !!itemById.bell?.on,
     pets: collectFarm3dPets(),
     decors: collectFarm3dDecors(),
+    festival: typeof activeSceneFestival === 'function' ? activeSceneFestival() : 'none',
   });
 }
 

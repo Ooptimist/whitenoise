@@ -319,6 +319,44 @@
             <button type="button" data-clock-mode="realtime" aria-pressed="false" title="同步设备当前真实时间">现实时间</button>
             <button type="button" data-clock-mode="flow" aria-pressed="false" title="昼夜缓慢自然流转（约12分钟一天）">自动流转</button>
           </div>
+          <div id="festivalRow" role="group" aria-label="节日装扮">
+            <button id="festivalMenuBtn" type="button" popovertarget="festivalPopover" title="选择或预览节日装扮">
+              <span class="festival-label"><svg class="icon" aria-hidden="true"><use href="#i-decor-red-lantern"/></svg>节日装扮</span>
+              <span class="festival-current"><span id="festivalCurrentLabel">自动</span><svg class="icon festival-arrow" aria-hidden="true"><use href="#i-chevron"/></svg></span>
+            </button>
+            <div id="festivalPopover" popover>
+              <div class="festival-pop-head">
+                <span class="popover-label">节日装扮</span>
+                <div class="festival-sys-row">
+                  <button type="button" data-festival-mode="auto" aria-pressed="true" title="按真实公历/农历日期在佳节前后自动换装">自动</button>
+                  <button type="button" data-festival-mode="off" aria-pressed="false" title="关闭节日装扮，保持日常场景">关闭</button>
+                </div>
+              </div>
+              <div class="festival-pop-list" role="menu" aria-label="按时间顺序排列的节日列表">
+                <button type="button" role="menuitemradio" data-festival-mode="spring" aria-pressed="false">
+                  <span class="fest-item-name"><em>🏮</em>春节</span><small>正月初一</small>
+                </button>
+                <button type="button" role="menuitemradio" data-festival-mode="lantern" aria-pressed="false">
+                  <span class="fest-item-name"><em>🍡</em>元宵节</span><small>正月十五</small>
+                </button>
+                <button type="button" role="menuitemradio" data-festival-mode="dragonboat" aria-pressed="false">
+                  <span class="fest-item-name"><em>🎋</em>端午节</span><small>五月初五</small>
+                </button>
+                <button type="button" role="menuitemradio" data-festival-mode="qixi" aria-pressed="false">
+                  <span class="fest-item-name"><em>🌌</em>七夕节</span><small>七月初七</small>
+                </button>
+                <button type="button" role="menuitemradio" data-festival-mode="midautumn" aria-pressed="false">
+                  <span class="fest-item-name"><em>🌕</em>中秋节</span><small>八月十五</small>
+                </button>
+                <button type="button" role="menuitemradio" data-festival-mode="halloween" aria-pressed="false">
+                  <span class="fest-item-name"><em>🎃</em>万圣节</span><small>10月31日</small>
+                </button>
+                <button type="button" role="menuitemradio" data-festival-mode="christmas" aria-pressed="false">
+                  <span class="fest-item-name"><em>🎄</em>圣诞节</span><small>12月25日</small>
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
       </section>
       <section class="drawer" id="soundPanel" role="tabpanel" aria-labelledby="controlsButton" hidden>

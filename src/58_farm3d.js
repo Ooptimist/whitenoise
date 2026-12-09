@@ -236,6 +236,7 @@ window.Farm3D = (() => {
     bakeryOn: true,
     pets: [],         // 来自主程序的实时宠物列表 [{ spr, frame, x, y, facing, scale, hopY, active }]
     decors: [],       // 来自主程序的实时场景小摆件 [{ uid, id, x, y, lit }]
+    festival: 'none', // 当前场景生效的节日装扮（如 'spring'）
     clickRing: null,  // { wx, wz, t }
   };
 
@@ -253,7 +254,8 @@ window.Farm3D = (() => {
 
   // GL 资源（多场景缓存：farm / town 各自缓存 GPU 批次，切换零卡顿）
   let atlasCanvas = null, actx = null, atlasTex = null;
-  let petAtlasTex = null, petSpriteMap = new Map();
+  let petAtlasTex = null, petBaseAtlasCanvas = null, petAtlasSlots = [], petSpriteMap = new Map();
+  const petAtlasFestCache = new Map();
   let cuboids = [];
   let customTris = []; // 斜面多面体三角面（用于自然尖顶/棱面 3D 像素山脉与远坡松树）
   let cuboidBatch = null;
@@ -1285,6 +1287,152 @@ window.Farm3D = (() => {
       px(tx, ty, 0, 14, '#b37069', 16, 2);
     })(15, 12);
 
+    // ==================== Row 13: 节日装扮专用像素材质（春节红灯笼/春联/横批/福字/鞭炮/金桔） ====================
+    (function (tx, ty) {                                                       // 0,13 春节发光红宫灯
+      fill(tx, ty, '#c9383b');
+      px(tx, ty, 0, 0, '#362c38', 16, 2); px(tx, ty, 2, 1, '#e8be5a', 12, 2);
+      px(tx, ty, 0, 14, '#362c38', 16, 2); px(tx, ty, 2, 13, '#d4a13f', 12, 2);
+      px(tx, ty, 0, 3, '#94252c', 2, 10); px(tx, ty, 14, 3, '#94252c', 2, 10);
+      px(tx, ty, 4, 3, '#e85b48', 8, 10);
+      px(tx, ty, 6, 4, '#f8a858', 4, 8);
+      px(tx, ty, 7, 5, '#fff4cf', 2, 5);
+      px(tx, ty, 5, 3, '#a82b32', 1, 10); px(tx, ty, 10, 3, '#a82b32', 1, 10);
+    })(0, 13);
+    (function (tx, ty) {                                                       // 1,13 春联红底金字
+      fill(tx, ty, '#bd2f34');
+      px(tx, ty, 0, 0, '#362c38', 16, 1); px(tx, ty, 0, 15, '#362c38', 16, 1);
+      px(tx, ty, 0, 0, '#362c38', 1, 16); px(tx, ty, 15, 0, '#362c38', 1, 16);
+      px(tx, ty, 2, 1, '#d8a440', 12, 1); px(tx, ty, 2, 14, '#d8a440', 12, 1);
+      for (const y of [3, 6, 9, 12]) {
+        px(tx, ty, 4, y, '#f8df84', 8, 1);
+        px(tx, ty, 6, y + 1, '#e2b24e', 4, 1);
+      }
+    })(1, 13);
+    (function (tx, ty) {                                                       // 2,13 门楣横批红底金字
+      fill(tx, ty, '#bd2f34');
+      px(tx, ty, 0, 0, '#362c38', 16, 1); px(tx, ty, 0, 15, '#362c38', 16, 1);
+      px(tx, ty, 0, 0, '#362c38', 1, 16); px(tx, ty, 15, 0, '#362c38', 1, 16);
+      px(tx, ty, 1, 1, '#d8a440', 14, 1); px(tx, ty, 1, 14, '#d8a440', 14, 1);
+      for (const x of [3, 6, 9, 12]) {
+        px(tx, ty, x, 5, '#f8df84', 2, 6);
+        px(tx, ty, x - 1, 7, '#e2b24e', 3, 2);
+      }
+    })(2, 13);
+    (function (tx, ty) {                                                       // 3,13 红底金边像素「福」字牌
+      fill(tx, ty, '#c43238');
+      px(tx, ty, 0, 0, '#362c38', 16, 1); px(tx, ty, 0, 15, '#362c38', 16, 1);
+      px(tx, ty, 0, 0, '#362c38', 1, 16); px(tx, ty, 15, 0, '#362c38', 1, 16);
+      px(tx, ty, 1, 1, '#e0ad48', 14, 1); px(tx, ty, 1, 14, '#e0ad48', 14, 1);
+      px(tx, ty, 1, 1, '#e0ad48', 1, 14); px(tx, ty, 14, 1, '#e0ad48', 1, 14);
+      // 精致像素「福」字金纹
+      px(tx, ty, 4, 3, '#f9e28c', 8, 2);
+      px(tx, ty, 4, 6, '#f9e28c', 2, 7);
+      px(tx, ty, 7, 6, '#f9e28c', 5, 2);
+      px(tx, ty, 7, 9, '#f9e28c', 5, 4);
+      px(tx, ty, 9, 10, '#c43238', 1, 2);
+    })(3, 13);
+    (function (tx, ty) {                                                       // 4,13 编织红金小鞭炮串
+      fill(tx, ty, '#4a2628');
+      px(tx, ty, 3, 0, '#e0ad48', 10, 3);
+      for (let y = 3; y < 15; y += 2) {
+        const off = (y % 4 === 3) ? 1 : 3;
+        px(tx, ty, off, y, '#d83b3e', 11, 2);
+        px(tx, ty, off + 2, y, '#f26a52', 4, 1);
+        px(tx, ty, 7, y, '#f8df84', 2, 1);
+      }
+    })(4, 13);
+    (function (tx, ty) {                                                       // 5,13 年宵金桔盆栽绿叶果
+      fill(tx, ty, '#3f6e47');
+      px(tx, ty, 0, 0, '#5a945b', 16, 4); px(tx, ty, 0, 12, '#2d5034', 16, 4);
+      for (const [x, y] of [[2,3],[10,2],[6,7],[12,9],[3,11],[8,12]]) {
+        px(tx, ty, x, y, '#f2a43c', 3, 3);
+        px(tx, ty, x, y, '#ffe484', 2, 1);
+      }
+    })(5, 13);
+    (function (tx, ty) {                                                       // 6,13 圣诞松枝花环
+      fill(tx, ty, '#5e3a28');
+      px(tx, ty, 2, 2, '#325a3c', 12, 12); px(tx, ty, 3, 3, '#4c8452', 10, 10);
+      px(tx, ty, 5, 5, '#5e3a28', 6, 6);
+      px(tx, ty, 5, 1, '#c9383b', 6, 3); px(tx, ty, 7, 2, '#f5da7d', 2, 1);
+      px(tx, ty, 3, 9, '#f5da7d', 2, 2); px(tx, ty, 11, 8, '#e8584a', 2, 2);
+    })(6, 13);
+    (function (tx, ty) {                                                       // 7,13 圣诞红金礼物盒
+      fill(tx, ty, '#c9383b');
+      px(tx, ty, 0, 0, '#e8584a', 16, 3); px(tx, ty, 0, 13, '#8f252c', 16, 3);
+      px(tx, ty, 6, 0, '#f5da7d', 4, 16); px(tx, ty, 0, 6, '#f5da7d', 16, 4);
+      px(tx, ty, 7, 7, '#fff6d6', 2, 2);
+    })(7, 13);
+    (function (tx, ty) {                                                       // 8,13 圣诞松绿红丝带礼盒
+      fill(tx, ty, '#3f764c');
+      px(tx, ty, 0, 0, '#5a9964', 16, 3); px(tx, ty, 0, 13, '#2b5435', 16, 3);
+      px(tx, ty, 6, 0, '#d84044', 4, 16); px(tx, ty, 0, 6, '#d84044', 16, 4);
+      px(tx, ty, 7, 7, '#f5da7d', 2, 2);
+    })(8, 13);
+    (function (tx, ty) {                                                       // 9,13 圣诞小雪人脸
+      fill(tx, ty, '#f4f7fa'); px(tx, ty, 0, 13, '#ccd6e2', 16, 3);
+      px(tx, ty, 3, 5, '#2b2833', 2, 2); px(tx, ty, 11, 5, '#2b2833', 2, 2);
+      px(tx, ty, 7, 8, '#e87a32', 4, 2);
+      px(tx, ty, 4, 11, '#4a4554', 2, 1); px(tx, ty, 7, 12, '#4a4554', 2, 1); px(tx, ty, 10, 11, '#4a4554', 2, 1);
+    })(9, 13);
+    (function (tx, ty) {                                                       // 10,13 发光大金星/金灯
+      fill(tx, ty, '#e8b03e');
+      px(tx, ty, 2, 2, '#f8dc76', 12, 12); px(tx, ty, 5, 5, '#fff8da', 6, 6);
+    })(10, 13);
+    (function (tx, ty) {                                                       // 11,13 万圣发光笑脸南瓜
+      fill(tx, ty, '#c95c24');
+      px(tx, ty, 2, 1, '#e67c32', 12, 14); px(tx, ty, 6, 1, '#f29e44', 4, 14);
+      px(tx, ty, 0, 0, '#446e48', 16, 2);
+      px(tx, ty, 3, 5, '#fff4be', 3, 3); px(tx, ty, 10, 5, '#fff4be', 3, 3);
+      px(tx, ty, 3, 10, '#fff4be', 10, 3); px(tx, ty, 6, 10, '#c95c24', 2, 2);
+    })(11, 13);
+    (function (tx, ty) {                                                       // 12,13 万圣发光小幽灵
+      fill(tx, ty, '#efe8fb'); px(tx, ty, 0, 13, '#c8b4ea', 16, 3);
+      px(tx, ty, 4, 5, '#2d2438', 2, 3); px(tx, ty, 10, 5, '#2d2438', 2, 3);
+      px(tx, ty, 7, 9, '#f29cb8', 2, 2);
+    })(12, 13);
+    (function (tx, ty) {                                                       // 13,13 中秋暖黄玉兔月灯
+      fill(tx, ty, '#d89b38');
+      px(tx, ty, 0, 0, '#6e4c28', 16, 2); px(tx, ty, 0, 14, '#6e4c28', 16, 2);
+      px(tx, ty, 2, 2, '#f5d272', 12, 12); px(tx, ty, 5, 4, '#fff7d4', 6, 8);
+    })(13, 13);
+    (function (tx, ty) {                                                       // 14,13 元宵/七夕樱粉星灯
+      fill(tx, ty, '#cf6688');
+      px(tx, ty, 0, 0, '#803852', 16, 2); px(tx, ty, 0, 14, '#803852', 16, 2);
+      px(tx, ty, 2, 2, '#f5a8c4', 12, 12); px(tx, ty, 5, 4, '#ffeaf2', 6, 8);
+    })(14, 13);
+    (function (tx, ty) {                                                       // 15,13 元宵天青花灯
+      fill(tx, ty, '#568ab8');
+      px(tx, ty, 0, 0, '#365878', 16, 2); px(tx, ty, 0, 14, '#365878', 16, 2);
+      px(tx, ty, 2, 2, '#9cd2f0', 12, 12); px(tx, ty, 5, 4, '#e8f8ff', 6, 8);
+    })(15, 13);
+    // Row 14: 端午艾草/香囊/粽子 + 万圣/七夕紫光晶 + 中秋金桂
+    (function (tx, ty) {                                                       // 0,14 端午艾草菖蒲束
+      fill(tx, ty, '#386242');
+      for (let x = 2; x < 14; x += 3) px(tx, ty, x, 1, '#689e64', 2, 14);
+      px(tx, ty, 1, 7, '#c9383b', 14, 2); px(tx, ty, 6, 7, '#f5da7d', 4, 2);
+    })(0, 14);
+    (function (tx, ty) {                                                       // 1,14 端午五彩香囊
+      fill(tx, ty, '#c9383b');
+      px(tx, ty, 0, 3, '#f5da7d', 16, 2); px(tx, ty, 0, 6, '#568ab8', 16, 2);
+      px(tx, ty, 0, 9, '#5d925c', 16, 2); px(tx, ty, 0, 12, '#f6efe4', 16, 2);
+    })(1, 14);
+    (function (tx, ty) {                                                       // 2,14 端午竹篮青叶粽子
+      fill(tx, ty, '#c4964c'); px(tx, ty, 0, 8, '#966c32', 16, 8);
+      px(tx, ty, 2, 2, '#3d6e46', 5, 6); px(tx, ty, 9, 2, '#4f8a52', 5, 6);
+      px(tx, ty, 4, 4, '#f6efe4', 2, 2); px(tx, ty, 11, 4, '#f6efe4', 2, 2);
+    })(2, 14);
+    (function (tx, ty) {                                                       // 3,14 万圣紫光蘑菇 / 七夕星紫灯
+      fill(tx, ty, '#6f4eb4');
+      px(tx, ty, 2, 2, '#a984ec', 12, 10); px(tx, ty, 5, 4, '#eadcff', 6, 5);
+      px(tx, ty, 0, 13, '#4b3280', 16, 3);
+    })(3, 14);
+    (function (tx, ty) {                                                       // 4,14 中秋金桂花丛
+      fill(tx, ty, '#447048');
+      for (const [x, y] of [[2,2],[9,3],[5,7],[12,6],[3,11],[10,12]]) {
+        px(tx, ty, x, y, '#f5d468', 3, 2); px(tx, ty, x, y, '#fff6cc', 1, 1);
+      }
+    })(4, 14);
+
     atlasTex = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, atlasTex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, atlasCanvas);
@@ -1303,8 +1451,12 @@ window.Farm3D = (() => {
     c.width = AW; c.height = AH;
     const g = c.getContext('2d');
     g.imageSmoothingEnabled = false;
+    petAtlasSlots = [];
+    petAtlasFestCache.clear();
 
-    let cx = 1, cy = 1, rowH = 0;
+    // 为每只宠物顶部预留 4px（放圣诞帽/巫师帽/星发卡）、左右各预留 2px（放围巾飘尾），3D 绝不裁切！
+    const padX = 2, padTop = 4;
+    let cx = 2, cy = 2, rowH = 0;
     for (const key of Object.keys(SPR)) {
       if (!key.startsWith('pet')) continue;
       const frames = SPR[key];
@@ -1312,24 +1464,26 @@ window.Farm3D = (() => {
       frames.forEach((img, fi) => {
         if (!img || !img.width || !img.height) return;
         const w = img.width, h = img.height;
-        if (cx + w + 2 > AW) { cx = 1; cy += rowH + 2; rowH = 0; }
-        if (cy + h + 2 > AH) return;
-        g.drawImage(img, cx, cy);
+        const cellW = w + padX * 2, cellH = h + padTop;
+        if (cx + cellW + 2 > AW) { cx = 2; cy += rowH + 2; rowH = 0; }
+        if (cy + cellH + 2 > AH) return;
+        g.drawImage(img, cx + padX, cy + padTop);
+        petAtlasSlots.push({ key, fi, cx, cy, w, h, cellW, cellH, img });
         petSpriteMap.set(key + ':' + fi, {
           u0: cx / AW, v0: cy / AH,
-          u1: (cx + w) / AW, v1: (cy + h) / AH,
-          w, h,
+          u1: (cx + cellW) / AW, v1: (cy + cellH) / AH,
+          w: cellW, h: cellH,
         });
-        cx += w + 2;
-        if (h > rowH) rowH = h;
+        cx += cellW + 2;
+        if (cellH > rowH) rowH = cellH;
       });
     }
     // 将全部 24 种小摆件精灵也打包进同一张 512×512 像素图集，支持 3D 箱庭同步显示！
     if (typeof DECOR_DEFS !== 'undefined' && typeof drawDecorItem === 'function') {
-      cx = 1; cy += rowH + 4; rowH = 0;
+      cx = 2; cy += rowH + 4; rowH = 0;
       for (const def of DECOR_DEFS) {
         const w = 36, h = 30;
-        if (cx + w + 2 > AW) { cx = 1; cy += rowH + 2; rowH = 0; }
+        if (cx + w + 2 > AW) { cx = 2; cy += rowH + 2; rowH = 0; }
         if (cy + h + 2 > AH) break;
         const tmp = document.createElement('canvas');
         tmp.width = w; tmp.height = h;
@@ -1352,13 +1506,51 @@ window.Farm3D = (() => {
       }
     }
 
-    petAtlasTex = gl.createTexture();
-    gl.bindTexture(gl.TEXTURE_2D, petAtlasTex);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c);
+    petBaseAtlasCanvas = c;
+    const uploadAtlas = src => {
+      const tex = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      return tex;
+    };
+    petAtlasTex = uploadAtlas(c);
+  }
+
+  /* 按需惰性烘焙任意节日的 3D 宠物换装图集（春节围巾/圣诞帽/巫师帽/金桂/汤圆/五彩绳/星发卡） */
+  function getActivePetAtlasTex() {
+    const fest = live.festival;
+    if (!fest || fest === 'none' || !petBaseAtlasCanvas || typeof drawPetFestivalGear !== 'function') {
+      return petAtlasTex;
+    }
+    if (petAtlasFestCache.has(fest)) return petAtlasFestCache.get(fest);
+    const cs = document.createElement('canvas');
+    cs.width = petBaseAtlasCanvas.width;
+    cs.height = petBaseAtlasCanvas.height;
+    const gs = cs.getContext('2d');
+    gs.imageSmoothingEnabled = false;
+    gs.drawImage(petBaseAtlasCanvas, 0, 0);
+    for (const s of petAtlasSlots) {
+      gs.save();
+      gs.beginPath();
+      gs.rect(s.cx, s.cy, s.cellW, s.cellH);
+      gs.clip();
+      gs.translate(s.cx + 2 + (s.w >> 1), s.cy + 4 + s.h);
+      drawPetFestivalGear(gs, { spr: s.key, state: s.fi < 2 ? 'walk' : 'sit', anim: s.fi * 0.13 }, s.img, s.fi, fest);
+      gs.restore();
+    }
+    const tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, cs);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    petAtlasFestCache.set(fest, tex);
+    return tex;
   }
 
   /* ==================== 3. 按 2D 原画 1:1 空间结构搭建 22×22 乡间小院 ==================== */
@@ -1375,6 +1567,10 @@ window.Farm3D = (() => {
       chimney: [10,1], wellRoof: [11,1], leaf: [12,1], water: [13,1], hay: [14,1], fire: [15,1],
       catFace: [2,2], chime: [3,2], smoke: [4,2], logEnd: [5,2], chick: [6,2], comb: [7,2],
       mtnFar: [8,2], mtnMid: [9,2], mtnNear: [10,2], pine: [11,2],
+      redLantern: [0,13], couplet: [1,13], banner: [2,13], fuDiamond: [3,13], firecracker: [4,13], kumquat: [5,13],
+      wreath: [6,13], giftRed: [7,13], giftGreen: [8,13], snowmanFace: [9,13], xmasStar: [10,13],
+      pumpkin3d: [11,13], ghostCharm: [12,13], moonLantern: [13,13], pinkLantern: [14,13], cyanLantern: [15,13],
+      mugwort: [0,14], sachet: [1,14], zongzi: [2,14], violetGlow: [3,14], goldOsmanthus: [4,14],
     };
 
     function addBox(pos, size, tiles, opt = {}) {
@@ -1648,6 +1844,181 @@ window.Farm3D = (() => {
     const fX0 = mapX(232), fX1 = mapX(316);
     addBox([(fX0 + fX1) * 0.5, 0.62, fZ], [fX1 - fX0, 0.11, 0.09], T.wood);
     addBox([(fX0 + fX1) * 0.5, 0.30, fZ], [fX1 - fX0, 0.11, 0.09], T.wood);
+
+    /* ---------- 9. 节日装扮：春节红灯笼 / 春联 / 横批 / 福字 / 鞭炮 / 金桔 ---------- */
+    if (live.festival === 'spring') {
+      const addRedLantern3d = (lx0, topY, lz0, scale = 1.0) => {
+        const s = scale;
+        const piv = [lx0, topY, lz0];
+        addBox([lx0, topY - 0.12 * s, lz0], [0.05, 0.24 * s, 0.05], T.metal, { part: 1, pivot: piv });
+        addBox([lx0, topY - 0.36 * s, lz0], [0.36 * s, 0.42 * s, 0.36 * s], T.redLantern, { part: 1, pivot: piv, tag: 16, stretch: true });
+        addBox([lx0, topY - 0.68 * s, lz0], [0.07 * s, 0.26 * s, 0.07 * s], T.couplet, { part: 1, pivot: piv, stretch: true });
+      };
+      // 农舍门框左右春联 + 门楣横批 + 门心菱形「福」字
+      addBox([doorX - 0.60, 1.08, hFrontZ + 0.06], [0.20, 1.32, 0.06], T.couplet, { stretch: true });
+      addBox([doorX + 0.60, 1.08, hFrontZ + 0.06], [0.20, 1.32, 0.06], T.couplet, { stretch: true });
+      addBox([doorX, 1.96, hFrontZ + 0.06], [1.22, 0.24, 0.06], T.banner, { stretch: true });
+      addBox([doorX, 1.12, hFrontZ + 0.15], [0.38, 0.38, 0.04], T.fuDiamond, { rot: [0, 0, Math.PI / 4], stretch: true });
+      // 农舍屋檐左右一对摇曳发光大红宫灯 + 右檐角小鞭炮串
+      addRedLantern3d(hx - 2.04, 2.66, hFrontZ + 0.46, 1.12);
+      addRedLantern3d(hx + 2.04, 2.66, hFrontZ + 0.46, 1.12);
+      addBox([hx + 2.40, 2.08, hFrontZ + 0.36], [0.20, 0.90, 0.20], T.firecracker,
+        { part: 1, pivot: [hx + 2.40, 2.62, hFrontZ + 0.36], stretch: true });
+      // 门阶两侧年宵金桔盆栽
+      for (const side of [-0.94, 0.94]) {
+        const kx0 = doorX + side, kz0 = hFrontZ + 0.42;
+        addBox([kx0, 0.16, kz0], [0.36, 0.30, 0.36], T.roof, { stretch: true });
+        addBox([kx0, 0.48, kz0], [0.46, 0.46, 0.46], T.kumquat, { stretch: true });
+      }
+      // 狗屋过年（左前檐迷你红灯笼 + 门楣迷你福字）
+      addRedLantern3d(kx - 1.16, 1.34, kz + 1.10, 0.82);
+      addBox([kx, 1.36, kz + 1.08], [0.24, 0.24, 0.04], T.fuDiamond, { rot: [0, 0, Math.PI / 4], stretch: true });
+      // 大橡树树冠外缘垂挂 5 盏摇曳发光红灯笼 + 祈福红丝带（悬于绿叶外檐下，各角度皆清晰璀璨！）
+      for (const [ox, oy, oz, sc] of [
+        [-2.24, 3.06, 1.38, 1.02],
+        [-0.38, 3.04, 2.12, 1.04],
+        [ 1.72, 3.04, 1.62, 1.00],
+        [ 2.18, 3.08, -0.78, 0.98],
+        [-1.42, 2.64, 0.42, 0.88],
+      ]) {
+        addRedLantern3d(tx + ox, oy, tz + oz, sc);
+      }
+      for (const [ox, oy, oz] of [[-1.55, 2.74, 1.88], [0.68, 2.76, 1.98], [2.12, 2.74, 0.46]]) {
+        addBox([tx + ox, oy, tz + oz], [0.12, 0.62, 0.05], T.couplet,
+          { part: 8, pivot: [tx + ox, oy + 0.31, tz + oz], stretch: true });
+      }
+    } else if (live.festival === 'christmas') {
+      // 圣诞节：木门花环 + 屋檐彩灯 + 门口礼物堆 + 院中小雪人 + 大橡树化身发光大金星圣诞树！
+      addBox([doorX, 1.18, hFrontZ + 0.15], [0.58, 0.58, 0.08], T.wreath, { stretch: true });
+      for (let i = 0; i < 6; i++) {
+        const bx = hx - 2.0 + i * 0.80;
+        addBox([bx, 2.62, hFrontZ + 0.34], [0.18, 0.18, 0.18], i % 2 ? T.xmasStar : T.redLantern, { tag: i % 2 ? 17 : 16, stretch: true });
+      }
+      // 门阶两侧礼物堆
+      for (const [side, t1, t2] of [[-0.96, T.giftRed, T.giftGreen], [0.96, T.giftGreen, T.giftRed]]) {
+        const gx = doorX + side, gz = hFrontZ + 0.46;
+        addBox([gx, 0.24, gz], [0.48, 0.46, 0.48], t1, { stretch: true });
+        addBox([gx + 0.06, 0.60, gz], [0.30, 0.28, 0.30], t2, { rot: [0, 0.25, 0], stretch: true });
+      }
+      // 狗屋迷你花环 + 狗屋旁像素小雪人
+      addBox([kx, 1.38, kz + 1.08], [0.34, 0.34, 0.06], T.wreath, { stretch: true });
+      const smx = mapX(134), smz = mapZ(124);
+      addBox([smx, 0.32, smz], [0.64, 0.60, 0.64], T.smoke, { stretch: true });
+      addBox([smx, 0.68, smz], [0.50, 0.12, 0.50], T.couplet, { stretch: true });
+      addBox([smx, 0.96, smz], [0.46, 0.46, 0.46], [T.smoke, T.smoke, T.smoke, T.smoke, T.snowmanFace, T.smoke], { stretch: true });
+      addBox([smx, 1.30, smz], [0.32, 0.24, 0.32], T.giftRed, { stretch: true });
+      // 大橡树顶发光大金星 + 树冠外檐彩灯球！
+      addBox([tx + 0.30, 6.48, tz + 0.12], [0.68, 0.68, 0.18], T.xmasStar, { rot: [0, 0, Math.PI / 4], tag: 17, stretch: true });
+      addBox([tx + 0.30, 6.48, tz + 0.12], [0.18, 0.68, 0.68], T.xmasStar, { rot: [Math.PI / 4, 0, 0], tag: 17, stretch: true });
+      for (const [ox, oy, oz, tg, tl] of [
+        [-2.18, 3.35, 1.35, 16, T.redLantern], [-0.35, 3.25, 2.08, 17, T.xmasStar],
+        [ 1.75, 3.35, 1.55, 16, T.redLantern], [ 2.15, 3.45, -0.75, 17, T.xmasStar],
+        [-1.10, 4.75, 1.45, 17, T.xmasStar], [ 1.15, 4.75, 1.25, 16, T.redLantern],
+      ]) {
+        addBox([tx + ox, oy, tz + oz], [0.30, 0.30, 0.30], tl, { tag: tg, stretch: true });
+      }
+    } else if (live.festival === 'halloween') {
+      // 万圣节：屋檐紫橘彩灯 + 门前笑脸发光南瓜群 + 狗屋小南瓜 + 树梢小幽灵与紫光蘑菇
+      for (let i = 0; i < 6; i++) {
+        const bx = hx - 2.0 + i * 0.80;
+        addBox([bx, 2.62, hFrontZ + 0.34], [0.18, 0.20, 0.18], i % 2 ? T.pumpkin3d : T.violetGlow, { tag: i % 2 ? 17 : 18, stretch: true });
+      }
+      addBox([doorX - 0.96, 0.26, hFrontZ + 0.46], [0.50, 0.48, 0.50], T.pumpkin3d, { tag: 17, stretch: true });
+      addBox([doorX + 0.96, 0.32, hFrontZ + 0.48], [0.62, 0.58, 0.62], T.pumpkin3d, { tag: 17, stretch: true });
+      addBox([hx - 1.90, 0.22, hFrontZ + 0.44], [0.42, 0.40, 0.42], T.pumpkin3d, { tag: 17, stretch: true });
+      addBox([kx - 1.05, 1.18, kz + 1.10], [0.34, 0.32, 0.34], T.pumpkin3d, { tag: 17, stretch: true });
+      // 大树悬吊发光小幽灵 + 南瓜灯 + 树根紫光蘑菇簇
+      for (const [ox, oy, oz] of [[-2.18, 2.95, 1.38], [1.72, 2.98, 1.62], [2.15, 3.00, -0.78]]) {
+        const piv = [tx + ox, oy + 0.32, tz + oz];
+        addBox([tx + ox, oy, tz + oz], [0.34, 0.44, 0.34], T.ghostCharm, { part: 1, pivot: piv, tag: 18, stretch: true });
+      }
+      addBox([tx - 0.38, 2.96, tz + 2.10], [0.42, 0.42, 0.42], T.pumpkin3d, { part: 1, pivot: [tx - 0.38, 3.25, tz + 2.10], tag: 17, stretch: true });
+      for (const [ox, oz] of [[-0.95, 0.92], [0.95, 0.85]]) {
+        addBox([tx + ox, 0.14, tz + oz], [0.18, 0.26, 0.18], T.smoke);
+        addBox([tx + ox, 0.34, tz + oz], [0.48, 0.24, 0.48], T.violetGlow, { tag: 18, stretch: true });
+      }
+    } else if (live.festival === 'midautumn') {
+      // 中秋节：屋檐暖黄玉兔纸灯 + 门心圆月金牌 + 门前赏月月饼茶几 + 满树金桂与暖黄圆月灯
+      const addMoonLantern = (lx0, topY, lz0, sc = 1.0) => {
+        const piv = [lx0, topY, lz0];
+        addBox([lx0, topY - 0.12 * sc, lz0], [0.05, 0.22 * sc, 0.05], T.metal, { part: 1, pivot: piv });
+        addBox([lx0, topY - 0.36 * sc, lz0], [0.36 * sc, 0.40 * sc, 0.36 * sc], T.moonLantern, { part: 1, pivot: piv, tag: 17, stretch: true });
+      };
+      addMoonLantern(hx - 2.04, 2.66, hFrontZ + 0.46, 1.08);
+      addMoonLantern(hx + 2.04, 2.66, hFrontZ + 0.46, 1.08);
+      addBox([doorX, 1.18, hFrontZ + 0.15], [0.42, 0.42, 0.05], T.xmasStar, { stretch: true });
+      // 赏月小茶几 + 月饼与白瓷茶壶
+      const tbx = doorX + 1.12, tbz = hFrontZ + 0.56;
+      addBox([tbx, 0.34, tbz], [0.88, 0.10, 0.58], T.wood);
+      addBox([tbx - 0.34, 0.16, tbz], [0.10, 0.32, 0.46], T.darkWood);
+      addBox([tbx + 0.34, 0.16, tbz], [0.10, 0.32, 0.46], T.darkWood);
+      addBox([tbx - 0.18, 0.44, tbz], [0.30, 0.10, 0.26], T.xmasStar, { stretch: true });
+      addBox([tbx + 0.20, 0.48, tbz], [0.22, 0.20, 0.22], T.smoke, { stretch: true });
+      addMoonLantern(kx - 1.14, 1.34, kz + 1.10, 0.80);
+      for (const [ox, oy, oz] of [[-2.22, 3.06, 1.38], [-0.38, 3.04, 2.12], [1.72, 3.04, 1.62], [2.18, 3.08, -0.78]]) {
+        addMoonLantern(tx + ox, oy, tz + oz, 0.98);
+      }
+      // 树冠金桂点缀块
+      for (const [ox, oy, oz] of [[-1.30, 4.42, 1.38], [0.85, 4.55, 1.32], [1.82, 3.85, 0.65]]) {
+        addBox([tx + ox, oy, tz + oz], [0.68, 0.46, 0.62], T.goldOsmanthus, { stretch: true });
+      }
+    } else if (live.festival === 'lantern') {
+      // 元宵节：多彩粉/金/天青游园花灯 + 门口汤圆碗 + 树梢带谜条花灯
+      const addColorLantern = (lx0, topY, lz0, tile, tg, sc = 1.0, slip = false) => {
+        const piv = [lx0, topY, lz0];
+        addBox([lx0, topY - 0.12 * sc, lz0], [0.05, 0.22 * sc, 0.05], T.metal, { part: 1, pivot: piv });
+        addBox([lx0, topY - 0.36 * sc, lz0], [0.36 * sc, 0.40 * sc, 0.36 * sc], tile, { part: 1, pivot: piv, tag: tg, stretch: true });
+        if (slip) addBox([lx0, topY - 0.72 * sc, lz0], [0.12 * sc, 0.32 * sc, 0.04], T.smoke, { part: 1, pivot: piv, stretch: true });
+      };
+      addColorLantern(hx - 2.04, 2.66, hFrontZ + 0.46, T.pinkLantern, 18, 1.06, false);
+      addColorLantern(hx - 0.72, 2.62, hFrontZ + 0.40, T.moonLantern, 17, 0.86, false);
+      addColorLantern(hx + 0.72, 2.62, hFrontZ + 0.40, T.cyanLantern, 19, 0.86, false);
+      addColorLantern(hx + 2.04, 2.66, hFrontZ + 0.46, T.redLantern,  16, 1.06, false);
+      // 门口小汤圆碗
+      addBox([doorX + 0.96, 0.14, hFrontZ + 0.48], [0.46, 0.24, 0.46], T.cyanLantern, { stretch: true });
+      addBox([doorX + 0.96, 0.30, hFrontZ + 0.48], [0.36, 0.14, 0.36], T.smoke, { stretch: true });
+      addColorLantern(kx - 1.14, 1.34, kz + 1.10, T.pinkLantern, 18, 0.82, true);
+      for (const [ox, oy, oz, tl, tg] of [
+        [-2.22, 3.06, 1.38, T.pinkLantern, 18], [-0.38, 3.04, 2.12, T.moonLantern, 17],
+        [ 1.72, 3.04, 1.62, T.cyanLantern, 19], [ 2.18, 3.08, -0.78, T.redLantern, 16],
+      ]) {
+        addColorLantern(tx + ox, oy, tz + oz, tl, tg, 0.98, true);
+      }
+    } else if (live.festival === 'dragonboat') {
+      // 端午节：门侧艾草菖蒲束 + 门楣五彩香囊 + 竹篮青叶粽子 + 大树五彩长命缕与淡玉灯
+      addBox([doorX - 0.62, 1.12, hFrontZ + 0.10], [0.24, 0.72, 0.14], T.mugwort, { stretch: true });
+      addBox([doorX + 0.62, 1.12, hFrontZ + 0.10], [0.24, 0.72, 0.14], T.mugwort, { stretch: true });
+      addBox([doorX, 1.94, hFrontZ + 0.12], [0.30, 0.34, 0.14], T.sachet, { part: 1, pivot: [doorX, 2.12, hFrontZ + 0.12], stretch: true });
+      addBox([doorX + 0.98, 0.22, hFrontZ + 0.48], [0.58, 0.38, 0.52], T.zongzi, { stretch: true });
+      for (const [ox, oy, oz] of [[-2.04, 2.26, hFrontZ + 0.40 - tz], [2.04, 2.26, hFrontZ + 0.40 - tz]]) {
+        addBox([hx + ox, oy, hFrontZ + 0.40], [0.16, 0.68, 0.08], T.sachet, { part: 8, pivot: [hx + ox, oy + 0.34, hFrontZ + 0.40], stretch: true });
+      }
+      for (const [ox, oy, oz] of [[-1.62, 2.74, 1.85], [0.55, 2.76, 1.96], [2.10, 2.74, 0.45]]) {
+        addBox([tx + ox, oy, tz + oz], [0.16, 0.72, 0.06], T.sachet, { part: 8, pivot: [tx + ox, oy + 0.36, tz + oz], stretch: true });
+      }
+      for (const [ox, oy, oz] of [[-0.42, 3.02, 2.10], [1.72, 3.02, 1.60]]) {
+        addBox([tx + ox, oy - 0.26, tz + oz], [0.34, 0.38, 0.34], T.cyanLantern, { part: 1, pivot: [tx + ox, oy, tz + oz], tag: 19, stretch: true });
+      }
+    } else if (live.festival === 'qixi') {
+      // 七夕节：屋檐樱粉星紫串灯 + 门心同心星结 + 栅栏许愿签 + 乞巧许愿大树星光灯与粉蓝签
+      for (let i = 0; i < 6; i++) {
+        const bx = hx - 2.0 + i * 0.80;
+        addBox([bx, 2.62, hFrontZ + 0.34], [0.18, 0.18, 0.18], i % 2 ? T.pinkLantern : T.violetGlow, { tag: 18, stretch: true });
+      }
+      addBox([doorX, 1.18, hFrontZ + 0.15], [0.36, 0.36, 0.05], T.pinkLantern, { rot: [0, 0, Math.PI / 4], tag: 18, stretch: true });
+      for (let i = 0; i < 5; i++) {
+        const fx0 = mapX(120 + i * 24);
+        addBox([fx0, 0.56, railZ + 0.10], [0.14, 0.32, 0.04], i % 2 ? T.pinkLantern : T.cyanLantern, { stretch: true });
+      }
+      for (const [ox, oy, oz, tl] of [
+        [-2.22, 3.04, 1.38, T.pinkLantern], [-0.38, 3.04, 2.12, T.violetGlow],
+        [ 1.72, 3.04, 1.62, T.pinkLantern], [ 2.18, 3.08, -0.78, T.violetGlow],
+      ]) {
+        const piv = [tx + ox, oy, tz + oz];
+        addBox([tx + ox, oy - 0.28, tz + oz], [0.34, 0.38, 0.34], tl, { part: 1, pivot: piv, tag: 18, stretch: true });
+        addBox([tx + ox, oy - 0.68, tz + oz], [0.12, 0.36, 0.04], tl === T.pinkLantern ? T.cyanLantern : T.pinkLantern, { part: 1, pivot: piv, stretch: true });
+      }
+    }
 
     // 鸡食槽（对齐 2D 障碍物 x=273..288, y=108..114）与 3 只小鸡（2D x=240..308, y=112..142）
     const trX = mapX(280), trZ = mapZ(111);
@@ -5162,6 +5533,141 @@ window.Farm3D = (() => {
     return tex;
   }
 
+  /* ==================== 自动采集场景内置发光构件（暖窗外泄光、额外路灯、荧光体） ==================== */
+  function harvestSceneLights() {
+    const boxes = cuboids.map(b => ({ b, aabb: cuboidAabb(b) }));
+    const isSolidAt = (px, py, pz, skip) => {
+      for (let i = 0; i < boxes.length; i++) {
+        const it = boxes[i];
+        if (it.b === skip) continue;
+        const t = it.b.tag;
+        if (t === 4 || t === 5 || t === 6 || t === 7 || t === 8 || t === 14 || t === 15 || t === 16 || t === 17 || t === 18 || t === 19 || isMovingPart(it.b)) continue;
+        const [x0, x1, y0, y1, z0, z1] = it.aabb;
+        // 忽略极薄地表板，只检测建筑墙体/主体体积
+        if (y1 - y0 < 0.35) continue;
+        if (px >= x0 && px <= x1 && py >= y0 && py <= y1 && pz >= z0 && pz <= z1) return true;
+      }
+      return false;
+    };
+
+    const raw = [];
+    for (let i = 0; i < boxes.length; i++) {
+      const b = boxes[i].b;
+      if (isMovingPart(b)) continue;
+      const t = b.tag;
+      if (t !== 4 && t !== 5 && t !== 14 && t !== 15 && t !== 16 && t !== 17 && t !== 18 && t !== 19) continue;
+      const [px, py, pz] = b.pos;
+      const [sx, sy, sz] = b.size;
+      // 跳过极远景装饰（仅采集箱庭舞台主体区域内的发光体）
+      if (px < BOARD_MIN_X - 1 || px > BOARD_MIN_X + BOARD_SIZE + 1 || pz < BOARD_MIN_Z - 1 || pz > BOARD_MIN_Z + BOARD_SIZE + 1) continue;
+
+      if (t === 4 || t === 14) {
+        // 建筑窗户 / 障子门：判断薄轴方向与建筑外部法线，让窗光真实倾泻到外墙、窗台与室外地面！
+        let nx = 0, nz = 0;
+        if (sz <= sx) {
+          const hitPos = isSolidAt(px, py, pz + 0.42, b);
+          const hitNeg = isSolidAt(px, py, pz - 0.42, b);
+          nz = hitNeg && !hitPos ? 1 : (hitPos && !hitNeg ? -1 : 1);
+        } else {
+          const hitPos = isSolidAt(px + 0.42, py, pz, b);
+          const hitNeg = isSolidAt(px - 0.42, py, pz, b);
+          nx = hitNeg && !hitPos ? 1 : (hitPos && !hitNeg ? -1 : (px < 0 ? -1 : 1));
+        }
+        const span = Math.max(sx, sy, sz);
+        const rad = Math.min(5.8, Math.max(4.4, 4.1 + span * 0.65));
+        raw.push({
+          kind: 'win',
+          prio: 3,
+          pos: [px + nx * 0.68, Math.max(0.45, py - 0.16), pz + nz * 0.68],
+          haloPos: [px + nx * 0.18, py, pz + nz * 0.18],
+          normal: [nx, 0, nz],
+          color: t === 14 ? [1.0, 0.78, 0.42] : [1.0, 0.76, 0.34],
+          radius: rad,
+          strength: 0.96,
+          haloSharp: 14.5,
+          haloStr: 0.22,
+        });
+      } else if (t === 5) {
+        raw.push({
+          kind: 'lantern',
+          prio: 2,
+          pos: [px, py, pz],
+          haloPos: [px, py, pz],
+          normal: null,
+          color: [1.0, 0.76, 0.36],
+          radius: 4.9,
+          strength: 0.92,
+          haloSharp: 11.2,
+          haloStr: 0.36,
+        });
+      } else if (t === 15) {
+        raw.push({
+          kind: 'bio',
+          prio: 1,
+          pos: [px, py + 0.12, pz],
+          haloPos: [px, py, pz],
+          normal: null,
+          color: [0.38, 0.94, 0.86],
+          radius: 4.6,
+          strength: 0.72,
+          haloSharp: 10.8,
+          haloStr: 0.30,
+        });
+      } else if (t === 16 || t === 17 || t === 18 || t === 19) {
+        const colMap = {
+          16: [1.00, 0.42, 0.26], // 春节/圣诞 暖绯红
+          17: [1.00, 0.72, 0.28], // 圣诞金星/中秋月灯/万圣南瓜 暖琥珀金
+          18: [0.88, 0.52, 0.96], // 万圣紫蘑菇/七夕星紫粉/元宵粉灯
+          19: [0.42, 0.88, 0.94], // 元宵天青/端午淡玉
+        };
+        raw.push({
+          kind: 'festLantern',
+          prio: 3,
+          pos: [px, py, pz],
+          haloPos: [px, py, pz],
+          normal: null,
+          color: colMap[t],
+          radius: 4.4,
+          strength: 0.90,
+          haloSharp: 15.2,
+          haloStr: 0.26,
+        });
+      }
+    }
+
+    // 合并距离过近（< 1.35 单位）且同法线的同类光源，避免同一扇组合窗占用多个槽位
+    const merged = [];
+    for (const l of raw) {
+      let hit = null;
+      for (const m of merged) {
+        if (m.kind !== l.kind) continue;
+        const d = Math.hypot(m.pos[0] - l.pos[0], m.pos[1] - l.pos[1], m.pos[2] - l.pos[2]);
+        if (d < 1.35) {
+          if (m.normal && l.normal && (m.normal[0] * l.normal[0] + m.normal[2] * l.normal[2]) < 0.5) continue;
+          hit = m;
+          break;
+        }
+      }
+      if (hit) {
+        hit.count = (hit.count || 1) + 1;
+        const k = 1 / hit.count;
+        hit.pos[0] = lerp(hit.pos[0], l.pos[0], k);
+        hit.pos[1] = lerp(hit.pos[1], l.pos[1], k);
+        hit.pos[2] = lerp(hit.pos[2], l.pos[2], k);
+        hit.haloPos[0] = lerp(hit.haloPos[0], l.haloPos[0], k);
+        hit.haloPos[1] = lerp(hit.haloPos[1], l.haloPos[1], k);
+        hit.haloPos[2] = lerp(hit.haloPos[2], l.haloPos[2], k);
+        hit.radius = Math.min(6.8, Math.max(hit.radius, l.radius) + 0.35);
+      } else {
+        merged.push({ ...l, pos: [...l.pos], haloPos: [...l.haloPos], count: 1 });
+      }
+    }
+
+    // 优先保留窗户与近景灯笼（最多预留 12 槽给场景内置光源，另 12 槽留给玩家摆放的发光小摆件）
+    merged.sort((a, b) => (b.prio - a.prio) || (b.pos[2] - a.pos[2]));
+    return merged.slice(0, 12);
+  }
+
   function buildCuboidBatch() {
     const unit = buildUnitCubeGeo();
     const stride = 16;
@@ -5245,7 +5751,7 @@ window.Farm3D = (() => {
       gl.vertexAttribPointer(loc, sz, gl.FLOAT, false, stride * B, off * B);
     }
     gl.bindVertexArray(null);
-    cuboidBatch = { vao, count: totalVerts, groundAoTex: buildGroundAoTexture() };
+    cuboidBatch = { vao, count: totalVerts, groundAoTex: buildGroundAoTexture(), lights: harvestSceneLights() };
   }
 
   /* ==================== 惰性构建 Pixel Splats 点云 ==================== */
@@ -5355,7 +5861,12 @@ window.Farm3D = (() => {
     gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 3, gl.FLOAT, false, S, 9 * B);
     gl.bindVertexArray(null);
     splatBatch = { vao, count };
-    if (sceneCache[currentSceneId]) sceneCache[currentSceneId].splatBatch = splatBatch;
+    const cKey = currentSceneCacheKey();
+    if (sceneCache[cKey]) sceneCache[cKey].splatBatch = splatBatch;
+  }
+
+  function currentSceneCacheKey(id = currentSceneId) {
+    return (id === 'farm' && live.festival && live.festival !== 'none') ? ('farm:' + live.festival) : id;
   }
 
   const SCENE_BUILDERS = {
@@ -5375,12 +5886,13 @@ window.Farm3D = (() => {
     const targetId = SUPPORTED_SCENES.has(id) ? id : 'farm';
     currentSceneId = targetId;
     if (!initialized) return;
-    let entry = sceneCache[targetId];
+    const cacheKey = currentSceneCacheKey(targetId);
+    let entry = sceneCache[cacheKey];
     if (!entry) {
       (SCENE_BUILDERS[targetId] || buildFarmSceneCuboids)();
       buildCuboidBatch();
       entry = { cuboids, customTris, cuboidBatch, splatBatch: null };
-      sceneCache[targetId] = entry;
+      sceneCache[cacheKey] = entry;
     } else {
       cuboids = entry.cuboids;
       customTris = entry.customTris;
@@ -5470,7 +5982,11 @@ window.Farm3D = (() => {
     return p;
   }
 
+  const MAX_EXTRA_LIGHTS = 24;
+  const MAX_GLOW_HALOS = 16;
+
   const COMMON_LIGHT_GLSL = `
+  #define MAX_EXTRA_LIGHTS 24
   uniform vec3 uSunDir;
   uniform vec3 uSunCol;
   uniform vec3 uSkyCol;
@@ -5479,6 +5995,9 @@ window.Farm3D = (() => {
   uniform float uFireStr;
   uniform vec3 uLanternPos;
   uniform float uLanternStr;
+  uniform int uExtraLightCount;
+  uniform vec4 uExtraLightPos[MAX_EXTRA_LIGHTS]; // xyz = world pos, w = radius
+  uniform vec4 uExtraLightCol[MAX_EXTRA_LIGHTS]; // rgb = color, w = strength
   uniform float uWinGlow;
   uniform vec3 uGrassTint;
   uniform vec3 uLeafTint;
@@ -5550,6 +6069,26 @@ window.Farm3D = (() => {
       float lndl = max(dot(N, normalize(toL)), 0.24);
       col += c * vec3(1.0, 0.76, 0.36) * (attL * lndl * uLanternStr * 1.32);
     }
+    // 动态多光源（建筑暖窗外泄光、额外路灯/灯笼、玩家摆放的 14 种冷暖发光小摆件）
+    // 采用柔光色调压缩，单灯通透明亮、多灯叠放时保留浓郁冷暖色相且绝不过曝发白
+    vec3 extraAcc = vec3(0.0);
+    for (int i = 0; i < MAX_EXTRA_LIGHTS; i++) {
+      if (i >= uExtraLightCount) break;
+      vec4 lp = uExtraLightPos[i];
+      vec4 lc = uExtraLightCol[i];
+      vec3 toE = lp.xyz - W;
+      float dE = length(toE);
+      float rad = max(lp.w, 0.5);
+      if (dE < rad && lc.w > 0.01) {
+        vec3 ldir = toE / max(dE, 0.001);
+        float edgeFade = 1.0 - smoothstep(rad * 0.35, rad, dE);
+        float fall = edgeFade / (1.0 + dE * dE * 0.42);
+        // 建筑窗光与发光摆件柔和包绕地面与墙面，同时避免穿透背面墙壁
+        float ndlE = max(dot(N, ldir), 0.0) * 0.84 + smoothstep(-0.35, 0.35, dot(N, ldir)) * 0.16;
+        extraAcc += lc.rgb * (fall * ndlE * lc.w * 1.45);
+      }
+    }
+    col += c * (extraAcc / (vec3(1.0) + extraAcc * 0.62));
     // 画面亮度只作用于受光表面；下面叠加的篝火、灯笼、亮窗等自发光像素保持原样
     col *= uBright;
 
@@ -5580,6 +6119,14 @@ window.Farm3D = (() => {
     if (t == 5 && uLanternStr > 0.05) {
       float isGlass = smoothstep(0.45, 0.75, albedo.r);
       col = mix(col, vec3(1.0, 0.92, 0.62) * 1.40, isGlass * clamp(uLanternStr * 1.6, 0.0, 1.0));
+    }
+    if (t >= 16 && t <= 19) {
+      // 节日发光灯饰（红宫灯 / 金星南瓜月灯 / 紫粉星灯 / 青玉花灯）：日间鲜明、入夜自发光通透
+      float glowK = clamp(0.28 + uWinGlow * 0.72 + uLanternStr * 0.35, 0.0, 1.0);
+      float lumF = dot(albedo, vec3(0.30, 0.59, 0.11));
+      float litMask = smoothstep(0.22, 0.62, lumF);
+      vec3 litCol = albedo * 1.28 + vec3(0.14, 0.10, 0.08);
+      col = mix(col, litCol, litMask * glowK);
     }
     return col;
   }`;
@@ -5913,22 +6460,26 @@ window.Farm3D = (() => {
     out vec2 vUv;
     out float vShade;
     out float vViewZ;
+    out float vGlow;
     void main() {
       vec4 vp = uV * vec4(aPos, 1.0);
       vWPos = aPos;
       vUv = aUv;
       vShade = aShade;
       vViewZ = -vp.z;
+      vGlow = step(1.5, aActive);
       gl_Position = uVP * vec4(aPos, 1.0);
     }`;
 
     const petFS = `#version 300 es
     precision highp float;
     precision highp int;
+    #define MAX_EXTRA_LIGHTS 24
     in vec3 vWPos;
     in vec2 vUv;
     in float vShade;
     in float vViewZ;
+    in float vGlow;
     uniform sampler2D uPetAtlas;
     uniform vec3 uSunCol;
     uniform vec3 uSkyCol;
@@ -5937,24 +6488,46 @@ window.Farm3D = (() => {
     uniform float uFireStr;
     uniform vec3 uLanternPos;
     uniform float uLanternStr;
+    uniform int uExtraLightCount;
+    uniform vec4 uExtraLightPos[MAX_EXTRA_LIGHTS];
+    uniform vec4 uExtraLightCol[MAX_EXTRA_LIGHTS];
     uniform float uBright;
     layout(location=0) out vec4 outColor;
     layout(location=1) out vec4 outMeta;
     void main() {
       vec4 tex = texture(uPetAtlas, vUv);
       if (tex.a < 0.5) discard;
-      // 宠物自带明亮可爱的像素上色，随昼夜/篝火/提灯柔和融入 3D 氛围光
+      // 宠物自带明亮可爱的像素上色，随昼夜/篝火/提灯/窗光/摆件光柔和融入 3D 氛围光
       vec3 amb = mix(uGroundCol, uSkyCol, 0.65) + uSunCol * 0.58;
       amb = clamp(amb, vec3(0.36, 0.42, 0.54), vec3(1.12, 1.08, 1.04));
-      vec3 col = tex.rgb * amb * vShade;
+      // 自发光摆件在夜晚保持自身灯芯清澈明亮，不被夜色压灰，也不被自身点光源过曝
+      float lum = dot(tex.rgb, vec3(0.299, 0.587, 0.114));
+      float selfBoost = vGlow * (0.28 + 0.68 * smoothstep(0.40, 0.80, lum));
+      vec3 baseLit = mix(amb * vShade, vec3(1.04), selfBoost);
+      vec3 col = tex.rgb * baseLit;
+      vec3 extraPet = vec3(0.0);
       if (uFireStr > 0.02) {
         float dF = length(uFirePos - vWPos);
-        col += tex.rgb * vec3(1.0, 0.62, 0.26) * (uFireStr * 1.15 / (1.0 + dF * dF * 0.22));
+        extraPet += vec3(1.0, 0.62, 0.26) * (uFireStr * 1.05 / (1.0 + dF * dF * 0.26));
       }
       if (uLanternStr > 0.02) {
         float dL = length(uLanternPos - vWPos);
-        col += tex.rgb * vec3(1.0, 0.78, 0.38) * (uLanternStr * 0.95 / (1.0 + dL * dL * 0.65));
+        extraPet += vec3(1.0, 0.78, 0.38) * (uLanternStr * 0.88 / (1.0 + dL * dL * 0.68));
       }
+      for (int i = 0; i < MAX_EXTRA_LIGHTS; i++) {
+        if (i >= uExtraLightCount) break;
+        vec4 lp = uExtraLightPos[i];
+        vec4 lc = uExtraLightCol[i];
+        float dE = length(lp.xyz - vWPos);
+        float rad = max(lp.w, 0.5);
+        if (dE < rad && lc.w > 0.01) {
+          float edgeFade = 1.0 - smoothstep(rad * 0.35, rad, dE);
+          float fall = edgeFade / (1.0 + dE * dE * 0.52);
+          extraPet += lc.rgb * (fall * lc.w * 0.85);
+        }
+      }
+      float recvK = mix(1.0, 0.20, vGlow);
+      col += tex.rgb * (extraPet / (vec3(1.0) + extraPet * 0.90)) * recvK;
       // 保留宠物原有像素描边与细节，alpha=0.88 避免二次粗描边糊掉小宠物五官
       outColor = vec4(col * uBright, 0.88);
       outMeta = vec4(0.5, 0.75, 0.85, clamp(vViewZ / 86.0, 0.0, 1.0));
@@ -6100,6 +6673,10 @@ window.Farm3D = (() => {
     uniform float uFireGlow;
     uniform vec2 uLanternScreen;
     uniform float uLanternGlow;
+    #define MAX_GLOW_HALOS 16
+    uniform int uGlowCount;
+    uniform vec4 uGlowScreen[MAX_GLOW_HALOS]; // xy = uv, z = sharpness, w = strength
+    uniform vec4 uGlowCol[MAX_GLOW_HALOS];    // rgb = color, w = viewZNorm (depth occlusion)
     uniform float uStarVis;
     uniform float uTime;
     uniform float uBright;
@@ -6175,6 +6752,21 @@ window.Farm3D = (() => {
         float dL = length((uv - uLanternScreen) * asp);
         col += vec3(1.0, 0.74, 0.34) * (exp(-dL * 11.0) * 0.25 * uLanternGlow);
       }
+      // 多色冷暖发光光晕（窗光氛围溢散 + 发光小摆件由内向外衰减光晕，含柔和深度遮挡与防过曝压缩）
+      vec3 haloAcc = vec3(0.0);
+      for (int i = 0; i < MAX_GLOW_HALOS; i++) {
+        if (i >= uGlowCount) break;
+        vec4 gs = uGlowScreen[i];
+        vec4 gc = uGlowCol[i];
+        if (gs.w < 0.02) continue;
+        float dg = length((uv - gs.xy) * asp);
+        if (dg > 0.32) continue;
+        float occ = isBg ? 1.0 : smoothstep(-0.045, 0.025, meta.a - gc.w);
+        float outer = exp(-dg * gs.z);
+        float core = exp(-dg * gs.z * 2.8);
+        haloAcc += gc.rgb * (outer * 0.16 + core * 0.14) * gs.w * (0.28 + 0.72 * occ);
+      }
+      col += haloAcc / (vec3(1.0) + haloAcc * 1.15);
 
       if (uDither == 1) {
         float b = bayer4(pxCoord);
@@ -6401,8 +6993,209 @@ window.Farm3D = (() => {
     return [(x / w) * 0.5 + 0.5, (y / w) * 0.5 + 0.5];
   }
 
+  function projectUvDepth(VP, V, p) {
+    const x = VP[0] * p[0] + VP[4] * p[1] + VP[8] * p[2] + VP[12];
+    const y = VP[1] * p[0] + VP[5] * p[1] + VP[9] * p[2] + VP[13];
+    const w = VP[3] * p[0] + VP[7] * p[1] + VP[11] * p[2] + VP[15];
+    if (w <= 0.001) return [-2, -2, 1.0];
+    const vz = V[2] * p[0] + V[6] * p[1] + V[10] * p[2] + V[14];
+    return [(x / w) * 0.5 + 0.5, (y / w) * 0.5 + 0.5, clamp01(-vz / 86.0)];
+  }
+
+  const extraLightPosBuf = new Float32Array(24 * 4);
+  const extraLightColBuf = new Float32Array(24 * 4);
+  const glowScreenBuf = new Float32Array(16 * 4);
+  const glowColBuf = new Float32Array(16 * 4);
+
+  /* ==================== 14 款发光小摆件的 3D 冷暖点光源参数 ==================== */
+  function evalDecor3dLight(d, wx, y0, wz, nightK, t) {
+    const uid = d.uid || 0;
+    const flk = 0.93 + 0.07 * Math.sin(t * 9.5 + uid) + 0.04 * Math.cos(t * 21.0 + uid);
+    const pulse = 0.92 + 0.08 * Math.sin(t * 2.2 + uid * 1.7);
+    const k = Math.max(0, Math.min(1, nightK));
+    switch (d.id) {
+      case 'hearth':
+        return {
+          pos: [wx, y0 + 0.65, wz], haloPos: [wx, y0 + 0.72, wz],
+          color: [1.0, 0.56, 0.20], radius: 4.5,
+          strength: (0.34 + 0.92 * k) * flk, haloSharp: 15.0, haloStr: (0.20 + 0.26 * k) * flk,
+        };
+      case 'tent':
+        if (k < 0.14) return null;
+        return {
+          pos: [wx, y0 + 0.55, wz + 0.35], haloPos: [wx, y0 + 0.62, wz + 0.18],
+          color: [1.0, 0.76, 0.36], radius: 3.6,
+          strength: 0.75 * k, haloSharp: 16.5, haloStr: 0.22 * k,
+        };
+      case 'stone_lantern':
+        return {
+          pos: [wx, y0 + 0.92, wz], haloPos: [wx, y0 + 0.98, wz],
+          color: [1.0, 0.74, 0.34], radius: 3.9,
+          strength: (0.24 + 0.86 * k) * flk, haloSharp: 16.5, haloStr: (0.16 + 0.24 * k) * flk,
+        };
+      case 'fairy_lights':
+        return {
+          pos: [wx, y0 + 1.18, wz], haloPos: [wx, y0 + 1.24, wz],
+          color: [1.0, 0.84, 0.46], radius: 4.3,
+          strength: (0.26 + 0.88 * k) * pulse, haloSharp: 14.8, haloStr: (0.18 + 0.24 * k) * pulse,
+        };
+      case 'pumpkin_lamp':
+        return {
+          pos: [wx, y0 + 0.74, wz], haloPos: [wx, y0 + 0.78, wz],
+          color: [1.0, 0.52, 0.16], radius: 3.8,
+          strength: (0.26 + 0.88 * k) * flk, haloSharp: 16.5, haloStr: (0.18 + 0.24 * k) * flk,
+        };
+      case 'firefly_jar':
+        return {
+          pos: [wx, y0 + 0.68, wz], haloPos: [wx, y0 + 0.74, wz],
+          color: [0.62, 0.98, 0.34], radius: 3.9,
+          strength: (0.24 + 0.88 * k) * pulse, haloSharp: 16.0, haloStr: (0.16 + 0.24 * k) * pulse,
+        };
+      case 'glow_mushroom':
+        return {
+          pos: [wx, y0 + 0.64, wz], haloPos: [wx, y0 + 0.70, wz],
+          color: [0.26, 0.96, 0.86], radius: 4.0,
+          strength: (0.26 + 0.92 * k) * pulse, haloSharp: 15.8, haloStr: (0.18 + 0.26 * k) * pulse,
+        };
+      case 'lotus_lamp':
+        return {
+          pos: [wx, y0 + 0.60, wz], haloPos: [wx, y0 + 0.66, wz],
+          color: [1.0, 0.54, 0.72], radius: 3.8,
+          strength: (0.24 + 0.88 * k) * pulse, haloSharp: 16.5, haloStr: (0.16 + 0.24 * k) * pulse,
+        };
+      case 'moon_lamp':
+        return {
+          pos: [wx, y0 + 1.00, wz], haloPos: [wx, y0 + 1.06, wz],
+          color: [0.50, 0.80, 1.0], radius: 4.1,
+          strength: (0.26 + 0.92 * k) * pulse, haloSharp: 15.8, haloStr: (0.18 + 0.26 * k) * pulse,
+        };
+      case 'snow_globe':
+        return {
+          pos: [wx, y0 + 0.90, wz], haloPos: [wx, y0 + 0.96, wz],
+          color: [0.48, 0.82, 1.0], radius: 3.8,
+          strength: (0.22 + 0.84 * k) * pulse, haloSharp: 16.5, haloStr: (0.16 + 0.24 * k) * pulse,
+        };
+      case 'aurora_prism': {
+        const ph = (t * 0.55 + uid) % 3;
+        const cA = [0.76, 0.48, 1.0], cB = [0.30, 0.96, 0.84], cC = [0.98, 0.48, 0.80];
+        const col = ph < 1 ? mix3(cA, cB, ph) : ph < 2 ? mix3(cB, cC, ph - 1) : mix3(cC, cA, ph - 2);
+        return {
+          pos: [wx, y0 + 0.92, wz], haloPos: [wx, y0 + 0.98, wz],
+          color: col, radius: 4.2,
+          strength: (0.28 + 0.94 * k) * pulse, haloSharp: 15.2, haloStr: (0.18 + 0.26 * k) * pulse,
+        };
+      }
+      case 'red_lantern':
+        return {
+          pos: [wx + 0.16, y0 + 0.98, wz], haloPos: [wx + 0.16, y0 + 1.02, wz],
+          color: [1.0, 0.36, 0.26], radius: 4.0,
+          strength: (0.26 + 0.90 * k) * flk, haloSharp: 16.0, haloStr: (0.18 + 0.25 * k) * flk,
+        };
+      case 'mini_lamp_post':
+        return {
+          pos: [wx, y0 + 1.42, wz], haloPos: [wx, y0 + 1.52, wz],
+          color: [1.0, 0.78, 0.40], radius: 4.8,
+          strength: (0.28 + 0.98 * k) * pulse, haloSharp: 15.2, haloStr: (0.18 + 0.26 * k) * pulse,
+        };
+      case 'mini_carousel':
+        return {
+          pos: [wx, y0 + 1.02, wz], haloPos: [wx, y0 + 1.10, wz],
+          color: [1.0, 0.70, 0.48], radius: 4.5,
+          strength: (0.26 + 0.92 * k) * pulse, haloSharp: 14.8, haloStr: (0.18 + 0.25 * k) * pulse,
+        };
+      default:
+        return null;
+    }
+  }
+
+  /* ==================== 汇总当前帧全部动态 3D 光源（建筑暖窗 + 场景灯 + 摆放发光摆件） ==================== */
+  function collectActiveExtraLights(L, firePos, lanternPos, eye, VP, V, flicker) {
+    let lightCount = 0;
+    let glowCount = 0;
+    const isSpace = currentSceneId === 'space';
+
+    const pushLight = (pos, radius, col, strength, haloPos, haloSharp, haloStr, normal) => {
+      if (strength < 0.025) return;
+      if (lightCount < 24) {
+        const o = lightCount * 4;
+        extraLightPosBuf[o] = pos[0];
+        extraLightPosBuf[o + 1] = pos[1];
+        extraLightPosBuf[o + 2] = pos[2];
+        extraLightPosBuf[o + 3] = radius;
+        extraLightColBuf[o] = col[0];
+        extraLightColBuf[o + 1] = col[1];
+        extraLightColBuf[o + 2] = col[2];
+        extraLightColBuf[o + 3] = strength;
+        lightCount++;
+      }
+      if (glowCount < 16 && haloPos && haloStr > 0.03) {
+        // 带法线的窗光背面不穿透建筑生成屏幕光晕
+        if (normal) {
+          const vx = eye[0] - haloPos[0], vy = eye[1] - haloPos[1], vz = eye[2] - haloPos[2];
+          const vlen = Math.hypot(vx, vy, vz) || 1;
+          const facing = (normal[0] * vx + normal[1] * vy + normal[2] * vz) / vlen;
+          if (facing < -0.18) return;
+        }
+        const uvz = projectUvDepth(VP, V, haloPos);
+        if (uvz[0] > -0.25 && uvz[0] < 1.25 && uvz[1] > -0.25 && uvz[1] < 1.25) {
+          const go = glowCount * 4;
+          glowScreenBuf[go] = uvz[0];
+          glowScreenBuf[go + 1] = uvz[1];
+          glowScreenBuf[go + 2] = haloSharp;
+          glowScreenBuf[go + 3] = haloStr;
+          glowColBuf[go] = col[0];
+          glowColBuf[go + 1] = col[1];
+          glowColBuf[go + 2] = col[2];
+          glowColBuf[go + 3] = uvz[2];
+          glowCount++;
+        }
+      }
+    };
+
+    // 1) 优先加入玩家摆放的全部发光小摆件（最多 12 个）
+    if (live.decors && live.decors.length) {
+      for (let i = 0; i < live.decors.length; i++) {
+        const d = live.decors[i];
+        const wx = mapX(d.x);
+        const wz = isSpace ? (-3.8 + ((i * 2.9) % 7.2)) : mapZ(d.y);
+        const y0 = isSpace ? lerp(5.4, 1.0, clamp01((d.y - 19) / 154)) : (groundYAt(wx, wz) + 0.02);
+        const spec = evalDecor3dLight(d, wx, y0, wz, L.winGlow, animTime);
+        if (!spec) continue;
+        pushLight(spec.pos, spec.radius, spec.color, spec.strength, spec.haloPos, spec.haloSharp, spec.haloStr, null);
+      }
+    }
+
+    // 2) 加入当前 3D 场景自动采集的建筑窗户外泄光、额外路灯与荧光体
+    const builtIn = cuboidBatch?.lights;
+    if (builtIn && builtIn.length) {
+      for (let i = 0; i < builtIn.length; i++) {
+        const b = builtIn[i];
+        if (b.kind === 'lantern') {
+          const dFire = Math.hypot(b.pos[0] - firePos[0], b.pos[1] - firePos[1], b.pos[2] - firePos[2]);
+          const dLan = Math.hypot(b.pos[0] - lanternPos[0], b.pos[1] - lanternPos[1], b.pos[2] - lanternPos[2]);
+          if (dFire < 1.25 || dLan < 1.25) continue;
+          const str = b.strength * L.lantern * flicker;
+          pushLight(b.pos, b.radius, b.color, str, b.haloPos, b.haloSharp, b.haloStr * L.lantern * flicker, null);
+        } else if (b.kind === 'win') {
+          if (L.winGlow < 0.04) continue;
+          const str = b.strength * L.winGlow * (0.96 + 0.04 * Math.sin(animTime * 3.1 + i * 1.9));
+          pushLight(b.pos, b.radius, b.color, str, b.haloPos, b.haloSharp, b.haloStr * L.winGlow, b.normal);
+        } else if (b.kind === 'bio') {
+          const str = b.strength * (0.45 + 0.65 * L.winGlow);
+          pushLight(b.pos, b.radius, b.color, str, b.haloPos, b.haloSharp, b.haloStr * (0.45 + 0.65 * L.winGlow), null);
+        } else if (b.kind === 'festLantern') {
+          const kF = 0.24 + 0.84 * L.winGlow;
+          const flkF = 0.94 + 0.06 * Math.sin(animTime * 8.2 + i * 2.1);
+          pushLight(b.pos, b.radius, b.color, b.strength * kF * flkF, b.haloPos, b.haloSharp, b.haloStr * kF * flkF, null);
+        }
+      }
+    }
+
+    return { lightCount, glowCount };
+  }
+
   /* ==================== 渲染 18 只实时行走的 3D 像素宠物 + 地面影子 ==================== */
-  function renderLivePets(VP, V, L, firePos, fireStr, lanternPos, lanternStr, dt) {
+  function renderLivePets(VP, V, L, firePos, fireStr, lanternPos, lanternStr, extraLightCount, dt) {
     if (!petAtlasTex) buildPetSpriteAtlas();
     const list = live.pets;
     const shadowData = [];
@@ -6495,6 +7288,7 @@ window.Farm3D = (() => {
         const hw = worldW * 0.5;
         const y0 = isSpace ? lerp(5.4, 1.0, clamp01((d.y - 19) / 154)) : (groundYAt(wx, wz) + 0.02);
         const y1 = y0 + worldH;
+        const isLitDecor = (d.id === 'tent' ? L.winGlow > 0.16 : !!d.lit) ? 2.0 : 0.0;
         const slices = [[-0.11, 0.74], [0.00, 0.92], [0.11, 1.00]];
         for (const [dzOff, shade] of slices) {
           const cx = wx + fwdX * dzOff;
@@ -6502,12 +7296,12 @@ window.Farm3D = (() => {
           const x0 = cx - rightX * hw, z0 = cz - rightZ * hw;
           const x1 = cx + rightX * hw, z1 = cz + rightZ * hw;
           petData.push(
-            x0, y0, z0, sp.u0, sp.v1, shade, 0.0,
-            x1, y0, z1, sp.u1, sp.v1, shade, 0.0,
-            x1, y1, z1, sp.u1, sp.v0, shade, 0.0,
-            x0, y0, z0, sp.u0, sp.v1, shade, 0.0,
-            x1, y1, z1, sp.u1, sp.v0, shade, 0.0,
-            x0, y1, z0, sp.u0, sp.v0, shade, 0.0,
+            x0, y0, z0, sp.u0, sp.v1, shade, isLitDecor,
+            x1, y0, z1, sp.u1, sp.v1, shade, isLitDecor,
+            x1, y1, z1, sp.u1, sp.v0, shade, isLitDecor,
+            x0, y0, z0, sp.u0, sp.v1, shade, isLitDecor,
+            x1, y1, z1, sp.u1, sp.v0, shade, isLitDecor,
+            x0, y1, z0, sp.u0, sp.v0, shade, isLitDecor,
           );
         }
       }
@@ -6542,9 +7336,12 @@ window.Farm3D = (() => {
       gl.uniform1f(gl.getUniformLocation(petProg, 'uFireStr'), fireStr);
       gl.uniform3fv(gl.getUniformLocation(petProg, 'uLanternPos'), lanternPos);
       gl.uniform1f(gl.getUniformLocation(petProg, 'uLanternStr'), lanternStr);
+      gl.uniform1i(gl.getUniformLocation(petProg, 'uExtraLightCount'), extraLightCount);
+      gl.uniform4fv(gl.getUniformLocation(petProg, 'uExtraLightPos[0]'), extraLightPosBuf);
+      gl.uniform4fv(gl.getUniformLocation(petProg, 'uExtraLightCol[0]'), extraLightColBuf);
       gl.uniform1f(gl.getUniformLocation(petProg, 'uBright'), cfg.bright);
       gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, petAtlasTex);
+      gl.bindTexture(gl.TEXTURE_2D, getActivePetAtlasTex());
       gl.uniform1i(gl.getUniformLocation(petProg, 'uPetAtlas'), 0);
       gl.bindVertexArray(petVao);
       gl.bindBuffer(gl.ARRAY_BUFFER, petVbo);
@@ -6758,6 +7555,7 @@ window.Farm3D = (() => {
 
     /* --- Pass 1: 离屏低分辨率像素缓冲 --- */
     fireStr *= 1.18;
+    const { lightCount: extraLightCount, glowCount } = collectActiveExtraLights(L, firePos, lanternPos, eye, VP, V, flicker);
     gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
     gl.viewport(0, 0, lw, lh);
     gl.enable(gl.DEPTH_TEST);
@@ -6777,6 +7575,9 @@ window.Farm3D = (() => {
       gl.uniform1f(gl.getUniformLocation(prog, 'uFireStr'), fireStr);
       gl.uniform3fv(gl.getUniformLocation(prog, 'uLanternPos'), lanternPos);
       gl.uniform1f(gl.getUniformLocation(prog, 'uLanternStr'), lanternStr);
+      gl.uniform1i(gl.getUniformLocation(prog, 'uExtraLightCount'), extraLightCount);
+      gl.uniform4fv(gl.getUniformLocation(prog, 'uExtraLightPos[0]'), extraLightPosBuf);
+      gl.uniform4fv(gl.getUniformLocation(prog, 'uExtraLightCol[0]'), extraLightColBuf);
       gl.uniform1f(gl.getUniformLocation(prog, 'uWinGlow'), L.winGlow);
       gl.uniform3fv(gl.getUniformLocation(prog, 'uGrassTint'), S.grassTint);
       gl.uniform3fv(gl.getUniformLocation(prog, 'uLeafTint'), S.leafTint);
@@ -6858,7 +7659,7 @@ window.Farm3D = (() => {
     }
 
     // 渲染实时在 3D 庭院行走的全部宠物（含接地柔影与真实 3D 遮挡！）
-    renderLivePets(VP, V, L, firePos, fireStr, lanternPos, lanternStr, dt);
+    renderLivePets(VP, V, L, firePos, fireStr, lanternPos, lanternStr, extraLightCount, dt);
 
     // 海边灯塔 3D 旋转探照光束（双侧对称扫过海面与沙滩，日夜皆清晰可见！）
     if (currentSceneId === 'sea') {
@@ -6946,6 +7747,9 @@ window.Farm3D = (() => {
     gl.uniform1f(gl.getUniformLocation(postProg, 'uFireGlow'), fireStr * 0.72);
     gl.uniform2fv(gl.getUniformLocation(postProg, 'uLanternScreen'), projectUv(VP, lanternPos));
     gl.uniform1f(gl.getUniformLocation(postProg, 'uLanternGlow'), clamp01(lanternStr * 0.52));
+    gl.uniform1i(gl.getUniformLocation(postProg, 'uGlowCount'), glowCount);
+    gl.uniform4fv(gl.getUniformLocation(postProg, 'uGlowScreen[0]'), glowScreenBuf);
+    gl.uniform4fv(gl.getUniformLocation(postProg, 'uGlowCol[0]'), glowColBuf);
     gl.uniform1f(gl.getUniformLocation(postProg, 'uStarVis'), L.starVis);
     gl.uniform1f(gl.getUniformLocation(postProg, 'uTime'), animTime);
     gl.uniform1f(gl.getUniformLocation(postProg, 'uBright'), cfg.bright);
@@ -7112,6 +7916,10 @@ window.Farm3D = (() => {
       if (appState.bakeryOn !== undefined) live.bakeryOn = !!appState.bakeryOn;
       if (appState.pets !== undefined) live.pets = appState.pets;
       if (appState.decors !== undefined) live.decors = appState.decors;
+      if (appState.festival !== undefined && appState.festival !== live.festival) {
+        live.festival = appState.festival;
+        if (initialized && currentSceneId === 'farm') activateScene('farm');
+      }
     },
   };
 })();

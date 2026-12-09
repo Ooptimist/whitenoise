@@ -584,6 +584,7 @@ function drawLights(g, scene, t, byId, night, darkK, fx) {
     lg.restore();
   }
   if (typeof punchDecorLights === 'function') punchDecorLights(lg, t, darkK);
+  if (typeof punchFestivalLights === 'function') punchFestivalLights(lg, t, darkK);
   g.drawImage(light.c, 0, 0);
   g.globalCompositeOperation = 'lighter';
   for (const l of scene.lights) {
