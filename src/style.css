@@ -2337,6 +2337,7 @@ html[data-ui-style="clay"] .recipe-pill:active {
 }
 .festival-pop-list {
   display: grid; gap: 3px;
+  max-height: min(390px, calc(100dvh - 135px)); overflow-y: auto;
 }
 .festival-pop-list button {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
@@ -2564,10 +2565,11 @@ html[data-ui-style="clay"] .recipe-pill:active {
 #toast {
   position: absolute; left: 50%; bottom: 14px; z-index: 7;
   transform: translate(-50%, 8px);
+  width: max-content; max-width: calc(100% - 24px);
   padding: 6px 13px; border-radius: var(--radius-btn);
   background: var(--panel-bg), var(--surface-solid); color: var(--text);
   border: var(--border-w) solid var(--line);
-  font-size: 12px; font-weight: 600; white-space: nowrap;
+  font-size: 12px; font-weight: 600; line-height: 1.4; text-align: center;
   box-shadow: var(--popover-shadow);
   backdrop-filter: var(--panel-blur); -webkit-backdrop-filter: var(--panel-blur);
   pointer-events: none; opacity: 0;

@@ -136,6 +136,8 @@ function paintMovieCabin(g,t) {
 function paintFilmPicture(t,index) {
   const g=filmPicture.g,c=PAL;
   filmClips[index].paint(g,t);
+  const fest=activeSceneFestival('projection');
+  if(fest!=='none')paintFestivalFilmPicture(g,fest,t);
   // A short shutter fade keeps the loop in the style of projected reels.
   const fade=smooth01(t/.64)*smooth01((filmReelDuration-t)/.64);
   if(fade<1){
@@ -144,4 +146,35 @@ function paintFilmPicture(t,index) {
     g.globalAlpha=1;
   }
   if(Math.floor(t*12)%31===0)rect(g,7+Math.floor(t*16)%106,3,1,45,c.filmSilver);
+}
+
+function paintFestivalFilmPicture(g,fest,t) {
+  const [body,shadow,hi]=sceneFestivalColors[fest];
+  if(fest==='halloween'){
+    pixCircle(g,56,15,10,body);
+    pixCircle(g,54,14,9,hi);
+    for(const [i,x,y,size] of [[0,51,17,2],[1,27,23,1],[2,78,25,1]]){
+      const flap=Math.round(Math.sin(t*8+i)*size);
+      bambooPolygon(g,[[x-5*size,y-3*size+flap],[x-2*size,y-size],[x-size,y],[x,y-size],
+        [x+size,y],[x+2*size,y-size],[x+5*size,y-3*size+flap],[x+4*size,y+size],
+        [x+2*size,y+size],[x,y+2*size],[x-2*size,y+size],[x-4*size,y+size]],shadow);
+    }
+    return;
+  }
+  if(fest==='lantern'){
+    for(const [i,x] of [32,54,78].entries()){
+      const y=13+i%2*5;
+      townPixelLine(g,x,0,x,y-4,shadow);
+      farmOval(g,x,y,5,4,body);
+      rect(g,x-1,y-3,3,7,hi);rect(g,x-2,y+4,5,1,shadow);
+      rect(g,x,y+5,1,4,body);
+    }
+    return;
+  }
+  // The programme stamp is exposed on the reel and follows the screen perspective.
+  bambooPolygon(g,[[82,39],[116,39],[112,55],[78,55]],shadow);
+  townPixelLine(g,84,41,112,41,body);
+  townPixelLine(g,82,53,110,53,body);
+  sceneFestivalMark(g,97,46,fest,2,hi);
+  px(g,84,47,hi);px(g,110,47,hi);
 }

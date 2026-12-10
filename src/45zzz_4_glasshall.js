@@ -129,7 +129,15 @@ function paintHallGlass(g,win,project,color,lead,opening=0) {
   g.restore();
 }
 
-function drawHallWindow(g,win,opening=0) {
+function hallFestivalGlassTone(color,fest) {
+  const palette=sceneFestivalColors[fest];
+  if(!palette)return color;
+  const [main,shade,light]=palette;
+  const accents={hallWineGlass:main,hallRose:light,hallAmber:main,hallIndigoGlass:shade};
+  return key=>accents[key]??color(key);
+}
+
+function drawHallWindow(g,win,opening=0,fest='none') {
   const c=PAL,{x,y,r,h}=win;
   bambooPolygon(g,hallArch(x,y+4,r+7,h+11),c.hallStoneDark);
   bambooPolygon(g,hallArch(x-1,y+2,r+6,h+8),c.hallWallLit);
@@ -139,7 +147,7 @@ function drawHallWindow(g,win,opening=0) {
     rect(g,x+side*(r+3)-1,y-h+r,2,h-r,c.hallShade);
     rect(g,x+side*(r+5)-1,y-h+r+1,1,h-r,c.hallIvory);
   }
-  paintHallGlass(g,win,p=>p,key=>c[key],c.hallLead,opening);
+  paintHallGlass(g,win,p=>p,hallFestivalGlassTone(key=>c[key],fest),c.hallLead,opening);
   townPixelLine(g,x,y-h+6,x,y-h+15,c.hallGold);
   bambooPolygon(g,[[x,y-h+7],[x+2,y-h+10],[x,y-h+13],[x-2,y-h+10]],c.hallIvory);
   bambooPolygon(g,[[x-r-5,y],[x+r+5,y],[x+r+8,y+3],[x+r+6,y+6],[x-r-6,y+6],[x-r-8,y+3]],c.hallShade);
@@ -569,7 +577,7 @@ function hallLightRay(body) {
   return {dx:Math.sin(az)*length,dy:Math.cos(az)*length*.79};
 }
 
-function drawHallWindowLight(g,dn,opening,prismAngle) {
+function drawHallWindowLight(g,dn,opening,prismAngle,fest) {
   const sun=dn.day*dn.sun.k*smooth01((dn.sun.alt-.08)/.29);
   const moon=dn.dark*dn.moon.k*smooth01((dn.moon.alt-.09)/.27)*.20;
   const day=sun>=moon,power=Math.max(sun,moon);
@@ -579,7 +587,7 @@ function drawHallWindowLight(g,dn,opening,prismAngle) {
   const ray=hallLightRay(day?dn.sun:dn.moon);
   const project=([x,y])=>[x+(hallFloorY-y)*ray.dx,hallFloorY+(hallFloorY-y)*ray.dy];
   light.save();light.beginPath();light.rect(0,hallFloorY,W,H-hallFloorY);light.clip();
-  const tone=key=>day?hallProjectionColors[key]:farmSeasonTone(dn,key);
+  const tone=hallFestivalGlassTone(key=>day?hallProjectionColors[key]:farmSeasonTone(dn,key),fest);
   for(const win of hallWindows)paintHallGlass(light,win,project,tone,day?'#807887':'#4b6080',win===hallWindows[2]?opening:0);
   if(day)drawHallPrismSpectrum(light,project,prismAngle);
   light.globalCompositeOperation='destination-out';
@@ -704,8 +712,13 @@ const GLASS_HALL={
   overlay(g,layer,{raw,fx,dn,t}){
     if(layer!=='back')return false;
     const e=fx.environment,opening=e.opening*(.72+.18*Math.sin(t*.75)),angle=hallPrismAngle(e,t);
-    drawHallWindowLight(raw,dn,opening,angle);
-    if(opening>.05)drawHallWindow(g,hallWindows[2],opening);
+    const fest=activeSceneFestival('glasshall');
+    drawHallWindowLight(raw,dn,opening,angle,fest);
+    if(fest!=='none'){
+      drawHallWindow(g,hallWindows[0],0,fest);
+      drawHallWindow(g,hallWindows[1],0,fest);
+    }
+    if(opening>.05||fest!=='none')drawHallWindow(g,hallWindows[2],opening,fest);
     drawHallPrism(g,angle);
     const reliefLight=dn.day*dn.sun.k*smooth01((dn.sun.x-150)/95);
     if(reliefLight>.22)drawHallRelief(g,reliefLight);

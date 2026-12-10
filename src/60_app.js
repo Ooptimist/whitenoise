@@ -403,6 +403,7 @@ function setPetOn(p, on) {
 function loadScene(id) {
   finishSceneMoment();
   const previous=scene, next=SCENES.find(s=>s.id===id);
+  if (previous !== next) resetFestivalEffects();
   if(previous?.defaultClock!==undefined)sceneClocks[previous.id]=state.clock;
   else if(next.defaultClock!==undefined)sharedSceneClock=state.clock;
   if (scene) sceneSeasons[scene.id] = Math.round(seasonTarget);
@@ -692,6 +693,10 @@ function hitTest(x, y, forHover = false) {
     if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) {
       if (!petForeground(p, b).some(mask => petMaskContains(mask, Math.floor(x), Math.floor(y)))) return { pet: p };
     }
+  }
+  if (inside && scene !== FARM) {
+    const riddle = hitSceneFestivalRiddle(scene.id, activeSceneFestival(), pixelX, pixelY);
+    if (riddle) return { action: riddle };
   }
   for (const action of scene.actions || []) {
     if (inside && action.hit(pixelX, pixelY, fx)) return { action };
@@ -1624,6 +1629,7 @@ function drawSceneChime(g, x, y, swing, depth, bend) {
 }
 function render() {
   const dn = state.dn;
+  const festival = activeSceneFestival();
   if (fx.farm) prepareFarmSeasonTree(fx, dn.season);
   if (scene===CAMP) prepareCampSeasonTrees(dn.season);
   const treeSkyMask = scene === GARDEN || scene === POND ? prepareSeasonTreeCaster(scene,dn.season) : null;
@@ -1642,7 +1648,8 @@ function render() {
     /* 日月星星画在单独一层，被房子和树挡住的部分擦掉，所以太阳是从屋顶后面升起来的 */
     const sg = skyLayer.g;
     sg.clearRect(0, 0, W, H);
-    drawSkyBodies(sg, scene, dn, time);
+    const hasOutdoorFestSky = fx.farm || (typeof SCENE_FESTIVAL_LAYOUTS !== 'undefined' && !!SCENE_FESTIVAL_LAYOUTS[scene.id]?.outdoor);
+    drawSkyBodies(sg, scene, dn, time, !hasOutdoorFestSky || festival !== 'midautumn' || dn.lit <= .15);
     if (scene.paintClouds) scene.paintClouds(sg, time, dn, cloudCover ?? 0);
     else if(scene.weatherProfile?.wet&&cloudCover>.02)FARM.paintClouds(sg,time,dn,cloudCover);
     drawWeatherThunder(sg,scene,itemById.thunder?.flashT??0);
@@ -1671,7 +1678,8 @@ function render() {
   }
   if(scene===CABIN||scene===GLASS_HALL)drawWeatherWindow(ctx,scene,fx,dn,time);
   drawOverlay('back');
-  if (typeof drawFarmFestivalDecor === 'function') drawFarmFestivalDecor(ctx, time, dn);
+  if (fx.farm) drawFarmFestivalDecor(ctx, time, dn);
+  else drawSceneFestivalArt(ctx, scene.id, festival, time, fx);
   drawWeatherSurfaces(ctx,scene,fx,time);
   paintSceneMoment(ctx,'back');
   if (scene===POND) drawPondSeasonSnow(ctx,dn);
@@ -1702,6 +1710,11 @@ function render() {
   }
 
   const list = [];
+  if (fx.farm) {
+    for (const prop of farmFestivalGroundProps[festival] || []) list.push({ y: prop.y, festivalProp: prop });
+    const calendarProp = farmCalendarFestivalProps[festival];
+    if (calendarProp) list.push({ y: calendarProp.y, festivalProp: calendarProp });
+  }
   for (const animal of fx.animals) {
     if (animal.home.layer !== 'window') list.push({ y: animal.kind.pose(animal, fx).y, animal });
   }
@@ -1743,6 +1756,7 @@ function render() {
       continue;
     }
     if (e.walker) { drawTownWalker(ctx, scene, e.walker); continue; }
+    if (e.festivalProp) { e.festivalProp.draw(ctx, time, dn.lit); continue; }
     if (e.tr) { drawToyTreat(ctx, e.tr); continue; }
     if (e.ball) { drawToyBall(ctx, e.ball); continue; }
     if (e.decor) { drawDecorItem(ctx, e.decor, e.part, time); continue; }
@@ -2071,7 +2085,8 @@ document.getElementById('panel').addEventListener('keydown', e => {
   if (e.key !== 'Escape' || sidebarContent.hidden ||
       sidebarContent.querySelector(':is(.recording-picker:popover-open, select:open)') ||
       soundHelp.matches(':popover-open') || themePopover.matches(':popover-open') ||
-      recipePopover?.matches(':popover-open') || sharePopover?.matches(':popover-open')) return;
+      recipePopover?.matches(':popover-open') || sharePopover?.matches(':popover-open') ||
+      festivalPopoverEl?.matches(':popover-open')) return;
   e.preventDefault();
   setSidebarOpen(false);
   sidebarToggle.focus();
@@ -2185,7 +2200,8 @@ festivalPopoverEl?.addEventListener('click', e => {
   } else if (m === 'off') {
     showToast('已关闭节日装扮');
   } else if (def) {
-    showToast(`${def.icon} 已切换「${def.name}装扮」· ${def.tip.split('、').slice(-2).join('、')}`);
+    const detail = fx.farm ? def.tip.split('、').slice(-2).join('、') : SCENE_FESTIVAL_ART[scene.id]?.name;
+    showToast(`${def.icon} 已切换「${def.name}装扮」${detail ? ' · ' + detail : ''}`);
   }
 });
 syncFestivalUi();
@@ -2462,12 +2478,12 @@ document.getElementById('enter').addEventListener('click', enterWorld);
 /* 支持用 #farm / #town / #camp 或 ?recipe=WN1-... 直接打开场景与配方 */
 const toastEl = document.getElementById('toast');
 let toastTimer = 0;
-function showToast(text) {
+function showToast(text, duration = 2300) {
   if (!toastEl || !text) return;
   toastEl.textContent = text;
   toastEl.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2300);
+  toastTimer = setTimeout(() => toastEl.classList.remove('show'), duration);
 }
 
 /* ---------- 全局主题适配悬停提示（逻辑与原生提示一致：静止后在鼠标右下方弹出，鼠标一动即消失） ---------- */

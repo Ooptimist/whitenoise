@@ -1368,11 +1368,10 @@ window.Farm3D = (() => {
       px(tx, ty, 6, 0, '#d84044', 4, 16); px(tx, ty, 0, 6, '#d84044', 16, 4);
       px(tx, ty, 7, 7, '#f5da7d', 2, 2);
     })(8, 13);
-    (function (tx, ty) {                                                       // 9,13 圣诞小雪人脸
-      fill(tx, ty, '#f4f7fa'); px(tx, ty, 0, 13, '#ccd6e2', 16, 3);
-      px(tx, ty, 3, 5, '#2b2833', 2, 2); px(tx, ty, 11, 5, '#2b2833', 2, 2);
-      px(tx, ty, 7, 8, '#e87a32', 4, 2);
-      px(tx, ty, 4, 11, '#4a4554', 2, 1); px(tx, ty, 7, 12, '#4a4554', 2, 1); px(tx, ty, 10, 11, '#4a4554', 2, 1);
+    (function (tx, ty) {                                                       // 9,13 雪人积雪
+      fill(tx, ty, '#f1f6fc');
+      px(tx, ty, 0, 11, '#d8e5f0', 16, 5);
+      px(tx, ty, 0, 15, '#bfcedf', 16, 1);
     })(9, 13);
     (function (tx, ty) {                                                       // 10,13 发光大金星/金灯
       fill(tx, ty, '#e8b03e');
@@ -1432,6 +1431,26 @@ window.Farm3D = (() => {
         px(tx, ty, x, y, '#f5d468', 3, 2); px(tx, ty, x, y, '#fff6cc', 1, 1);
       }
     })(4, 14);
+    (function (tx, ty) {
+      fill(tx, ty, '#f3dfb5');
+      px(tx, ty, 0, 0, '#d65a54', 16, 2);
+      for (const y of [4, 7, 10]) px(tx, ty, 3, y, y % 2 ? '#735844' : '#9c774d', 9, 1);
+      px(tx, ty, 10, 12, '#c24d48', 3, 2);
+    })(5, 14);
+    (function (tx, ty) {
+      fill(tx, ty, '#40664a');
+      for (let y = 1; y < 15; y++) px(tx, ty, 16 - y, y, '#6b9c61', y - 1, 1);
+      px(tx, ty, 0, 10, '#ebd397', 16, 1);
+      px(tx, ty, 7, 9, '#fff5ce', 2, 2);
+    })(6, 14);
+    fill(7, 14, '#ea813a'); // 雪人胡萝卜鼻子
+    fill(8, 14, '#922a37'); // 国庆日期牌
+    px(8, 14, 1, 2, '#d94b4e', 14, 12);
+    px(8, 14, 3, 5, '#ffdc8a', 1, 6);
+    px(8, 14, 6, 5, '#ffdc8a', 4, 6);
+    px(8, 14, 7, 6, '#d94b4e', 2, 4);
+    px(8, 14, 11, 10, '#ffdc8a', 1, 1);
+    px(8, 14, 13, 5, '#ffdc8a', 1, 6);
 
     atlasTex = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, atlasTex);
@@ -1568,9 +1587,10 @@ window.Farm3D = (() => {
       catFace: [2,2], chime: [3,2], smoke: [4,2], logEnd: [5,2], chick: [6,2], comb: [7,2],
       mtnFar: [8,2], mtnMid: [9,2], mtnNear: [10,2], pine: [11,2],
       redLantern: [0,13], couplet: [1,13], banner: [2,13], fuDiamond: [3,13], firecracker: [4,13], kumquat: [5,13],
-      wreath: [6,13], giftRed: [7,13], giftGreen: [8,13], snowmanFace: [9,13], xmasStar: [10,13],
+      wreath: [6,13], giftRed: [7,13], giftGreen: [8,13], snowmanSnow: [9,13], xmasStar: [10,13],
       pumpkin3d: [11,13], ghostCharm: [12,13], moonLantern: [13,13], pinkLantern: [14,13], cyanLantern: [15,13],
       mugwort: [0,14], sachet: [1,14], zongzi: [2,14], violetGlow: [3,14], goldOsmanthus: [4,14],
+      riddle: [5,14], zongziLeaf: [6,14], carrot: [7,14], nationalSign: [8,14],
     };
 
     function addBox(pos, size, tiles, opt = {}) {
@@ -1845,25 +1865,57 @@ window.Farm3D = (() => {
     addBox([(fX0 + fX1) * 0.5, 0.62, fZ], [fX1 - fX0, 0.11, 0.09], T.wood);
     addBox([(fX0 + fX1) * 0.5, 0.30, fZ], [fX1 - fX0, 0.11, 0.09], T.wood);
 
-    /* ---------- 9. 节日装扮：春节红灯笼 / 春联 / 横批 / 福字 / 鞭炮 / 金桔 ---------- */
+    const festivalBranches = [
+      [-2.24, 3.06, 1.38], [-0.38, 3.04, 2.12], [1.72, 3.04, 1.62], [2.18, 3.08, -0.78],
+    ];
+    if (['spring', 'lantern', 'midautumn', 'halloween', 'dragonboat', 'qixi'].includes(live.festival)) {
+      for (const [dx, y, dz] of festivalBranches) {
+        const dy = y - 2.86, span = Math.hypot(dx, dz);
+        addBox([tx + dx / 2, 2.86 + dy / 2, tz + dz / 2], [Math.hypot(span, dy) + .12, .20, .20], T.darkWood,
+          { rot: [0, Math.atan2(-dz, dx), Math.atan2(dy, span)] });
+      }
+    }
+    function addFestivalLantern(pivot, tile, tag, s = 1, tail = null) {
+      const [x, y, z] = pivot;
+      const swing = { part: 1, pivot };
+      addBox([x, y - .12 * s, z], [.05, .26 * s, .05], T.metal, swing);
+      addBox([x, y - .36 * s, z], [.36 * s, .42 * s, .36 * s], tile, { ...swing, tag, stretch: true });
+      if (tail) addBox([x, y - .69 * s, z], [.11 * s, .28 * s, .045], tail, { ...swing, stretch: true });
+    }
+    function tieFestivalRibbons(tile, width) {
+      for (const i of [0, 2, 3]) {
+        const [dx, y, dz] = festivalBranches[i];
+        const pivot = [tx + dx * .72, 2.86 + (y - 2.86) * .72, tz + dz * .72];
+        addBox([pivot[0], pivot[1] - .29, pivot[2]], [width, .60, .06], tile,
+          { part: 8, pivot, stretch: true });
+      }
+    }
+    function addFestivalFlowerPot(x, z, tiles) {
+      addBox([x, .15, z], [.50, .29, .45], T.roof);
+      for (const [i, tile] of tiles.entries()) {
+        const dx = (i - 1) * .19, dz = i % 2 ? -.11 : .06;
+        const y = i % 2 ? .70 : .55;
+        addBox([x + dx, (y + .25) / 2, z + dz], [.07, y - .24, .07], T.leaf);
+        addSceneSphere(x + dx, y, z + dz, .18, .13, .17, 5, 8, tile);
+      }
+    }
+
+    /* ---------- 9. 节日装扮 ---------- */
     if (live.festival === 'spring') {
-      const addRedLantern3d = (lx0, topY, lz0, scale = 1.0) => {
-        const s = scale;
-        const piv = [lx0, topY, lz0];
-        addBox([lx0, topY - 0.12 * s, lz0], [0.05, 0.24 * s, 0.05], T.metal, { part: 1, pivot: piv });
-        addBox([lx0, topY - 0.36 * s, lz0], [0.36 * s, 0.42 * s, 0.36 * s], T.redLantern, { part: 1, pivot: piv, tag: 16, stretch: true });
-        addBox([lx0, topY - 0.68 * s, lz0], [0.07 * s, 0.26 * s, 0.07 * s], T.couplet, { part: 1, pivot: piv, stretch: true });
-      };
+      const addRedLantern3d = (x, y, z, scale) => addFestivalLantern([x, y, z], T.redLantern, 16, scale, T.couplet);
       // 农舍门框左右春联 + 门楣横批 + 门心菱形「福」字
       addBox([doorX - 0.60, 1.08, hFrontZ + 0.06], [0.20, 1.32, 0.06], T.couplet, { stretch: true });
       addBox([doorX + 0.60, 1.08, hFrontZ + 0.06], [0.20, 1.32, 0.06], T.couplet, { stretch: true });
       addBox([doorX, 1.96, hFrontZ + 0.06], [1.22, 0.24, 0.06], T.banner, { stretch: true });
       addBox([doorX, 1.12, hFrontZ + 0.15], [0.38, 0.38, 0.04], T.fuDiamond, { rot: [0, 0, Math.PI / 4], stretch: true });
-      // 农舍屋檐左右一对摇曳发光大红宫灯 + 右檐角小鞭炮串
+      // 两盏红宫灯，鞭炮从右檐一直垂到地面。
       addRedLantern3d(hx - 2.04, 2.66, hFrontZ + 0.46, 1.12);
       addRedLantern3d(hx + 2.04, 2.66, hFrontZ + 0.46, 1.12);
-      addBox([hx + 2.40, 2.08, hFrontZ + 0.36], [0.20, 0.90, 0.20], T.firecracker,
-        { part: 1, pivot: [hx + 2.40, 2.62, hFrontZ + 0.36], stretch: true });
+      const firecrackerX = mapX(farmFirecrackerSegments[0][0]), firecrackerZ = hFrontZ + .36;
+      addBox([firecrackerX, 2.55, firecrackerZ], [.06, .32, .06], T.metal);
+      for (const y of [.44, 1.2, 1.96]) addBox([firecrackerX, y, firecrackerZ], [.20, .77, .17], T.firecracker, { stretch: true });
+      addBox([firecrackerX + .34, .08, firecrackerZ + .17], [.12, .69, .18], T.firecracker,
+        { rot: [0, -.45, Math.PI / 2], stretch: true });
       // 门阶两侧年宵金桔盆栽
       for (const side of [-0.94, 0.94]) {
         const kx0 = doorX + side, kz0 = hFrontZ + 0.42;
@@ -1873,22 +1925,10 @@ window.Farm3D = (() => {
       // 狗屋过年（左前檐迷你红灯笼 + 门楣迷你福字）
       addRedLantern3d(kx - 1.16, 1.34, kz + 1.10, 0.82);
       addBox([kx, 1.36, kz + 1.08], [0.24, 0.24, 0.04], T.fuDiamond, { rot: [0, 0, Math.PI / 4], stretch: true });
-      // 大橡树树冠外缘垂挂 5 盏摇曳发光红灯笼 + 祈福红丝带（悬于绿叶外檐下，各角度皆清晰璀璨！）
-      for (const [ox, oy, oz, sc] of [
-        [-2.24, 3.06, 1.38, 1.02],
-        [-0.38, 3.04, 2.12, 1.04],
-        [ 1.72, 3.04, 1.62, 1.00],
-        [ 2.18, 3.08, -0.78, 0.98],
-        [-1.42, 2.64, 0.42, 0.88],
-      ]) {
-        addRedLantern3d(tx + ox, oy, tz + oz, sc);
-      }
-      for (const [ox, oy, oz] of [[-1.55, 2.74, 1.88], [0.68, 2.76, 1.98], [2.12, 2.74, 0.46]]) {
-        addBox([tx + ox, oy, tz + oz], [0.12, 0.62, 0.05], T.couplet,
-          { part: 8, pivot: [tx + ox, oy + 0.31, tz + oz], stretch: true });
-      }
+      for (const [dx, y, dz] of festivalBranches) addRedLantern3d(tx + dx, y, tz + dz, 1);
+      tieFestivalRibbons(T.couplet, .11);
     } else if (live.festival === 'christmas') {
-      // 圣诞节：木门花环 + 屋檐彩灯 + 门口礼物堆 + 院中小雪人 + 大橡树化身发光大金星圣诞树！
+      // 圣诞节：门口花环、礼盒、雪人与屋旁两棵小松树。
       addBox([doorX, 1.18, hFrontZ + 0.15], [0.58, 0.58, 0.08], T.wreath, { stretch: true });
       for (let i = 0; i < 6; i++) {
         const bx = hx - 2.0 + i * 0.80;
@@ -1902,20 +1942,37 @@ window.Farm3D = (() => {
       }
       // 狗屋迷你花环 + 狗屋旁像素小雪人
       addBox([kx, 1.38, kz + 1.08], [0.34, 0.34, 0.06], T.wreath, { stretch: true });
-      const smx = mapX(134), smz = mapZ(124);
-      addBox([smx, 0.32, smz], [0.64, 0.60, 0.64], T.smoke, { stretch: true });
-      addBox([smx, 0.68, smz], [0.50, 0.12, 0.50], T.couplet, { stretch: true });
-      addBox([smx, 0.96, smz], [0.46, 0.46, 0.46], [T.smoke, T.smoke, T.smoke, T.smoke, T.snowmanFace, T.smoke], { stretch: true });
-      addBox([smx, 1.30, smz], [0.32, 0.24, 0.32], T.giftRed, { stretch: true });
-      // 大橡树顶发光大金星 + 树冠外檐彩灯球！
-      addBox([tx + 0.30, 6.48, tz + 0.12], [0.68, 0.68, 0.18], T.xmasStar, { rot: [0, 0, Math.PI / 4], tag: 17, stretch: true });
-      addBox([tx + 0.30, 6.48, tz + 0.12], [0.18, 0.68, 0.68], T.xmasStar, { rot: [Math.PI / 4, 0, 0], tag: 17, stretch: true });
-      for (const [ox, oy, oz, tg, tl] of [
-        [-2.18, 3.35, 1.35, 16, T.redLantern], [-0.35, 3.25, 2.08, 17, T.xmasStar],
-        [ 1.75, 3.35, 1.55, 16, T.redLantern], [ 2.15, 3.45, -0.75, 17, T.xmasStar],
-        [-1.10, 4.75, 1.45, 17, T.xmasStar], [ 1.15, 4.75, 1.25, 16, T.redLantern],
-      ]) {
-        addBox([tx + ox, oy, tz + oz], [0.30, 0.30, 0.30], tl, { tag: tg, stretch: true });
+      const smx = mapX(farmChristmasSnowman.x), smz = mapZ(farmChristmasSnowman.y);
+      addSceneSphere(smx, .53, smz, .60, .55, .50, 8, 12, T.snowmanSnow);
+      addSceneSphere(smx, 1.30, smz, .41, .40, .39, 8, 12, T.snowmanSnow);
+      addBox([smx, 1.66, smz], [.99, .11, .88], T.interior);
+      addBox([smx, 1.86, smz], [.67, .34, .63], T.interior);
+      addBox([smx, 1.75, smz], [.69, .11, .65], T.couplet);
+      addSceneSphere(smx, 1.00, smz, .43, .11, .41, 5, 12, T.couplet);
+      addBox([smx + .26, .81, smz + .39], [.21, .38, .09], T.couplet, { rot: [0, -.20, .20] });
+      for (const side of [-1, 1]) {
+        addBox([smx + side * .15, 1.40, smz + .34], [.11, .11, .09], T.interior);
+        addBox([smx + side * .13, 1.15, smz + .34], [.07, .07, .07], T.interior);
+        addBox([smx + side * .65, .79, smz], [.67, .08, .10], T.darkWood, { rot: [0, 0, side * .38] });
+        addBox([smx + side * .84, .95, smz], [.08, .27, .08], T.wood, { rot: [0, 0, side * .22] });
+      }
+      addBox([smx, 1.12, smz + .36], [.07, .07, .08], T.interior);
+      addBox([smx + .02, 1.29, smz + .47], [.14, .13, .23], T.carrot);
+      addBox([smx + .02, 1.28, smz + .60], [.08, .08, .09], T.carrot);
+      for (const y of [.45, .67]) addBox([smx, y, smz + .47], [.11, .11, .07], T.interior);
+      for (const [px, py, h] of farmChristmasTrees) {
+        const x = mapX(px), z = mapZ(py), s = h / 16;
+        addBox([x, .16, z], [.47, .31, .47], T.roof);
+        addBox([x, .32, z], [.16, .38, .16], T.darkWood);
+        for (const [dy, r, ht] of [[.35, .62, .82], [.65, .49, .73], [.93, .34, .63]]) {
+          addSceneCone(x, dy * s, z, r * s, r * s, ht * s, 8, T.pine, 0, T.leaf);
+          for (let i = 0; i < 4; i++) {
+            const a = (i + dy) * Math.PI / 2, radius = r * s * .87;
+            addBox([x + Math.cos(a) * radius, (dy + .12) * s, z + Math.sin(a) * radius],
+              [.13, .13, .13], i % 2 ? T.redLantern : T.xmasStar, { tag: i % 2 ? 16 : 17, stretch: true });
+          }
+        }
+        addBox([x, 1.60 * s, z], [.23, .23, .10], T.xmasStar, { rot: [0, 0, Math.PI / 4], tag: 17, stretch: true });
       }
     } else if (live.festival === 'halloween') {
       // 万圣节：屋檐紫橘彩灯 + 门前笑脸发光南瓜群 + 狗屋小南瓜 + 树梢小幽灵与紫光蘑菇
@@ -1928,22 +1985,19 @@ window.Farm3D = (() => {
       addBox([hx - 1.90, 0.22, hFrontZ + 0.44], [0.42, 0.40, 0.42], T.pumpkin3d, { tag: 17, stretch: true });
       addBox([kx - 1.05, 1.18, kz + 1.10], [0.34, 0.32, 0.34], T.pumpkin3d, { tag: 17, stretch: true });
       // 大树悬吊发光小幽灵 + 南瓜灯 + 树根紫光蘑菇簇
-      for (const [ox, oy, oz] of [[-2.18, 2.95, 1.38], [1.72, 2.98, 1.62], [2.15, 3.00, -0.78]]) {
-        const piv = [tx + ox, oy + 0.32, tz + oz];
-        addBox([tx + ox, oy, tz + oz], [0.34, 0.44, 0.34], T.ghostCharm, { part: 1, pivot: piv, tag: 18, stretch: true });
+      for (const i of [0, 2, 3]) {
+        const [dx, y, dz] = festivalBranches[i];
+        addFestivalLantern([tx + dx, y, tz + dz], T.ghostCharm, 18, .9);
       }
-      addBox([tx - 0.38, 2.96, tz + 2.10], [0.42, 0.42, 0.42], T.pumpkin3d, { part: 1, pivot: [tx - 0.38, 3.25, tz + 2.10], tag: 17, stretch: true });
+      const [dx, y, dz] = festivalBranches[1];
+      addFestivalLantern([tx + dx, y, tz + dz], T.pumpkin3d, 17);
       for (const [ox, oz] of [[-0.95, 0.92], [0.95, 0.85]]) {
         addBox([tx + ox, 0.14, tz + oz], [0.18, 0.26, 0.18], T.smoke);
         addBox([tx + ox, 0.34, tz + oz], [0.48, 0.24, 0.48], T.violetGlow, { tag: 18, stretch: true });
       }
     } else if (live.festival === 'midautumn') {
       // 中秋节：屋檐暖黄玉兔纸灯 + 门心圆月金牌 + 门前赏月月饼茶几 + 满树金桂与暖黄圆月灯
-      const addMoonLantern = (lx0, topY, lz0, sc = 1.0) => {
-        const piv = [lx0, topY, lz0];
-        addBox([lx0, topY - 0.12 * sc, lz0], [0.05, 0.22 * sc, 0.05], T.metal, { part: 1, pivot: piv });
-        addBox([lx0, topY - 0.36 * sc, lz0], [0.36 * sc, 0.40 * sc, 0.36 * sc], T.moonLantern, { part: 1, pivot: piv, tag: 17, stretch: true });
-      };
+      const addMoonLantern = (x, y, z, scale) => addFestivalLantern([x, y, z], T.moonLantern, 17, scale);
       addMoonLantern(hx - 2.04, 2.66, hFrontZ + 0.46, 1.08);
       addMoonLantern(hx + 2.04, 2.66, hFrontZ + 0.46, 1.08);
       addBox([doorX, 1.18, hFrontZ + 0.15], [0.42, 0.42, 0.05], T.xmasStar, { stretch: true });
@@ -1955,21 +2009,21 @@ window.Farm3D = (() => {
       addBox([tbx - 0.18, 0.44, tbz], [0.30, 0.10, 0.26], T.xmasStar, { stretch: true });
       addBox([tbx + 0.20, 0.48, tbz], [0.22, 0.20, 0.22], T.smoke, { stretch: true });
       addMoonLantern(kx - 1.14, 1.34, kz + 1.10, 0.80);
-      for (const [ox, oy, oz] of [[-2.22, 3.06, 1.38], [-0.38, 3.04, 2.12], [1.72, 3.04, 1.62], [2.18, 3.08, -0.78]]) {
-        addMoonLantern(tx + ox, oy, tz + oz, 0.98);
+      for (const [dx, y, dz] of festivalBranches) {
+        addMoonLantern(tx + dx, y, tz + dz, .98);
       }
+      const rx = mapX(37), rz = mapZ(99);
+      addBox([rx, .07, rz], [.75, .13, .40], T.wood);
+      addBox([rx - .12, .28, rz], [.47, .34, .32], T.moonLantern, { tag: 17, stretch: true });
+      addBox([rx + .17, .45, rz], [.32, .33, .29], T.moonLantern, { tag: 17, stretch: true });
+      for (const dx of [.08, .25]) addBox([rx + dx, .70, rz], [.10, .30, .10], T.smoke);
       // 树冠金桂点缀块
       for (const [ox, oy, oz] of [[-1.30, 4.42, 1.38], [0.85, 4.55, 1.32], [1.82, 3.85, 0.65]]) {
         addBox([tx + ox, oy, tz + oz], [0.68, 0.46, 0.62], T.goldOsmanthus, { stretch: true });
       }
     } else if (live.festival === 'lantern') {
       // 元宵节：多彩粉/金/天青游园花灯 + 门口汤圆碗 + 树梢带谜条花灯
-      const addColorLantern = (lx0, topY, lz0, tile, tg, sc = 1.0, slip = false) => {
-        const piv = [lx0, topY, lz0];
-        addBox([lx0, topY - 0.12 * sc, lz0], [0.05, 0.22 * sc, 0.05], T.metal, { part: 1, pivot: piv });
-        addBox([lx0, topY - 0.36 * sc, lz0], [0.36 * sc, 0.40 * sc, 0.36 * sc], tile, { part: 1, pivot: piv, tag: tg, stretch: true });
-        if (slip) addBox([lx0, topY - 0.72 * sc, lz0], [0.12 * sc, 0.32 * sc, 0.04], T.smoke, { part: 1, pivot: piv, stretch: true });
-      };
+      const addColorLantern = (x, y, z, tile, tag, scale, slip) => addFestivalLantern([x, y, z], tile, tag, scale, slip ? T.riddle : null);
       addColorLantern(hx - 2.04, 2.66, hFrontZ + 0.46, T.pinkLantern, 18, 1.06, false);
       addColorLantern(hx - 0.72, 2.62, hFrontZ + 0.40, T.moonLantern, 17, 0.86, false);
       addColorLantern(hx + 0.72, 2.62, hFrontZ + 0.40, T.cyanLantern, 19, 0.86, false);
@@ -1978,26 +2032,48 @@ window.Farm3D = (() => {
       addBox([doorX + 0.96, 0.14, hFrontZ + 0.48], [0.46, 0.24, 0.46], T.cyanLantern, { stretch: true });
       addBox([doorX + 0.96, 0.30, hFrontZ + 0.48], [0.36, 0.14, 0.36], T.smoke, { stretch: true });
       addColorLantern(kx - 1.14, 1.34, kz + 1.10, T.pinkLantern, 18, 0.82, true);
-      for (const [ox, oy, oz, tl, tg] of [
-        [-2.22, 3.06, 1.38, T.pinkLantern, 18], [-0.38, 3.04, 2.12, T.moonLantern, 17],
-        [ 1.72, 3.04, 1.62, T.cyanLantern, 19], [ 2.18, 3.08, -0.78, T.redLantern, 16],
-      ]) {
-        addColorLantern(tx + ox, oy, tz + oz, tl, tg, 0.98, true);
+      const styles = [[T.pinkLantern, 18], [T.moonLantern, 17], [T.cyanLantern, 19], [T.redLantern, 16]];
+      festivalBranches.forEach(([dx, y, dz], i) => addColorLantern(tx + dx, y, tz + dz, ...styles[i], .98, true));
+      const sx = mapX(farmRiddleStand.x), sz = mapZ(farmRiddleStand.y);
+      for (const dx of [-.62, .62]) addBox([sx + dx, .69, sz], [.12, 1.38, .18], T.darkWood);
+      addBox([sx, 1.37, sz], [1.60, .18, .68], T.banner, { stretch: true });
+      addBox([sx, 1.23, sz + .20], [.16, .11, .12], T.xmasStar, { tag: 17, stretch: true });
+      addBox([sx, 1.16, sz], [1.28, .06, .06], T.wood);
+      addBox([sx, .40, sz], [1.43, .10, .40], T.wood);
+      for (const dx of [-.41, 0, .41]) {
+        addBox([sx + dx, .91, sz + .04], [.29, .48, .04], T.riddle,
+          { part: 1, pivot: [sx + dx, 1.16, sz], stretch: true });
       }
     } else if (live.festival === 'dragonboat') {
       // 端午节：门侧艾草菖蒲束 + 门楣五彩香囊 + 竹篮青叶粽子 + 大树五彩长命缕与淡玉灯
       addBox([doorX - 0.62, 1.12, hFrontZ + 0.10], [0.24, 0.72, 0.14], T.mugwort, { stretch: true });
       addBox([doorX + 0.62, 1.12, hFrontZ + 0.10], [0.24, 0.72, 0.14], T.mugwort, { stretch: true });
       addBox([doorX, 1.94, hFrontZ + 0.12], [0.30, 0.34, 0.14], T.sachet, { part: 1, pivot: [doorX, 2.12, hFrontZ + 0.12], stretch: true });
-      addBox([doorX + 0.98, 0.22, hFrontZ + 0.48], [0.58, 0.38, 0.52], T.zongzi, { stretch: true });
-      for (const [ox, oy, oz] of [[-2.04, 2.26, hFrontZ + 0.40 - tz], [2.04, 2.26, hFrontZ + 0.40 - tz]]) {
-        addBox([hx + ox, oy, hFrontZ + 0.40], [0.16, 0.68, 0.08], T.sachet, { part: 8, pivot: [hx + ox, oy + 0.34, hFrontZ + 0.40], stretch: true });
+      const basketX = mapX(farmZongziBasket.x), basketZ = mapZ(farmZongziBasket.y);
+      addBox([basketX, .15, basketZ], [.96, .27, .72], T.zongzi, { stretch: true });
+      for (const [dx, dz] of [[-.24, -.12], [.24, -.08], [0, .19]]) {
+        addSceneCone(basketX + dx, .28, basketZ + dz, .25, .24, .39, 3, T.zongziLeaf);
       }
-      for (const [ox, oy, oz] of [[-1.62, 2.74, 1.85], [0.55, 2.76, 1.96], [2.10, 2.74, 0.45]]) {
-        addBox([tx + ox, oy, tz + oz], [0.16, 0.72, 0.06], T.sachet, { part: 8, pivot: [tx + ox, oy + 0.36, tz + oz], stretch: true });
+      const plateX = mapX(farmZongziPlate.x), plateZ = mapZ(farmZongziPlate.y);
+      addBox([plateX, .06, plateZ], [.70, .11, .47], T.bowl);
+      addSceneCone(plateX - .16, .12, plateZ, .26, .24, .34, 3, T.zongziLeaf);
+      addBox([plateX + .13, .17, plateZ], [.22, .16, .20], T.smoke);
+      const bx = mapX(190), bz = mapZ(109);
+      addBox([bx, .09, bz], [.86, .18, .48], T.darkWood);
+      addBox([bx, .25, bz], [1.44, .18, .36], T.roof);
+      addBox([bx, .37, bz], [1.34, .10, .38], T.banner, { stretch: true });
+      addBox([bx + .70, .52, bz], [.20, .40, .24], T.zongziLeaf, { rot: [0, 0, -.24] });
+      addBox([bx + .79, .72, bz], [.32, .23, .23], T.zongziLeaf);
+      addBox([bx - .70, .41, bz], [.15, .29, .20], T.zongziLeaf, { rot: [0, 0, .40] });
+      for (const dx of [-.40, 0, .40]) addBox([bx + dx, .38, bz + .20], [.06, .11, .52], T.wood, { rot: [.42, .23, 0] });
+      for (const dx of [-2.04, 2.04]) {
+        addBox([hx + dx, 2.26, hFrontZ + .40], [.16, .68, .08], T.sachet,
+          { part: 8, pivot: [hx + dx, 2.60, hFrontZ + .40], stretch: true });
       }
-      for (const [ox, oy, oz] of [[-0.42, 3.02, 2.10], [1.72, 3.02, 1.60]]) {
-        addBox([tx + ox, oy - 0.26, tz + oz], [0.34, 0.38, 0.34], T.cyanLantern, { part: 1, pivot: [tx + ox, oy, tz + oz], tag: 19, stretch: true });
+      tieFestivalRibbons(T.sachet, .15);
+      for (const i of [1, 3]) {
+        const [dx, y, dz] = festivalBranches[i];
+        addFestivalLantern([tx + dx, y, tz + dz], T.cyanLantern, 19, .88);
       }
     } else if (live.festival === 'qixi') {
       // 七夕节：屋檐樱粉星紫串灯 + 门心同心星结 + 栅栏许愿签 + 乞巧许愿大树星光灯与粉蓝签
@@ -2010,13 +2086,69 @@ window.Farm3D = (() => {
         const fx0 = mapX(120 + i * 24);
         addBox([fx0, 0.56, railZ + 0.10], [0.14, 0.32, 0.04], i % 2 ? T.pinkLantern : T.cyanLantern, { stretch: true });
       }
-      for (const [ox, oy, oz, tl] of [
-        [-2.22, 3.04, 1.38, T.pinkLantern], [-0.38, 3.04, 2.12, T.violetGlow],
-        [ 1.72, 3.04, 1.62, T.pinkLantern], [ 2.18, 3.08, -0.78, T.violetGlow],
-      ]) {
-        const piv = [tx + ox, oy, tz + oz];
-        addBox([tx + ox, oy - 0.28, tz + oz], [0.34, 0.38, 0.34], tl, { part: 1, pivot: piv, tag: 18, stretch: true });
-        addBox([tx + ox, oy - 0.68, tz + oz], [0.12, 0.36, 0.04], tl === T.pinkLantern ? T.cyanLantern : T.pinkLantern, { part: 1, pivot: piv, stretch: true });
+      festivalBranches.forEach(([dx, y, dz], i) => addFestivalLantern([tx + dx, y, tz + dz],
+        i % 2 ? T.violetGlow : T.pinkLantern, 18, .94, i % 2 ? T.pinkLantern : T.cyanLantern));
+    } else if (farmCalendarFestivalProps[live.festival]) {
+      const fest = live.festival;
+      const prop = farmCalendarFestivalProps[fest];
+      const x = mapX(prop.x), z = mapZ(prop.y);
+      if (fest === 'newyear') {
+        for (const dx of [-.64, .64]) addBox([x + dx, .82, z], [.16, 1.64, .16], T.darkWood);
+        addBox([x, 1.63, z], [1.60, .16, .52], T.cyanLantern, { stretch: true });
+        addBox([x, 1.38, z], [.06, .37, .06], T.metal);
+        addSceneDome(x, .78, z, .30, .26, .44, 10, T.xmasStar);
+        addBox([x, .79, z], [.65, .11, .55], T.xmasStar);
+        addBox([x, .67, z], [.08, .16, .08], T.darkWood);
+        for (let i = 0; i < 8; i++) {
+          addBox([hx + (i - 3.5) * .57, 2.58, hFrontZ + .34], [.12, .12, .10], T.cyanLantern,
+            { tag: 19, rot: [0, 0, Math.PI / 4], stretch: true });
+        }
+      } else if (fest === 'qingming') {
+        addBox([x, .12, z], [.78, .24, .47], T.wood);
+        addBox([x, .30, z], [.38, .19, .34], T.riddle, { stretch: true });
+        const kx = mapX(216), ky = 3.38, kz = z - 1.16;
+        const dx = kx - x, dy = ky - .37, dz = kz - z, span = Math.hypot(dx, dz);
+        addBox([(x + kx) / 2, (.37 + ky) / 2, (z + kz) / 2], [Math.hypot(span, dy), .026, .026], T.smoke,
+          { rot: [0, Math.atan2(-dz, dx), Math.atan2(dy, span)] });
+        addBox([kx, ky, kz], [.58, .68, .055], T.cyanLantern, { rot: [-.15, .22, .63], stretch: true });
+        addBox([kx + .10, ky - .54, kz], [.11, .48, .04], T.pinkLantern, { rot: [0, .12, .22], stretch: true });
+        const plate = mapX(72), pz = mapZ(96) + .34;
+        addBox([plate, .08, pz], [.73, .14, .47], T.bowl);
+        for (const dx of [-.21, 0, .21]) addSceneSphere(plate + dx, .22, pz, .12, .12, .12, 5, 8, T.leaf);
+        for (const dx of [-1.98, 1.98]) {
+          addBox([hx + dx, 2.23, hFrontZ + .30], [.12, .70, .10], T.mugwort, { rot: [0, 0, dx * .11], stretch: true });
+        }
+      } else if (fest === 'laborday') {
+        addBox([x, .12, z], [2.46, .24, 1.34], T.wood);
+        addBox([x, .25, z], [2.25, .07, 1.13], T.dirt);
+        for (const dz of [-.32, .26]) for (const dx of [-.77, -.27, .28, .77]) {
+          addBox([x + dx, .38, z + dz], [.07, .21, .07], T.leaf);
+          addBox([x + dx, .47, z + dz], [.29, .07, .20], T.leaf, { rot: [0, dx, -.21] });
+        }
+        addBox([x + 1.43, .22, z], [.39, .40, .34], T.cyanLantern, { stretch: true });
+        addBox([x + 1.16, .31, z], [.35, .08, .10], T.metal, { rot: [0, 0, -.39] });
+        addBox([x + 1.62, .36, z], [.16, .20, .07], T.metal);
+        addBox([x - 1.35, .47, z], [.07, .94, .07], T.wood, { rot: [0, 0, .25] });
+        addBox([x - 1.22, .11, z], [.21, .23, .06], T.metal);
+      } else if (fest === 'nationalday') {
+        for (const dx of [-.45, .45]) addBox([x + dx, .30, z], [.11, .60, .15], T.darkWood);
+        addBox([x, .73, z], [1.18, .62, .13], T.nationalSign, { stretch: true });
+        for (const dx of [-.78, .78]) addFestivalFlowerPot(x + dx, z + .16, [T.flowerP, T.flowerY, T.carrot]);
+        for (const [start, z0, y] of [[hx - 2, hFrontZ + .34, 2.55], [fX0 + .17, fZ + .10, .55]]) {
+          for (let i = 0; i < 8; i++) {
+            addBox([start + i * .56, y, z0], [.25, .22, .065], i % 2 ? T.xmasStar : T.couplet,
+              { rot: [0, 0, Math.PI / 4], stretch: true });
+          }
+        }
+      } else if (fest === 'chongyang') {
+        for (const dx of [-.76, .76]) addFestivalFlowerPot(x + dx, z, [T.flowerY, T.xmasStar, T.smoke]);
+        addBox([x, .19, z], [.77, .37, .60], T.darkWood);
+        addBox([x, .39, z], [1.02, .12, .68], T.wood);
+        addBox([x, .47, z], [.74, .06, .49], T.bowl);
+        addBox([x, .56, z], [.55, .17, .36], T.smoke);
+        addBox([x, .70, z], [.44, .12, .30], T.riddle, { stretch: true });
+        addBox([x + .11, .82, z], [.06, .31, .05], T.wood);
+        addBox([x + .20, .95, z], [.21, .14, .06], T.couplet, { stretch: true });
       }
     }
 
@@ -5668,12 +5800,52 @@ window.Farm3D = (() => {
     return merged.slice(0, 12);
   }
 
+  // References the existing scene atlas materials, in the order textile,
+  // painted/printed detail, optical accent. The integer tag remains available
+  // for depth, weather, emissive lighting and the scene's other special cases.
+  const festivalMeshMaterials = {
+    town:         [[[4,3],[7,3]], [[1,4]], []],           // 店铺遮阳布、咖啡外摆菜单
+    camp:         [[[0,5],[1,5]], [], [[14,0]]],          // 两座帐篷的篷布与提灯
+    sea:          [[[13,5],[14,5]], [[9,5]], []],         // 遮阳伞、沙滩布与塔身标带
+    cabin:        [[[4,6],[5,6],[15,6]], [], []],         // 壁炉地毯、窗帘、搭巾
+    garden:       [[[7,7]], [[10,7]], [[11,7]]],          // 廊下门帘、陶俑、石灯
+    study:        [[], [[2,8],[7,8]], []],                 // 软木布告栏、桌上的纸页
+    pond:         [[], [[10,8],[13,8]], [[11,8]]],        // 桥板边缘、稻田稻草人与荷花灯色
+    train:        [[[2,9]], [[5,9],[7,9]], []],           // 座椅织物、行李箱、线路图
+    space:        [[], [], [[10,9],[6,9]]],               // 舱壁终端和顶灯讯号
+    airship:      [[[0,10]], [[7,8]], []],                // 气囊织带和甲板图册
+    laundry:      [[], [[2,10],[12,10]], []],             // 洗衣机铭纹和花盆
+    bamboo:       [[], [[4,10],[5,10]], [[11,7]]],        // 寺门、钟身刻纹与石灯
+    desert:       [[[7,10],[8,10]], [], []],              // 驿站遮阳棚和织毯
+    greenhouse:   [[], [[12,10]], [[5,8]]],               // 花盆和温室控制设备
+    hotspring:    [[[7,7]], [[12,7]], [[11,7]]],          // 暖帘、竹围栏与石灯
+    nightferry:   [[], [[10,10],[15,7]], [[8,1]]],        // 船壳标带、救生圈与舷窗灯
+    deep:         [[], [], [[10,9],[6,9]]],               // 海底仪表、舷窗旁照明
+    printshop:    [[[4,6]], [[2,11],[7,8]], []],          // 工坊织毯、纸样与书页
+    karst:        [[], [], [[10,9],[14,0]]],              // 地下步道的晶体与引路灯
+    projection:   [[[7,11]], [[2,11]], [[6,11]]],         // 影院旧座椅、海报、幕布
+    weatherstation:[[[9,11]], [[7,8]], []],               // 风向袋与气象记录
+    watermill:    [[], [[12,8]], [[14,0]]],               // 水轮和路灯
+    aurora:       [[], [], [[14,0]]],                     // 雪岸路灯
+    glowgrove:    [[], [], [[0,12],[1,12],[2,12]]],       // 原有菌伞的发光斑点
+    clocktower:   [[[4,6]], [[4,12],[5,12]], []],         // 地毯、钟盘刻度、齿轮
+    glasshall:    [[], [[11,12]], [[9,12],[10,12]]],      // 风琴管与彩窗拼玻璃
+    kiteroof:     [[[13,12],[15,12]], [[12,10]], []],     // 风筝帆布、遮阳布与花盆
+  };
+  const festivalMaterialTags = Object.fromEntries(Object.entries(festivalMeshMaterials).map(([id, groups]) => [
+    id, new Map(groups.flatMap((tiles, i) => tiles.map(([x,y]) => [y*16+x, (i+1)*.1]))),
+  ]));
+  const festivalDioramaColors = Object.fromEntries(Object.entries(sceneFestivalColors).map(([id,[base,,highlight]]) => [
+    id, [...hexToRgb(base), ...hexToRgb(highlight)],
+  ]));
+
   function buildCuboidBatch() {
     const unit = buildUnitCubeGeo();
     const stride = 16;
     const totalVerts = cuboids.length * unit.count + customTris.length * 3;
     const data = new Float32Array(totalVerts * stride);
     const aoAt = buildOccupancyAo();
+    const finishes = festivalMaterialTags[currentSceneId];
     let ptr = 0;
 
     cuboids.forEach(b => {
@@ -5714,7 +5886,7 @@ window.Farm3D = (() => {
         data[ptr++] = wnx; data[ptr++] = wny; data[ptr++] = wnz;
         data[ptr++] = u; data[ptr++] = v;
         data[ptr++] = tx; data[ptr++] = ty;
-        data[ptr++] = b.tag;
+        data[ptr++] = b.tag + (finishes?.get(ty*16+tx) || 0);
         data[ptr++] = b.part;
         data[ptr++] = piv[0]; data[ptr++] = piv[1]; data[ptr++] = piv[2];
         data[ptr++] = isDetail ? 2.0 : (useAo ? aoAt(wx + wnx * 0.42, wy + wny * 0.42, wz + wnz * 0.42) : 1.0);
@@ -5733,7 +5905,7 @@ window.Farm3D = (() => {
         data[ptr++] = tr.n[0]; data[ptr++] = tr.n[1]; data[ptr++] = tr.n[2];
         data[ptr++] = u; data[ptr++] = vv;
         data[ptr++] = tx; data[ptr++] = ty;
-        data[ptr++] = tr.tag;
+        data[ptr++] = tr.tag + (finishes?.get(ty*16+tx) || 0);
         data[ptr++] = tr.part || 0;
         data[ptr++] = piv[0]; data[ptr++] = piv[1]; data[ptr++] = piv[2];
         data[ptr++] = 1.0;
@@ -5758,6 +5930,8 @@ window.Farm3D = (() => {
   function ensureSplatBatch() {
     if (splatBatch) return;
     const splats = [];
+    const finishes = festivalMaterialTags[currentSceneId];
+    const finishTag = ([x,y], tag) => tag + (finishes?.get(y*16+x) || 0);
     const imgData = actx.getImageData(0, 0, ATLAS_SIZE, ATLAS_SIZE).data;
     const sampleAtlas = (tile, u, v) => {
       const pxX = Math.min(TILE - 1, Math.max(0, Math.floor(u * TILE)));
@@ -5819,7 +5993,7 @@ window.Farm3D = (() => {
             const sv = b.stretch ? fv * 0.998 : (isGrassSide ? fv * 0.998 : ((fv * Math.max(0.20, f.vLen / TILE_WORLD)) % 1));
             const [r, g, bl] = sampleAtlas(tile, su, sv);
             const j = (rand() - 0.5) * 0.025;
-            splats.push(wx + j, wy + j * 0.5, wz + j, wnx, wny, wnz, r, g, bl, step * (1.38 + rand() * 0.16), ao, b.tag);
+            splats.push(wx + j, wy + j * 0.5, wz + j, wnx, wny, wnz, r, g, bl, step * (1.38 + rand() * 0.16), ao, finishTag(tile, b.tag));
           }
         }
       }
@@ -5842,7 +6016,7 @@ window.Farm3D = (() => {
           const [r, g, bl] = sampleAtlas(tr.tile, su, sv);
           const jj = (rand() - 0.5) * 0.03;
           const ao = wy < 0.6 ? 0.78 + 0.22 * (wy / 0.6) : 1.0;
-          splats.push(wx + jj, wy + jj * 0.4, wz + jj, tr.n[0], tr.n[1], tr.n[2], r, g, bl, step * 1.42, ao, tr.tag);
+          splats.push(wx + jj, wy + jj * 0.4, wz + jj, tr.n[0], tr.n[1], tr.n[2], r, g, bl, step * 1.42, ao, finishTag(tr.tile, tr.tag));
         }
       }
     });
@@ -6006,6 +6180,9 @@ window.Farm3D = (() => {
   uniform float uSnowMix;
   uniform float uRainOn;
   uniform float uBright;
+  uniform vec3 uFestivalBase;
+  uniform vec3 uFestivalHighlight;
+  uniform float uFestivalPattern;
 
   vec3 applySeason(vec3 base, vec3 W, vec3 N, float tag) {
     vec3 c = base;
@@ -6037,7 +6214,7 @@ window.Farm3D = (() => {
     return c;
   }
 
-  vec3 shadeWorld(vec3 albedo, vec3 W, vec3 N, float ao, float tag) {
+  vec3 shadeWorld(vec3 albedo, vec3 W, vec3 N, float ao, float tag, vec3 fabricPos) {
     int t = int(tag + 0.5);
     if (t == 6) {
       if (uFireStr < 0.05) return vec3(0.24, 0.12, 0.10);
@@ -6047,6 +6224,27 @@ window.Farm3D = (() => {
       return mix(vec3(0.76, 0.80, 0.86), vec3(0.42, 0.46, 0.56), uWinGlow * 0.65) * uBright;
     }
     vec3 c = applySeason(albedo, W, N, tag);
+    int festivalFinish = int(floor(fract(tag) * 10.0 + 0.5));
+    if (uFestivalPattern > 0.0 && festivalFinish > 0) {
+      float lum = dot(c, vec3(0.30, 0.59, 0.11));
+      vec3 fabric = uFestivalBase * (0.42 + 0.91 * lum);
+      float period = 1.15 + mod(uFestivalPattern, 4.0) * 0.29;
+      vec3 p = floor(fabricPos * 9.0) / 9.0;
+      if (festivalFinish == 1) {
+        float stripe = step(0.72, fract(p.x * period + p.z * 0.38));
+        float seam = stripe * step(0.68, fract((p.y + p.z) * (2.1 + mod(uFestivalPattern, 3.0) * 0.6)));
+        vec3 weave = mix(fabric, uFestivalHighlight * (0.52 + lum * 0.55), stripe * 0.36 + seam * 0.40);
+        c = mix(c, weave, 0.66);
+      } else if (festivalFinish == 2) {
+        float border = step(0.66, fract(p.y * period + p.z * 0.30));
+        float grain = smoothstep(0.16, 0.78, lum);
+        c = mix(c, mix(fabric, uFestivalHighlight * lum, grain * 0.50), 0.23 + border * 0.43);
+      } else {
+        float luminous = smoothstep(0.21, 0.82, lum);
+        vec3 tinted = mix(fabric, uFestivalHighlight * (0.41 + lum * 0.78), luminous);
+        c = mix(c, tinted, 0.25 + luminous * 0.46);
+      }
+    }
     float ndl = max(dot(N, normalize(uSunDir)), 0.0);
     vec3 hemi = mix(uGroundCol, uSkyCol, N.y * 0.5 + 0.5);
     vec3 col = c * (hemi * ao + uSunCol * ndl * (0.45 + 0.55 * ao));
@@ -6154,6 +6352,7 @@ window.Farm3D = (() => {
     uniform float uClockOn;
 
     out vec3 vWPos;
+    out vec3 vFabricPos;
     out vec3 vWNrm;
     out vec3 vVNrm;
     out vec2 vLocalUv;
@@ -6252,6 +6451,7 @@ window.Farm3D = (() => {
 
       vec4 vp = uV * vec4(p, 1.0);
       vWPos = p;
+      vFabricPos = aPos;
       vWNrm = normalize(n);
       vVNrm = normalize(mat3(uV) * n);
       vLocalUv = aLocalUv;
@@ -6266,6 +6466,7 @@ window.Farm3D = (() => {
     precision highp float;
     precision highp int;
     in vec3 vWPos;
+    in vec3 vFabricPos;
     in vec3 vWNrm;
     in vec3 vVNrm;
     in vec2 vLocalUv;
@@ -6373,7 +6574,7 @@ window.Farm3D = (() => {
         }
       }
 
-      vec3 col = shadeWorld(albedo, vWPos, N, ao, vTag);
+      vec3 col = shadeWorld(albedo, vWPos, N, ao, vTag, vFabricPos);
       float alpha = int(vTag + 0.5) == 7 ? 0.82 : 1.0;
       outColor = vec4(col, alpha);
       outMeta = vec4(normalize(vVNrm) * 0.5 + 0.5, clamp(vViewZ / 86.0, 0.0, 1.0));
@@ -6442,7 +6643,7 @@ window.Farm3D = (() => {
       if (dot(pc, pc) > 1.0) discard;
       vec3 N = normalize(vWNrm);
       float dome = 0.93 + 0.10 * (1.0 - dot(pc, pc));
-      vec3 col = shadeWorld(vCol * dome, vWPos, N, vAo, vTag);
+      vec3 col = shadeWorld(vCol * dome, vWPos, N, vAo, vTag, vWPos);
       float alpha = int(vTag + 0.5) == 7 ? 0.82 : 1.0;
       outColor = vec4(col, alpha);
       outMeta = vec4(normalize(vVNrm) * 0.5 + 0.5, clamp(vViewZ / 86.0, 0.0, 1.0));
@@ -7274,6 +7475,22 @@ window.Farm3D = (() => {
     }
 
     // 渲染放置在场景里的 3D 像素小摆件（与宠物共用 3 层立体挤出切片）
+    const pushDecorSprite = (sp, wx, wz, y0, scale, lit) => {
+      const hw = sp.w * scale * .5, y1 = y0 + sp.h * scale;
+      for (const [dzOff, shade] of [[-0.11, 0.74], [0.00, 0.92], [0.11, 1.00]]) {
+        const cx = wx + fwdX * dzOff, cz = wz + fwdZ * dzOff;
+        const x0 = cx - rightX * hw, z0 = cz - rightZ * hw;
+        const x1 = cx + rightX * hw, z1 = cz + rightZ * hw;
+        petData.push(
+          x0, y0, z0, sp.u0, sp.v1, shade, lit,
+          x1, y0, z1, sp.u1, sp.v1, shade, lit,
+          x1, y1, z1, sp.u1, sp.v0, shade, lit,
+          x0, y0, z0, sp.u0, sp.v1, shade, lit,
+          x1, y1, z1, sp.u1, sp.v0, shade, lit,
+          x0, y1, z0, sp.u0, sp.v0, shade, lit,
+        );
+      }
+    };
     if (live.decors && live.decors.length && petAtlasTex) {
       const isSpace = currentSceneId === 'space';
       for (let i = 0; i < live.decors.length; i++) {
@@ -7283,27 +7500,10 @@ window.Farm3D = (() => {
         const wx = mapX(d.x);
         const wz = isSpace ? (-3.8 + ((i * 2.9) % 7.2)) : mapZ(d.y);
         const worldW = (sp.w / 16) * 1.15;
-        const worldH = (sp.h / 16) * 1.15;
         if (!isSpace) pushShadowQuad(wx, wz, worldW * 0.36, worldW * 0.24, 0.0);
-        const hw = worldW * 0.5;
         const y0 = isSpace ? lerp(5.4, 1.0, clamp01((d.y - 19) / 154)) : (groundYAt(wx, wz) + 0.02);
-        const y1 = y0 + worldH;
         const isLitDecor = (d.id === 'tent' ? L.winGlow > 0.16 : !!d.lit) ? 2.0 : 0.0;
-        const slices = [[-0.11, 0.74], [0.00, 0.92], [0.11, 1.00]];
-        for (const [dzOff, shade] of slices) {
-          const cx = wx + fwdX * dzOff;
-          const cz = wz + fwdZ * dzOff;
-          const x0 = cx - rightX * hw, z0 = cz - rightZ * hw;
-          const x1 = cx + rightX * hw, z1 = cz + rightZ * hw;
-          petData.push(
-            x0, y0, z0, sp.u0, sp.v1, shade, isLitDecor,
-            x1, y0, z1, sp.u1, sp.v1, shade, isLitDecor,
-            x1, y1, z1, sp.u1, sp.v0, shade, isLitDecor,
-            x0, y0, z0, sp.u0, sp.v1, shade, isLitDecor,
-            x1, y1, z1, sp.u1, sp.v0, shade, isLitDecor,
-            x0, y1, z0, sp.u0, sp.v0, shade, isLitDecor,
-          );
-        }
+        pushDecorSprite(sp, wx, wz, y0, 1.15 / 16, isLitDecor);
       }
     }
 
@@ -7564,6 +7764,8 @@ window.Farm3D = (() => {
     gl.clearBufferfv(gl.COLOR, 1, [0.5, 0.5, 1.0, 1.0]);
     gl.clearBufferfi(gl.DEPTH_STENCIL, 0, 1.0, 0);
 
+    const festivalColors = currentSceneId === 'farm' ? null : festivalDioramaColors[live.festival];
+    const festivalPattern = festivalColors ? FESTIVAL_DEFS.findIndex(fest => fest.id === live.festival) + 1 : 0;
     const applyCommon = prog => {
       gl.uniformMatrix4fv(gl.getUniformLocation(prog, 'uVP'), false, VP);
       gl.uniformMatrix4fv(gl.getUniformLocation(prog, 'uV'), false, V);
@@ -7587,6 +7789,11 @@ window.Farm3D = (() => {
       gl.uniform1f(gl.getUniformLocation(prog, 'uFireOn'), live.fireOn ? 1.0 : 0.0);
       gl.uniform1f(gl.getUniformLocation(prog, 'uRainOn'), live.rainOn ? 1.0 : 0.0);
       gl.uniform1f(gl.getUniformLocation(prog, 'uBright'), cfg.bright);
+      gl.uniform1f(gl.getUniformLocation(prog, 'uFestivalPattern'), festivalPattern);
+      if (festivalColors) {
+        gl.uniform3f(gl.getUniformLocation(prog, 'uFestivalBase'), festivalColors[0], festivalColors[1], festivalColors[2]);
+        gl.uniform3f(gl.getUniformLocation(prog, 'uFestivalHighlight'), festivalColors[3], festivalColors[4], festivalColors[5]);
+      }
     };
 
     if (currentSceneId === 'train' && live.trainOn) live.trainScroll += dt * 4.4;

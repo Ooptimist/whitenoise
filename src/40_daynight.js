@@ -115,7 +115,7 @@ const STARS = (() => {
 
 /* 太阳、月亮、星星。scene.horizon(x)（有就给）是远山山脊的高度：升到山后面的部分先裁掉；
    再由调用方用 skyMask 把被房子、树、楼挡住的部分擦掉，所以每个场景的日月都是从自家地平线后面升起来的 */
-function drawSkyBodies(g, scene, dn, t) {
+function drawSkyBodies(g, scene, dn, t, showMoon = true) {
   const s = dn.sun, m = dn.moon;
   if (dn.star > 0.02) {
     g.fillStyle = scene.starColor ?? PAL.w;
@@ -126,7 +126,7 @@ function drawSkyBodies(g, scene, dn, t) {
     }
     g.globalAlpha = 1;
   }
-  if (s.k < 0.02 && m.k < 0.02) return;
+  if (s.k < 0.02 && (!showMoon || m.k < 0.02)) return;
   g.save();
   if (scene.horizon) {
     g.beginPath(); g.moveTo(0, 0);
@@ -140,7 +140,7 @@ function drawSkyBodies(g, scene, dn, t) {
     g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2);
     g.globalCompositeOperation = 'source-over';
   };
-  if (m.k > 0.02) {
+  if (showMoon && m.k > 0.02) {
     const x = Math.round(m.x), y = Math.round(m.y);
     halo(x, y, 18, '190,210,255', 0.2 * m.k);
     g.globalAlpha = m.k; g.drawImage(moonSpr.c, x - 8, y - 8); g.globalAlpha = 1;

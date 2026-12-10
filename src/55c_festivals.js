@@ -1,28 +1,23 @@
 'use strict';
-/* ---------- 节日装扮系统（7 大节日完整实装于「乡间小院」· 2D/3D 同步 · 昼夜光影 · 宠物换装 · 专属彩蛋） ---------- */
+/* ---------- 乡间小院的节日装扮 ---------- */
 const FESTIVAL_STORAGE_KEY = 'wn-festival-mode-v1';
 
 const FESTIVAL_DEFS = [
-  { id: 'spring',     name: '春节', icon: '🏮', tip: '红宫灯、春联福字、大树灯笼、远景烟花、点鞭炮放喜炮、宠物系红围巾' },
-  { id: 'lantern',    name: '元宵', icon: '🍡', tip: '多彩花灯串、树挂灯谜、门前热汤圆、点击抽灯谜好运签、宠物戴小汤圆' },
-  { id: 'dragonboat', name: '端午', icon: '🎋', tip: '艾草菖蒲、五彩香囊、青叶粽子篮、五彩长命缕、宠物系五彩绳' },
+  { id: 'newyear',    name: '元旦', icon: '🔔', tip: '蓝银星灯与新年钟、点击敲钟迎新年' },
+  { id: 'spring',     name: '春节', icon: '🏮', tip: '红宫灯、春联福字、年宵金桔、点落地长鞭炮放烟花、宠物系红围巾' },
+  { id: 'lantern',    name: '元宵', icon: '🍡', tip: '彩灯纸谜、门前热汤圆、点谜签猜灯谜、再点揭晓谜底' },
+  { id: 'qingming',   name: '清明', icon: '🪁', tip: '门边柳枝与青团、点击线轴牵起纸鸢' },
+  { id: 'laborday',   name: '劳动节', icon: '🌱', tip: '木框苗圃与园艺工具、点击水壶给菜苗浇水' },
+  { id: 'dragonboat', name: '端午', icon: '🎋', tip: '艾草菖蒲、五彩香囊、小龙舟与五彩绳、点击粽子篮尝鲜' },
   { id: 'qixi',       name: '七夕', icon: '🌌', tip: '星月串灯、乞巧许愿树、夜空银紫银河与双星流星、宠物戴小星发卡' },
   { id: 'midautumn',  name: '中秋', icon: '🌕', tip: '玉兔纸灯、满树金桂飘瓣、超大满月与孔明灯、点茶几放飞孔明灯' },
+  { id: 'nationalday', name: '国庆', icon: '🎉', tip: '红金彩旗与门前花坛、点击纪念牌放烟花' },
+  { id: 'chongyang',  name: '重阳', icon: '🌼', tip: '秋菊与重阳糕、点击糕盘赏菊听秋' },
   { id: 'halloween',  name: '万圣', icon: '🎃', tip: '蝙蝠彩旗、笑脸南瓜群、提灯小幽灵与紫光蘑菇、宠物戴小巫师帽' },
-  { id: 'christmas',  name: '圣诞', icon: '🎄', tip: '圣诞花环、发光圣诞大树与雪人、礼物堆与雪橇剪影、宠物戴圣诞帽' },
+  { id: 'christmas',  name: '圣诞', icon: '🎄', tip: '圣诞花环、屋旁彩灯小松树、点礼盒让松树亮起来、宠物戴圣诞帽' },
 ];
 const FESTIVAL_BY_ID = Object.fromEntries(FESTIVAL_DEFS.map(f => [f.id, f]));
-const FESTIVAL_SCENES = {
-  spring: ['farm'],
-  lantern: ['farm'],
-  dragonboat: ['farm'],
-  qixi: ['farm'],
-  midautumn: ['farm'],
-  halloween: ['farm'],
-  christmas: ['farm'],
-};
-
-/* 2025~2036 年传统农历节日公历日期表（用于「自动」模式） */
+/* 2025~2036 年传统节日公历日期。清明与重阳核对香港天文台逐年公曆與農曆對照表。 */
 const LUNAR_FESTIVAL_DATES = {
   // 正月初一（春节：-3..+12；元宵：+13..+15）
   cny: [
@@ -48,18 +43,24 @@ const LUNAR_FESTIVAL_DATES = {
     [2029, 9, 22], [2030, 9, 12], [2031, 10, 1], [2032, 9, 19],
     [2033, 9, 8], [2034, 9, 27], [2035, 9, 16], [2036, 10, 4],
   ],
+  qingming: [
+    [2025, 4, 4], [2026, 4, 5], [2027, 4, 5], [2028, 4, 4],
+    [2029, 4, 4], [2030, 4, 5], [2031, 4, 5], [2032, 4, 4],
+    [2033, 4, 4], [2034, 4, 5], [2035, 4, 5], [2036, 4, 4],
+  ],
+  // 农历九月初九
+  chongyang: [
+    [2025, 10, 29], [2026, 10, 18], [2027, 10, 8], [2028, 10, 26],
+    [2029, 10, 16], [2030, 10, 5], [2031, 10, 24], [2032, 10, 12],
+    [2033, 10, 1], [2034, 10, 20], [2035, 10, 9], [2036, 10, 27],
+  ],
 };
 
-/* 元宵灯谜 & 好运签语录 */
 const LANTERN_RIDDLES = [
-  '🏮 灯谜签：「水豚头顶小橘子——打一好心情：稳稳当当！」',
-  '🏮 好运签：「今日宜听雨发呆，窗外温柔，诸事顺意」',
-  '🏮 灯谜签：「圆滚滚白胖胖，热汤里打滚——打一美食：小汤圆！」',
-  '🏮 好运签：「花灯照庭院，小宠围身旁，烦恼全退散」',
-  '🏮 灯谜签：「天上挂玉盘，院里飘桂香——打一佳节：好团圆！」',
-  '🏮 好运签：「今晚风很轻，适合泡杯热茶慢慢听白噪音」',
-  '🏮 灯谜签：「身穿绿袍子，爱往水里跳——打一小宠：呱呱青蛙！」',
-  '🏮 好运签：「提一盏小兔灯，把接下来的日子照得亮堂堂」',
+  ['圆滚滚，白胖胖，热汤里翻跟斗。打一食物。', '汤圆'],
+  ['小时穿黑衣，长大穿绿袍，田里唱歌呱呱叫。打一动物。', '青蛙'],
+  ['一面镜子亮晶晶，走遍天下照古今。打一自然物。', '月亮'],
+  ['有马能行千里，有水能养鱼虾，有人便成你我。打一字。', '也'],
 ];
 
 const festInk = {
@@ -91,6 +92,20 @@ const festInk = {
   X: '#decaff', // 极光淡紫高光
 };
 
+// 树枝不随风平移，只有挂饰的垂绳和灯身会摆动。
+const farmFestivalBoughs = [farmWinterBoughs[1][2], farmWinterBoughs[3][2], farmWinterBoughs[9][1], farmWinterBoughs[6][2]];
+const farmFestivalRibbons = [farmWinterBoughs[0][1], farmWinterBoughs[4][1], farmWinterBoughs[7][1]];
+const farmRiddleStand = { x: 227, y: 111, w: 23, h: 23 };
+const farmZongziBasket = { x: 74, y: 104 };
+const farmZongziPlate = { x: 33, y: 110 };
+const farmChristmasTrees = [[10, 105, 19], [79, 112, 16]];
+const farmChristmasSnowman = { x: 135, y: 136 };
+const farmFirecrackerBurn = 2.5;
+const farmFirecrackerSegments = [
+  ...Array.from({ length: 22 }, (_, i) => [86, 57 + 2 * i]),
+  [86, 101], [88, 102], [91, 103], [94, 103], [97, 102],
+];
+
 const festivalState = {
   mode: (() => {
     try {
@@ -99,9 +114,10 @@ const festivalState = {
     } catch (e) {}
     return 'auto';
   })(),
-  firecrackers: { burnT: 0, popTick: 0, x: 88, y: 54 },
+  firecrackers: { burnT: 0, popTick: 0 },
   burstT: 0,        // 通用彩蛋亮闪计时（圣诞彩灯波/南瓜跳/茶几波等）
   riddleIdx: 0,
+  riddleOpen: false,
   particles: [],    // 纸屑、火花、桂花瓣、雪星、蒸汽、萤火等
   fireworks: [],    // 春节远山烟花
   skyLanterns: [],  // 中秋/元宵升空孔明灯
@@ -132,30 +148,34 @@ function detectCalendarFestival(now = new Date()) {
   if (dbD >= -1 && dbD <= 1) return 'dragonboat';
   const qxD = diffDays(LUNAR_FESTIVAL_DATES.qixi);
   if (qxD >= -1 && qxD <= 1) return 'qixi';
+  const qmD = diffDays(LUNAR_FESTIVAL_DATES.qingming);
+  if (Math.abs(qmD) <= 1) return 'qingming';
   const maD = diffDays(LUNAR_FESTIVAL_DATES.midautumn);
+  const cyD = diffDays(LUNAR_FESTIVAL_DATES.chongyang);
+  // 国庆装扮期间，仍可在中秋或重阳的正日看见各自的装扮。
+  if (maD === 0) return 'midautumn';
+  if (cyD === 0) return 'chongyang';
+  if (m === 10 && d <= 7) return 'nationalday';
   if (maD >= -2 && maD <= 2) return 'midautumn';
+  if (Math.abs(cyD) <= 1) return 'chongyang';
+  if (m === 1 && d <= 3) return 'newyear';
+  if (m === 5 && d <= 2) return 'laborday';
   if ((m === 10 && d >= 29) || (m === 11 && d <= 1)) return 'halloween';
   if (m === 12 && d >= 22 && d <= 26) return 'christmas';
   return 'none';
 }
 
 function sceneSupportsFestival(sceneId) {
-  return Object.values(FESTIVAL_SCENES).some(list => list.includes(sceneId));
+  return sceneId === 'farm' || Object.hasOwn(SCENE_FESTIVAL_ART, sceneId);
 }
 
 function activeSceneFestival(sceneId = scene?.id) {
-  if (!sceneId) return 'none';
+  if (!sceneSupportsFestival(sceneId)) return 'none';
   const mode = festivalState.mode;
-  if (mode === 'off') return 'none';
-  const resolved = mode === 'auto' ? detectCalendarFestival() : mode;
-  if (resolved === 'none') return 'none';
-  const allowed = FESTIVAL_SCENES[resolved];
-  return allowed && allowed.includes(sceneId) ? resolved : 'none';
+  return mode === 'auto' ? detectCalendarFestival() : mode === 'off' ? 'none' : mode;
 }
 
-function setFestivalMode(mode, persist = true) {
-  const next = (mode === 'auto' || mode === 'off' || FESTIVAL_BY_ID[mode]) ? mode : 'auto';
-  festivalState.mode = next;
+function resetFestivalEffects() {
   festivalState.particles.length = 0;
   festivalState.fireworks.length = 0;
   festivalState.skyLanterns.length = 0;
@@ -163,7 +183,15 @@ function setFestivalMode(mode, persist = true) {
   festivalState.skyPasser = null;
   festivalState.ghostPop = null;
   festivalState.burstT = 0;
+  festivalState.firecrackers.burnT = 0;
+  festivalState.riddleOpen = false;
   festivalState.autoTimer = 2.6;
+}
+
+function setFestivalMode(mode, persist = true) {
+  const next = (mode === 'auto' || mode === 'off' || FESTIVAL_BY_ID[mode]) ? mode : 'auto';
+  festivalState.mode = next;
+  resetFestivalEffects();
   if (persist) {
     try { localStorage.setItem(FESTIVAL_STORAGE_KEY, next); } catch (e) {}
   }
@@ -278,20 +306,26 @@ function cheerNearbyPets(cx, cy, radius = 95) {
   }
 }
 
-/* ---------- 7 大节日专属可点击彩蛋热区与触发 ---------- */
+function farmFestivalLanternSway(t, i) {
+  const wind = fx?.farm?.wind || 0;
+  return Math.sin(t * 2.3 + i * 1.17) * (.65 + Math.abs(wind) * .55) + wind * .45;
+}
+
+/* ---------- 节日互动热区与触发 ---------- */
 function hitFestivalAction(pxX, pxY) {
+  if (scene.id !== 'farm') return null;
   const fest = activeSceneFestival();
   if (fest === 'none') return null;
   const hitBox = (x, y, w, h) => pxX >= x && pxX <= x + w && pxY >= y && pxY <= y + h;
 
   if (fest === 'spring') {
-    const fc = festivalState.firecrackers;
-    if (hitBox(fc.x - 4, fc.y, 8, 18)) {
+    const [x, y] = farmFirecrackerSegments[0];
+    if (hitBox(x - 3, y - 4, 6, 5) || farmFirecrackerSegments.some(([sx, sy]) => hitBox(sx - 4, sy - 1, 8, 3))) {
       return {
-        id: 'fest-spring-fc', name: '春节小鞭炮',
-        tip: () => '点击放一串喜庆小喜炮',
+        id: 'fest-spring-fc', name: '落地长鞭炮',
+        tip: () => '点击点燃长鞭炮',
         activate: () => triggerFestivalFirecrackers(),
-        outline: g => rect(g, fc.x - 2, fc.y + 1, 5, 15, '#fff'),
+        outline: g => drawFarmFirecrackers(g, time),
       };
     }
   } else if (fest === 'christmas') {
@@ -304,12 +338,13 @@ function hitFestivalAction(pxX, pxY) {
         outline: g => rect(g, gx, 87, 9, 9, '#fff'),
       };
     }
-    if (hitBox(128, 112, 12, 16)) {
+    const { x, y } = farmChristmasSnowman;
+    if (hitBox(x - 6, y - 27, 12, 13) || hitBox(x - 13, y - 14, 26, 14)) {
       return {
         id: 'fest-xmas-snowman', name: '院中小雪人',
         tip: () => '点击拍拍小雪人摇响雪橇铃',
-        activate: () => triggerFestivalEasterEgg('christmas', 134, 118),
-        outline: g => rect(g, 130, 113, 8, 14, '#fff'),
+        activate: () => triggerFestivalEasterEgg('christmas', x, y - 13),
+        outline: g => drawFarmSnowman(g, false),
       };
     }
   } else if (fest === 'halloween') {
@@ -332,49 +367,60 @@ function hitFestivalAction(pxX, pxY) {
       };
     }
   } else if (fest === 'lantern') {
-    const sw = Math.round((fx?.farm?.wind || 0) * 2);
-    if (hitBox(261 + sw, 64, 14, 18) || hitBox(272 + sw, 51, 14, 18) || hitBox(64, 88, 12, 10)) {
+    const branch = farmFestivalBoughs.findIndex(([lx, ly], i) =>
+      hitBox(Math.round(lx + farmFestivalLanternSway(time, i)) - 4, ly, 8, 15));
+    const { x, y, w, h } = farmRiddleStand;
+    const atStand = hitBox(x - (w >> 1), y - h, w, h);
+    if (branch >= 0 || atStand || hitBox(64, 88, 12, 10)) {
       return {
-        id: 'fest-ln-riddle', name: pxX > 200 ? '树梢灯谜花灯' : '热腾腾小汤圆',
-        tip: () => '点击抽取今日小院灯谜好运签',
+        id: 'fest-ln-riddle', name: branch >= 0 ? '树梢灯谜' : atStand ? '猜灯谜摊' : '热腾腾小汤圆',
+        tip: () => festivalState.riddleOpen ? '再点一下揭晓谜底' : '点击读一道灯谜',
         activate: () => triggerFestivalEasterEgg('lantern', pxX, pxY),
-        outline: g => pxX > 200 ? rect(g, 264 + sw, 66, 7, 14, '#fff') : rect(g, 65, 89, 10, 8, '#fff'),
+        outline: g => {
+          if (branch >= 0) drawFarmTreeLantern(g, time, 1, branch, lanternFestivalStyles[branch], true);
+          else if (atStand) drawFarmRiddleStand(g);
+          else rect(g, 65, 89, 10, 8, '#fff');
+        },
       };
     }
   } else if (fest === 'dragonboat') {
-    if (hitBox(64, 87, 14, 11)) {
+    const { x, y } = farmZongziBasket;
+    const plate = farmZongziPlate;
+    const atPlate = hitBox(plate.x - 8, plate.y - 8, 16, 10);
+    if (hitBox(x - 9, y - 13, 18, 15) || atPlate) {
       return {
-        id: 'fest-db-zongzi', name: '青叶粽子篮',
-        tip: () => '点击掀开竹篮飘出粽叶清香',
-        activate: () => triggerFestivalEasterEgg('dragonboat', 71, 91),
-        outline: g => rect(g, 65, 88, 12, 9, '#fff'),
+        id: 'fest-db-zongzi', name: atPlate ? '刚剥开的粽子' : '青叶粽子篮',
+        tip: () => '点击尝尝新蒸的粽子',
+        activate: () => triggerFestivalEasterEgg('dragonboat', atPlate ? plate.x : x, (atPlate ? plate.y : y) - 4),
+        outline: g => atPlate ? drawFarmZongziPlate(g, plate.x, plate.y) : drawFarmZongziBasket(g, x, y),
       };
     }
   } else if (fest === 'qixi') {
-    const sw = Math.round((fx?.farm?.wind || 0) * 2);
-    if (hitBox(262 + sw, 52, 48, 28) || hitBox(49, 74, 11, 12)) {
+    if (hitBox(252, 43, 60, 36) || hitBox(49, 74, 11, 12)) {
       return {
         id: 'fest-qx-wish', name: '乞巧许愿树',
         tip: () => '点击许愿召唤双星流星',
-        activate: () => triggerFestivalEasterEgg('qixi', 284 + sw, 64),
-        outline: g => rect(g, 274 + sw, 54, 18, 20, '#fff'),
+        activate: () => triggerFestivalEasterEgg('qixi', 284, 64),
+        outline: g => rect(g, 280, 44, 7, 12, '#fff'),
       };
     }
   }
-  return null;
+  return hitFarmCalendarFestival(fest, pxX, pxY);
 }
 
 function triggerFestivalFirecrackers() {
   if (activeSceneFestival() !== 'spring') return false;
   const fc = festivalState.firecrackers;
-  fc.burnT = 1.65;
+  if (fc.burnT > 0) return false;
+  const [x, y] = farmFirecrackerSegments.at(-1);
+  fc.burnT = farmFirecrackerBurn;
   fc.popTick = 0;
-  playFestivalSfx('pop', fc.x);
+  playFestivalSfx('pop', x);
   spawnFestivalFirework(rand(114, 178), rand(15, 29), true);
   setTimeout(() => {
     if (activeSceneFestival() === 'spring') spawnFestivalFirework(rand(184, 242), rand(17, 31), true);
   }, 420);
-  cheerNearbyPets(fc.x, 95, 85);
+  cheerNearbyPets(x, y, 85);
   if (typeof showToast === 'function') showToast('🧨 劈里啪啦！小院放起新春小喜炮');
   return true;
 }
@@ -422,9 +468,15 @@ function triggerFestivalEasterEgg(fest, x, y) {
     if (typeof showToast === 'function') showToast('🌕 放飞一盏中秋孔明灯，愿月圆人安');
   } else if (fest === 'lantern') {
     playFestivalSfx('bell', x);
-    const msg = LANTERN_RIDDLES[festivalState.riddleIdx % LANTERN_RIDDLES.length];
+    const [question, answer] = LANTERN_RIDDLES[festivalState.riddleIdx % LANTERN_RIDDLES.length];
+    if (!festivalState.riddleOpen) {
+      festivalState.riddleOpen = true;
+      showToast(`🏮 ${question} 再点揭晓`, 8500);
+      return;
+    }
+    festivalState.riddleOpen = false;
     festivalState.riddleIdx++;
-    spawnSkyLantern(rand(120, 230), 66, festInk.D);
+    if (scene.id === 'farm') spawnSkyLantern(rand(120, 230), 66, festInk.D);
     const cols = [festInk.D, festInk.y, festInk.U, festInk.H];
     for (let i = 0; i < 10; i++) {
       festivalState.particles.push({
@@ -434,7 +486,7 @@ function triggerFestivalEasterEgg(fest, x, y) {
       });
     }
     cheerNearbyPets(x, y, 110);
-    if (typeof showToast === 'function') showToast(msg);
+    showToast(`🏮 谜底是${answer}。`, 4500);
   } else if (fest === 'dragonboat') {
     playFestivalSfx('steam', x);
     for (let i = 0; i < 9; i++) {
@@ -479,7 +531,7 @@ function updateFestival(dt) {
     else if (pt.kind === 'float' || pt.kind === 'steam') { pt.vx *= Math.pow(0.65, dt); }
   }
 
-  // 春节烟花更新
+  // 节日烟花更新
   for (let i = festivalState.fireworks.length - 1; i >= 0; i--) {
     const fw = festivalState.fireworks[i];
     fw.age += dt;
@@ -547,34 +599,35 @@ function updateFestival(dt) {
     if (festivalState.ghostPop.age >= festivalState.ghostPop.life) festivalState.ghostPop = null;
   }
 
-  if (fest === 'none') return;
+  const isFarm = scene.id === 'farm';
+  const hasOutdoorSky = isFarm || (typeof SCENE_FESTIVAL_LAYOUTS !== 'undefined' && !!SCENE_FESTIVAL_LAYOUTS[scene.id]?.outdoor);
+  if (fest === 'none' || !hasOutdoorSky) return;
 
-  // 春节门檐小鞭炮燃放
-  if (fest === 'spring') {
+  // 春节门檐小鞭炮燃放（乡间小院专属）
+  if (isFarm && fest === 'spring') {
     const fc = festivalState.firecrackers;
     if (fc.burnT > 0) {
-      fc.burnT = Math.max(0, fc.burnT - dt);
       fc.popTick -= dt;
       if (fc.popTick <= 0) {
         fc.popTick = rand(0.085, 0.145);
-        const frac = clamp(fc.burnT / 1.65, 0, 1);
-        const py = fc.y + 4 + frac * 12;
-        playFestivalSfx('pop', fc.x);
+        const [px, py] = farmFirecrackerSegments[Math.max(0, farmFirecrackerVisibleSegments() - 1)];
+        playFestivalSfx('pop', px);
         for (let k = 0; k < 4; k++) {
           festivalState.particles.push({
             kind: k < 2 ? 'spark' : 'confetti',
-            x: fc.x + rand(-2, 2), y: py + rand(-1, 1),
+            x: px + rand(-2, 2), y: py + rand(-1, 1),
             vx: rand(-20, 20), vy: rand(-18, -3), age: 0,
             life: k < 2 ? rand(0.25, 0.45) : rand(0.7, 1.25),
             color: k === 0 ? festInk.H : k === 1 ? festInk.y : (k === 2 ? festInk.r : festInk.P),
           });
         }
       }
+      fc.burnT = Math.max(0, fc.burnT - dt);
     }
   }
 
-  // 中秋金桂飘瓣 & 端午微光萤火 & 圣诞微雪星点
-  if (fest === 'midautumn' || fest === 'dragonboat') {
+  // 中秋金桂飘瓣 & 端午微光萤火 & 圣诞微雪星点（乡间小院专属）
+  if (isFarm && (fest === 'midautumn' || fest === 'dragonboat')) {
     festivalState.petalTimer -= dt;
     if (festivalState.petalTimer <= 0) {
       festivalState.petalTimer = fest === 'midautumn' ? rand(0.45, 0.95) : rand(0.65, 1.25);
@@ -599,9 +652,9 @@ function updateFestival(dt) {
   if (lit > 0.30) {
     festivalState.autoTimer -= dt;
     if (festivalState.autoTimer <= 0) {
-      if (fest === 'spring') {
+      if (fest === 'spring' || fest === 'nationalday') {
         festivalState.autoTimer = rand(5.2, 9.2);
-        if (festivalState.fireworks.length < 2) spawnFestivalFirework(rand(102, 248), rand(14, 34), false);
+        if (festivalState.fireworks.length < 2) spawnFestivalFirework(rand(78, 248), rand(14, 34), false);
       } else if (fest === 'midautumn' || fest === 'lantern') {
         festivalState.autoTimer = rand(4.5, 8.0);
         if (festivalState.skyLanterns.length < 3) {
@@ -630,6 +683,8 @@ function updateFestival(dt) {
 
 /* ---------- 天空节日层（在 skyLayer 上、skyMask 擦除之前，自然落于屋顶与大树之后） ---------- */
 function drawFestivalSkyFireworks(g, dn) {
+  const hasOutdoorSky = scene.id === 'farm' || (typeof SCENE_FESTIVAL_LAYOUTS !== 'undefined' && !!SCENE_FESTIVAL_LAYOUTS[scene.id]?.outdoor);
+  if (!hasOutdoorSky) return;
   const fest = activeSceneFestival();
   if (fest === 'none') return;
   const lit = dn?.lit || 0;
@@ -773,10 +828,36 @@ function drawFestivalSkyFireworks(g, dn) {
 }
 
 /* ---------- 2D 通用像素小件绘制积木 ---------- */
+function farmFirecrackerVisibleSegments() {
+  const { burnT } = festivalState.firecrackers;
+  return burnT > 0 ? Math.ceil(burnT / farmFirecrackerBurn * farmFirecrackerSegments.length) : farmFirecrackerSegments.length;
+}
+
+function drawFarmFirecrackers(g, t) {
+  const [x, y] = farmFirecrackerSegments[0];
+  rect(g, x, y - 4, 1, 4, festInk.o);
+  rect(g, x - 2, y - 3, 5, 2, festInk.R);
+  px(g, x, y - 2, festInk.y);
+  const count = farmFirecrackerVisibleSegments();
+  for (let i = 0; i < count; i++) {
+    const [sx, sy] = farmFirecrackerSegments[i];
+    const off = i % 2 ? 1 : -1;
+    if (i > 0) townPixelLine(g, ...farmFirecrackerSegments[i - 1], sx, sy, festInk.g);
+    rect(g, sx - 2, sy, 5, 2, festInk.R);
+    rect(g, sx - 1, sy, 3, 1, festInk.r);
+    px(g, sx + off, sy + 1, festInk.P);
+    px(g, sx, sy, festInk.G);
+  }
+  if (festivalState.firecrackers.burnT > 0) {
+    const [sx, sy] = farmFirecrackerSegments[count - 1];
+    rect(g, sx - 1, sy + 1, 3, 2, Math.floor(t * 24) % 2 ? festInk.H : festInk.y);
+  }
+}
+
 function drawPixelLantern(g, cx, topY, size, sway, litK, bodyCol = festInk.r, hiCol = festInk.P, darkCol = festInk.R, hasSlip = false) {
   const lx = Math.round(cx + sway);
   const ty = Math.round(topY);
-  px(g, Math.round(cx), ty, festInk.o);
+  townPixelLine(g, Math.round(cx), ty, lx, ty + 2, festInk.o);
   px(g, lx, ty + 1, festInk.G);
 
   if (size === 'big') {
@@ -816,6 +897,185 @@ function drawPixelLantern(g, cx, topY, size, sway, litK, bodyCol = festInk.r, hi
     }
   }
 }
+
+const lanternFestivalStyles = [
+  [festInk.d, festInk.D, festInk.R], [festInk.G, festInk.y, festInk.g],
+  [festInk.u, festInk.U, festInk.o], [festInk.r, festInk.P, festInk.R],
+];
+
+function drawFarmTreeLantern(g, t, lit, i, colors, slip = false) {
+  const [x, y] = farmFestivalBoughs[i];
+  drawPixelLantern(g, x, y, 'small', farmFestivalLanternSway(t, i), lit,
+    colors?.[0], colors?.[1], colors?.[2], slip);
+}
+
+function drawFarmRiddleStand(g) {
+  const { x, y } = farmRiddleStand;
+  const { o, k, p, g: gold, G, y: yellow, W, d, u, r } = festInk;
+  farmOval(g, x, y, 12, 2, PAL.u);
+  for (const dx of [-9, 9]) {
+    rect(g, x + dx - 1, y - 19, 3, 19, o);
+    rect(g, x + dx, y - 18, 1, 17, p);
+  }
+  rect(g, x - 8, y - 15, 17, 1, k);
+  for (const [i, dx] of [-6, -1, 4].entries()) {
+    const yy = y - 14 + (i === 1 ? 1 : 0);
+    const ink = [d, r, u][i];
+    rect(g, x + dx, yy, 4, 8, W);
+    px(g, x + dx + 1, yy, ink);
+    rect(g, x + dx + 1, yy + 2, 2, 1, gold);
+    px(g, x + dx + 1, yy + 4, gold);
+    px(g, x + dx + 2, yy + 6, ink);
+  }
+  rect(g, x - 11, y - 22, 23, 4, o);
+  rect(g, x - 10, y - 23, 21, 3, d);
+  rect(g, x - 10, y - 21, 21, 2, r);
+  for (const dx of [-9, -3, 3, 9]) px(g, x + dx, y - 19, yellow);
+  rect(g, x - 2, y - 19, 5, 2, k);
+  rect(g, x - 1, y - 18, 3, 1, yellow);
+  rect(g, x - 10, y - 5, 21, 2, k);
+  rect(g, x - 9, y - 5, 19, 1, G);
+}
+
+function drawFarmZongzi(g, x, y, w, h) {
+  for (let row = 0; row < h; row++) {
+    const half = Math.min(w, Math.floor(row * (w + 1) / (h - 1)));
+    rect(g, x - half, y + row, 2 * half + 1, 1, festInk.o);
+    if (half > 0) {
+      rect(g, x - half + 1, y + row, 2 * half - 1, 1, festInk.e);
+      rect(g, x - half + 1, y + row, half, 1, row < h - 1 ? festInk.v : festInk.e);
+    }
+  }
+  townPixelLine(g, x - w + 1, y + h - 2, x + w - 2, y + h - 3, festInk.y);
+  px(g, x, y + h - 3, festInk.H);
+}
+
+function drawFarmZongziBasket(g, x, y) {
+  const { o, k, p, G, y: yellow } = festInk;
+  farmOval(g, x, y, 9, 2, PAL.u);
+  farmOval(g, x, y - 5, 9, 3, o);
+  drawFarmZongzi(g, x - 4, y - 13, 4, 8);
+  drawFarmZongzi(g, x + 4, y - 11, 4, 7);
+  drawFarmZongzi(g, x, y - 9, 3, 6);
+  rect(g, x - 8, y - 5, 17, 2, G);
+  rect(g, x - 7, y - 3, 15, 2, p);
+  rect(g, x - 6, y - 1, 13, 1, k);
+  for (let dx = -6; dx <= 7; dx += 2) px(g, x + dx, y - 3, yellow);
+}
+
+function drawFarmZongziPlate(g, x, y) {
+  farmOval(g, x, y - 1, 8, 2, festInk.o);
+  farmOval(g, x, y - 2, 7, 2, festInk.U);
+  drawFarmZongzi(g, x - 3, y - 8, 4, 7);
+  rect(g, x, y - 5, 6, 3, festInk.v);
+  rect(g, x + 1, y - 6, 4, 3, festInk.W);
+  px(g, x + 3, y - 5, festInk.G);
+}
+
+function drawFarmDragonBoat(g) {
+  const x = 190, y = 109;
+  rect(g, x - 6, y - 2, 13, 2, festInk.k);
+  rect(g, x - 8, y - 4, 17, 2, festInk.p);
+  rect(g, x - 9, y - 7, 19, 3, festInk.o);
+  rect(g, x - 10, y - 8, 21, 2, festInk.r);
+  rect(g, x - 8, y - 7, 17, 1, festInk.G);
+  for (const dx of [-6, -2, 2, 6]) townPixelLine(g, x + dx, y - 10, x + dx - 2, y - 5, festInk.y);
+  rect(g, x + 8, y - 13, 3, 6, festInk.e);
+  rect(g, x + 8, y - 14, 5, 3, festInk.v);
+  rect(g, x + 10, y - 12, 4, 2, festInk.G);
+  px(g, x + 10, y - 13, festInk.o);
+  px(g, x + 9, y - 15, festInk.y);
+  townPixelLine(g, x - 10, y - 8, x - 13, y - 11, festInk.e);
+  px(g, x - 13, y - 12, festInk.V);
+}
+
+function drawFarmChristmasTree(g, x, y, h, t, lit) {
+  farmOval(g, x, y, 7, 2, PAL.u);
+  rect(g, x - 2, y - 4, 5, 4, festInk.k);
+  rect(g, x - 3, y - 4, 7, 2, festInk.p);
+  for (const [top, width] of [[y - h + 6, 7], [y - h + 3, 6], [y - h, 4]]) {
+    for (let row = 0; row <= width; row++) {
+      rect(g, x - row, top + row, row * 2 + 1, 1, row === width ? festInk.o : festInk.e);
+      if (row > 1 && row < width) rect(g, x - row + 1, top + row, row, 1, festInk.v);
+    }
+  }
+  rect(g, x - 1, y - h - 1, 3, 1, festInk.y);
+  rect(g, x, y - h - 2, 1, 3, lit > .3 ? festInk.H : festInk.y);
+  for (const [i, [dx, dy, ink]] of [[-2, 4, festInk.r], [3, 6, festInk.y], [-4, 10, festInk.U], [1, 11, festInk.r], [5, 12, festInk.D]].entries()) {
+    const pulse = festivalState.burstT > 0 ? t * 12 : t * 2.6;
+    px(g, x + dx, y - h + dy, Math.floor(pulse + i) % 3 === 0 ? festInk.G : ink);
+  }
+}
+
+function drawFarmRabbitLantern(g, x, y) {
+  const { o, G, W, y: gold, R, D } = festInk;
+  farmOval(g, x, y, 7, 2, PAL.u);
+  rect(g, x - 5, y - 2, 11, 2, o);
+  rect(g, x - 4, y - 2, 9, 1, G);
+  farmOval(g, x - 1, y - 5, 5, 3, o);
+  farmOval(g, x - 1, y - 5, 4, 2, W);
+  pixCircle(g, x + 3, y - 8, 3, o); pixCircle(g, x + 3, y - 8, 2, W);
+  rect(g, x + 1, y - 14, 2, 5, W); rect(g, x + 4, y - 13, 2, 4, W);
+  px(g, x + 2, y - 13, D); px(g, x + 4, y - 12, D);
+  px(g, x + 4, y - 8, R); px(g, x - 1, y - 5, gold);
+}
+
+function drawFarmSnowman(g, ground = true) {
+  const { x, y } = farmChristmasSnowman;
+  const edge = '#526481', snow = '#f6f9fd', shade = '#c0d4e5';
+  const hat = '#2b3243', hatLight = '#4c536c';
+  if (ground) {
+    farmOval(g, x + 1, y, 9, 2, edge);
+    farmOval(g, x - 1, y - 1, 8, 1, shade);
+  }
+
+  // 两根树枝手臂露出雪团两侧。
+  townPixelLine(g, x - 5, y - 9, x - 12, y - 14, festInk.k);
+  townPixelLine(g, x - 9, y - 12, x - 9, y - 15, festInk.k);
+  townPixelLine(g, x + 5, y - 9, x + 12, y - 12, festInk.k);
+  townPixelLine(g, x + 10, y - 11, x + 11, y - 14, festInk.k);
+
+  pixCircle(g, x, y - 7, 7, edge);
+  pixCircle(g, x, y - 7, 6, shade);
+  pixCircle(g, x - 1, y - 8, 5, snow);
+  pixCircle(g, x, y - 17, 5, edge);
+  pixCircle(g, x, y - 17, 4, shade);
+  pixCircle(g, x, y - 18, 4, snow);
+
+  rect(g, x - 4, y - 27, 8, 6, hat);
+  rect(g, x - 3, y - 26, 2, 3, hatLight);
+  rect(g, x - 4, y - 23, 8, 2, festInk.r);
+  rect(g, x - 6, y - 22, 13, 2, hat);
+  rect(g, x - 5, y - 22, 4, 1, hatLight);
+
+  px(g, x - 2, y - 18, hat); px(g, x + 2, y - 18, hat);
+  rect(g, x, y - 17, 4, 1, festInk.O);
+  rect(g, x, y - 16, 2, 1, festInk.F);
+  px(g, x - 2, y - 16, festInk.D);
+  px(g, x - 1, y - 15, hat); px(g, x + 1, y - 15, hat); px(g, x, y - 14, hat);
+
+  rect(g, x - 5, y - 13, 11, 3, festInk.R);
+  rect(g, x - 4, y - 13, 9, 2, festInk.r);
+  rect(g, x + 3, y - 11, 4, 6, festInk.R);
+  rect(g, x + 3, y - 11, 3, 5, festInk.r);
+  rect(g, x + 3, y - 7, 4, 1, festInk.G);
+  px(g, x + 3, y - 5, festInk.P); px(g, x + 5, y - 5, festInk.P);
+  px(g, x, y - 8, hat); px(g, x, y - 5, hat);
+}
+
+const farmFestivalGroundProps = {
+  lantern: [{ y: farmRiddleStand.y, draw: drawFarmRiddleStand }],
+  dragonboat: [
+    { y: farmZongziBasket.y, draw: g => drawFarmZongziBasket(g, farmZongziBasket.x, farmZongziBasket.y) },
+    { y: farmZongziPlate.y, draw: g => drawFarmZongziPlate(g, farmZongziPlate.x, farmZongziPlate.y) },
+    { y: 109, draw: drawFarmDragonBoat },
+  ],
+  christmas: [
+    ...farmChristmasTrees.map(([x, y, h]) => ({ y, draw: (g, t, lit) => drawFarmChristmasTree(g, x, y, h, t, lit) })),
+    { y: farmChristmasSnowman.y, draw: g => drawFarmSnowman(g) },
+  ],
+  midautumn: [{ y: 99, draw: g => drawFarmRabbitLantern(g, 37, 99) }],
+};
 
 function drawKumquatPot(g, cx, by) {
   rect(g, cx - 3, by - 3, 6, 3, festInk.o);
@@ -867,15 +1127,15 @@ function drawGiftStack(g, cx, by, c1, c2) {
   px(g, cx + 1, by - 10, festInk.y);
 }
 
-/* ---------- 2D 乡间小院 7 大节日场景绘制 ---------- */
+/* ---------- 2D 乡间小院节日场景绘制 ---------- */
 function drawFarmFestivalDecor(g, t, dn) {
   const fest = activeSceneFestival();
   if (fest === 'none') return;
   const dark = dn ? dn.dark : 0;
   const lit = dn ? dn.lit : 0;
   const wind = (fx?.farm?.wind || 0) * 1.5;
-  const treeSway = Math.round((fx?.farm?.wind || 0) * 2);
   const burst = festivalState.burstT > 0;
+  drawFarmCalendarTrim(g, fest, t, lit);
 
   if (fest === 'spring') {
     // 门楣横批 + 左右春联 + 菱形福字 + 窗花 + 金桔 + 可点击鞭炮 + 屋檐/狗屋/大树红灯笼
@@ -910,32 +1170,21 @@ function drawFarmFestivalDecor(g, t, dn) {
     drawKumquatPot(g, 40, 96);
     drawKumquatPot(g, 68, 96);
 
-    const fc = festivalState.firecrackers;
-    const fcx = Math.round(fc.x + Math.sin(t * 2.6) * (0.4 + Math.abs(wind) * 0.45));
-    px(g, fc.x, fc.y, festInk.o);
-    rect(g, fcx - 2, fc.y + 1, 5, 3, festInk.o); rect(g, fcx - 1, fc.y + 2, 3, 1, festInk.y);
-    const visSegs = fc.burnT > 0 ? Math.max(1, Math.ceil(clamp(fc.burnT / 1.65, 0, 1) * 6)) : 6;
-    for (let s = 0; s < visSegs; s++) {
-      const sy = fc.y + 4 + s * 2, off = (s % 2 === 0) ? -1 : 1;
-      rect(g, fcx - 2, sy, 5, 2, festInk.o); rect(g, fcx + off - 1, sy, 2, 1, festInk.r);
-      px(g, fcx - off, sy + 1, festInk.P); px(g, fcx, sy, festInk.y);
-    }
-    if (fc.burnT > 0) rect(g, fcx - 1, fc.y + 3 + visSegs * 2, 3, 2, (Math.floor(t * 24) % 2) ? festInk.H : festInk.y);
+    drawFarmFirecrackers(g, t);
 
     drawPixelLantern(g, 18, 53, 'big', Math.sin(t * 2.1 + 0.4) * (0.65 + Math.abs(wind) * 0.65) + wind * 0.4, lit);
     drawPixelLantern(g, 82, 53, 'big', Math.sin(t * 2.1 + 1.9) * (0.65 + Math.abs(wind) * 0.65) + wind * 0.4, lit);
     rect(g, 106, 110, 5, 3, festInk.o); rect(g, 107, 111, 3, 1, festInk.r); px(g, 108, 111, festInk.y);
     drawPixelLantern(g, 123, 112, 'small', Math.sin(t * 2.5 + 1.1) * (0.6 + Math.abs(wind) * 0.55), lit);
 
-    for (const [lx, ly, ph] of [[267, 66, 0.2], [278, 52, 1.3], [295, 57, 2.5], [306, 67, 3.7]]) {
-      drawPixelLantern(g, lx + treeSway, ly, 'small', Math.sin(t * 2.3 + ph) * (0.65 + Math.abs(wind) * 0.6) + wind * 0.35, lit);
-    }
-    for (const [rx, ry, ph] of [[272, 74, 0.5], [286, 68, 1.8], [301, 71, 3.0]]) {
-      const bx = Math.round(rx + treeSway);
-      px(g, bx, ry, festInk.G);
+    farmFestivalBoughs.forEach((_, i) => drawFarmTreeLantern(g, t, lit, i));
+    for (const [i, [x, y]] of farmFestivalRibbons.entries()) {
+      let prevX = x;
+      px(g, x, y, festInk.G);
       for (let k = 1; k <= 5; k++) {
-        const ox = Math.round(Math.sin(t * 3.4 + ph - k * 0.55) * (0.6 + k * 0.22) + wind * k * 0.16);
-        px(g, bx + ox, ry + k, k === 5 ? festInk.y : (k % 2 ? festInk.r : festInk.P));
+        const rx = x + Math.round(Math.sin(t * 3.4 + i * 1.2 - k * .55) * (.4 + k * .16) + wind * k * .12);
+        townPixelLine(g, prevX, y + k - 1, rx, y + k, k === 5 ? festInk.y : k % 2 ? festInk.r : festInk.P);
+        prevX = rx;
       }
     }
   } else if (fest === 'christmas') {
@@ -968,31 +1217,8 @@ function drawFarmFestivalDecor(g, t, dn) {
     const bounce = burst ? -Math.abs(Math.round(Math.sin(t * 16) * 2)) : 0;
     drawGiftStack(g, 40, 96 + bounce, festInk.r, festInk.v);
     drawGiftStack(g, 68, 96 + bounce, festInk.v, festInk.r);
-    // 5) 狗屋迷你花环 + 院中像素小雪人（x=134, y=126）
+    // 5) 狗屋迷你花环
     rect(g, 106, 109, 5, 4, festInk.o); rect(g, 107, 110, 3, 2, festInk.v); px(g, 108, 110, festInk.r);
-    const smx = 134, smy = 126;
-    pixCircle(g, smx, smy - 4, 4, festInk.o); pixCircle(g, smx, smy - 4, 3, festInk.W);
-    pixCircle(g, smx, smy - 10, 3, festInk.o); pixCircle(g, smx, smy - 10, 2, festInk.W);
-    rect(g, smx - 2, smy - 14, 5, 2, festInk.o); rect(g, smx - 1, smy - 15, 3, 2, festInk.r);
-    px(g, smx - 1, smy - 11, festInk.o); px(g, smx + 1, smy - 11, festInk.o);
-    rect(g, smx + 1, smy - 10, 2, 1, festInk.O); // 胡萝卜鼻子
-    rect(g, smx - 2, smy - 8, 5, 1, festInk.r); px(g, smx + 2, smy - 7, festInk.r); // 小雪人红围巾
-    // 6) 右侧大橡树化身巨型发光圣诞树：树顶大金星 + 树冠彩灯球！
-    const stx = 287 + treeSway, sty = 24;
-    rect(g, stx - 1, sty - 3, 3, 7, festInk.o); rect(g, stx - 3, sty - 1, 7, 3, festInk.o);
-    rect(g, stx, sty - 2, 1, 5, festInk.y); rect(g, stx - 2, sty, 5, 1, festInk.y);
-    px(g, stx, sty, festInk.H);
-    const treeOrns = [
-      [274, 42, 0], [286, 36, 1], [297, 45, 2], [268, 56, 3],
-      [281, 51, 0], [294, 55, 1], [303, 62, 2], [274, 65, 3], [289, 64, 0],
-    ];
-    for (const [ox, oy, ci] of treeOrns) {
-      const x = ox + treeSway;
-      const blink = burst ? (Math.floor(t * 14 + ci) % 2 === 0) : (Math.floor(t * 2.8 + ox) % 3 !== 0);
-      rect(g, x - 1, oy - 1, 3, 3, festInk.o);
-      px(g, x, oy, blink ? bulbCols[ci] : festInk.G);
-      if (blink && lit > 0.2) px(g, x, oy - 1, festInk.H);
-    }
   } else if (fest === 'halloween') {
     // 1) 屋檐蝙蝠紫橘彩旗 + 小蛛网 + 橘紫小串灯
     for (let i = 0; i < 10; i++) {
@@ -1012,15 +1238,16 @@ function drawFarmFestivalDecor(g, t, dn) {
     // 3) 狗屋顶迷你发光小南瓜
     drawMiniPumpkin(g, 122, 114, false, lit, 0);
     // 4) 大橡树提灯小幽灵挂饰 + 南瓜小灯 + 树根紫光蘑菇
-    for (const [gx, gy, ph] of [[268, 66, 0.4], [296, 56, 1.9], [306, 68, 3.2]]) {
-      const x = Math.round(gx + treeSway + Math.sin(t * 2.4 + ph) * 0.9);
-      px(g, gx + treeSway, gy - 2, festInk.s);
+    for (const i of [0, 2, 3]) {
+      const [gx, top] = farmFestivalBoughs[i], gy = top + 3;
+      const x = Math.round(gx + farmFestivalLanternSway(t, i));
+      townPixelLine(g, gx, top, x, gy, festInk.s);
       rect(g, x - 2, gy, 5, 5, festInk.o);
       rect(g, x - 1, gy + 1, 3, 4, festInk.W);
       px(g, x - 1, gy + 2, festInk.o); px(g, x + 1, gy + 2, festInk.o);
       px(g, x, gy + 5, festInk.X);
     }
-    drawPixelLantern(g, 279 + treeSway, 52, 'small', Math.sin(t * 2.2) * 0.6, lit, festInk.O, festInk.F, festInk.K);
+    drawFarmTreeLantern(g, t, lit, 1, [festInk.O, festInk.F, festInk.K]);
     // 树脚两簇微光紫蘑菇
     for (const [mx, my] of [[274, 105], [297, 105]]) {
       rect(g, mx - 2, my - 4, 5, 3, festInk.o); rect(g, mx - 1, my - 3, 3, 2, festInk.Z);
@@ -1057,24 +1284,15 @@ function drawFarmFestivalDecor(g, t, dn) {
     // 3) 狗屋暖黄圆月灯
     drawPixelLantern(g, 123, 112, 'small', Math.sin(t * 2.3) * 0.55, lit, festInk.G, festInk.y, festInk.g);
     // 4) 大橡树点缀满树金桂 + 4 盏暖黄圆月灯笼
-    for (const [kx, ky] of [[266, 52], [275, 42], [284, 38], [296, 44], [302, 54], [272, 60], [289, 51], [299, 63], [282, 62]]) {
-      px(g, kx + treeSway, ky, festInk.y);
-      px(g, kx + treeSway + 1, ky + 1, festInk.F);
+    for (const [x, y] of [farmWinterBoughs[0][2], farmWinterBoughs[2][1], farmWinterBoughs[4][2], farmWinterBoughs[8][1], farmWinterBoughs[9][2], farmWinterBoughs[10][1]]) {
+      px(g, x, y, festInk.y);
+      px(g, x + 1, y + 1, festInk.F);
     }
-    for (const [lx, ly, ph] of [[267, 66, 0.3], [278, 52, 1.4], [295, 57, 2.5], [306, 67, 3.6]]) {
-      drawPixelLantern(g, lx + treeSway, ly, 'small', Math.sin(t * 2.1 + ph) * 0.6, lit, festInk.G, festInk.y, festInk.g);
-    }
+    farmFestivalBoughs.forEach((_, i) => drawFarmTreeLantern(g, t, lit, i, [festInk.G, festInk.y, festInk.g]));
   } else if (fest === 'lantern') {
     // 1) 屋檐多彩游园花灯串（粉/鹅黄/天青/绯红）
-    const styles = [
-      [festInk.d, festInk.D, festInk.R],
-      [festInk.G, festInk.y, festInk.g],
-      [festInk.u, festInk.U, festInk.o],
-      [festInk.r, festInk.P, festInk.R],
-    ];
     [[18, 53, 0], [38, 54, 1], [62, 54, 2], [82, 53, 3]].forEach(([lx, ly, si]) => {
-      const [b, h, dk] = styles[si];
-      drawPixelLantern(g, lx, ly, si === 0 || si === 3 ? 'big' : 'small', Math.sin(t * 2.2 + si) * 0.6, lit, b, h, dk, false);
+      drawPixelLantern(g, lx, ly, si === 0 || si === 3 ? 'big' : 'small', Math.sin(t * 2.2 + si) * 0.6, lit, ...lanternFestivalStyles[si]);
     });
     // 2) 门阶旁热腾腾小汤圆碗
     const bx = 70, by = 96;
@@ -1082,10 +1300,7 @@ function drawFarmFestivalDecor(g, t, dn) {
     px(g, bx - 2, by - 4, festInk.W); px(g, bx, by - 5, festInk.W); px(g, bx + 2, by - 4, festInk.D);
     // 3) 狗屋粉兔灯 + 大树 4 盏带灯谜纸条的彩色花灯
     drawPixelLantern(g, 123, 112, 'small', Math.sin(t * 2.3) * 0.55, lit, festInk.d, festInk.D, festInk.R, true);
-    [[267, 66, 0], [278, 52, 1], [295, 57, 2], [306, 67, 3]].forEach(([lx, ly, si]) => {
-      const [b, h, dk] = styles[si];
-      drawPixelLantern(g, lx + treeSway, ly, 'small', Math.sin(t * 2.3 + si) * 0.65, lit, b, h, dk, true);
-    });
+    farmFestivalBoughs.forEach((_, i) => drawFarmTreeLantern(g, t, lit, i, lanternFestivalStyles[i], true));
   } else if (fest === 'dragonboat') {
     // 1) 木门两侧青绿艾草菖蒲束（红丝线扎紧）
     for (const ax of [43, 65]) {
@@ -1099,24 +1314,18 @@ function drawFarmFestivalDecor(g, t, dn) {
     px(g, 54, 60, festInk.y);
     rect(g, 52, 61, 5, 4, festInk.o); rect(g, 53, 62, 3, 2, festInk.r);
     px(g, 54, 62, festInk.y); px(g, 54, 63, festInk.v); px(g, 54, 65, festInk.u);
-    // 3) 门阶旁竹篮青叶粽子（可点击！）
-    const zx = 71, zy = 96;
-    rect(g, zx - 5, zy - 4, 11, 4, festInk.o); rect(g, zx - 4, zy - 3, 9, 2, festInk.G);
-    for (const ox of [-3, 0, 3]) {
-      rect(g, zx + ox - 1, zy - 6, 3, 2, festInk.e);
-      px(g, zx + ox, zy - 7, festInk.v); px(g, zx + ox, zy - 6, festInk.W);
-    }
-    // 4) 屋檐与大树五彩长命缕（红/黄/蓝/白/青五色飘带）+ 淡玉绿小灯
+    // 屋檐与枝头的五彩长命缕，留出院中粽篮和小龙舟的空间。
     const fiveC = [festInk.r, festInk.y, festInk.u, festInk.W, festInk.v];
-    for (const [rx, ry, ph] of [[18, 54, 0.2], [82, 54, 1.5], [270 + treeSway, 72, 0.7], [286 + treeSway, 67, 1.9], [301 + treeSway, 70, 2.8]]) {
+    for (const [i, [rx, ry]] of [[18, 54], [82, 54], ...farmFestivalRibbons].entries()) {
       px(g, rx, ry, festInk.y);
+      let prevX = rx;
       for (let k = 0; k < 5; k++) {
-        const ox = Math.round(Math.sin(t * 3.1 + ph - k * 0.5) * (0.5 + k * 0.2) + wind * k * 0.15);
-        px(g, rx + ox, ry + 1 + k, fiveC[k]);
+        const x = rx + Math.round(Math.sin(t * 3.1 + i - k * .5) * (.5 + k * .2) + wind * k * .15);
+        townPixelLine(g, prevX, ry + k, x, ry + k + 1, fiveC[k]);
+        prevX = x;
       }
     }
-    drawPixelLantern(g, 278 + treeSway, 52, 'small', Math.sin(t * 2.1) * 0.55, lit, festInk.e, festInk.V, festInk.o);
-    drawPixelLantern(g, 296 + treeSway, 57, 'small', Math.sin(t * 2.1 + 1.4) * 0.55, lit, festInk.e, festInk.V, festInk.o);
+    for (const i of [1, 3]) drawFarmTreeLantern(g, t, lit, i, [festInk.e, festInk.V, festInk.o]);
   } else if (fest === 'qixi') {
     // 1) 屋檐樱粉星月串灯
     for (let x = 12; x <= 88; x += 2) {
@@ -1139,17 +1348,16 @@ function drawFarmFestivalDecor(g, t, dn) {
       px(g, fx0 + sw, 87, festInk.y);
     }
     // 4) 大橡树变身乞巧许愿树：4 盏星光球灯 + 5 条粉/蓝/金许愿签
-    const qxLan = [[267, 66, 0], [278, 52, 1], [295, 57, 2], [306, 67, 3]];
-    for (const [lx, ly, idx] of qxLan) {
+    for (const [idx] of farmFestivalBoughs.entries()) {
       const cB = idx % 2 ? festInk.Z : festInk.d;
       const cH = idx % 2 ? festInk.X : festInk.B;
-      drawPixelLantern(g, lx + treeSway, ly, 'small', Math.sin(t * 2.0 + idx) * 0.6, lit, cB, cH, festInk.z, true);
+      drawFarmTreeLantern(g, t, lit, idx, [cB, cH, festInk.z], true);
     }
-    for (const [rx, ry, idx] of [[272, 73, 0], [283, 67, 1], [291, 69, 2], [301, 72, 3]]) {
-      const bx = rx + treeSway;
+    for (const [idx, [rx, ry]] of farmFestivalRibbons.entries()) {
       const sw = Math.round(Math.sin(t * 3.2 + idx) * 0.7);
-      rect(g, bx + sw, ry, 2, 5, idx % 2 ? festInk.D : festInk.U);
-      px(g, bx + sw, ry, festInk.y);
+      townPixelLine(g, rx, ry, rx + sw, ry + 2, festInk.g);
+      rect(g, rx + sw, ry + 2, 2, 5, idx % 2 ? festInk.D : festInk.U);
+      px(g, rx + sw, ry + 2, festInk.y);
     }
   }
 
@@ -1162,12 +1370,25 @@ function drawFarmFestivalDecor(g, t, dn) {
   }
 }
 
-/* ---------- 7 大节日冷暖多色夜晚破暗与衰减光晕 ---------- */
+/* ---------- 节日夜景光晕 ---------- */
 function getFestivalLanternLights(t) {
   const fest = activeSceneFestival();
   if (fest === 'none') return [];
-  const treeSway = Math.round((fx?.farm?.wind || 0) * 2);
+  if (scene.id !== 'farm') {
+    return typeof getSceneFestivalLights === 'function' ? getSceneFestivalLights(scene.id, fest, t) : [];
+  }
   const b = festivalState.burstT > 0 ? 1.22 : 1.0;
+  const branchLight = (i, colors, r = 16, dy = 5) => {
+    const [x, y] = farmFestivalBoughs[i];
+    return { x: Math.round(x + farmFestivalLanternSway(t, i)), y: y + dy, r, punchR: r + 4, coreR: 5, big: false, ...colors };
+  };
+
+  if (fest === 'newyear') {
+    const { x, y } = farmCalendarFestivalProps.newyear;
+    const silver = { core: '233,245,255', inner: '162,211,247', mid: '107,158,226', outer: '75,110,188' };
+    return [23, 55, 79].map(x => ({ x, y: 58, r: 13, punchR: 16, coreR: 3, big: false, ...silver })).concat(
+      { x, y: y - 17, r: 15 * b, punchR: 18 * b, coreR: 4, big: false, ...silver });
+  }
 
   if (fest === 'spring') {
     const col = { core: '255,240,190', inner: '255,166,112', mid: '238,92,74', outer: '196,48,52' };
@@ -1175,18 +1396,14 @@ function getFestivalLanternLights(t) {
       { x: 18, y: 59, r: 22, punchR: 28, coreR: 7, big: true, ...col },
       { x: 82, y: 59, r: 22, punchR: 28, coreR: 7, big: true, ...col },
       { x: 123, y: 117, r: 15, punchR: 19, coreR: 4.5, big: false, ...col },
-      { x: 267 + treeSway, y: 71, r: 16, punchR: 20, coreR: 5, big: false, ...col },
-      { x: 278 + treeSway, y: 57, r: 16, punchR: 20, coreR: 5, big: false, ...col },
-      { x: 295 + treeSway, y: 62, r: 16, punchR: 20, coreR: 5, big: false, ...col },
-      { x: 306 + treeSway, y: 72, r: 16, punchR: 20, coreR: 5, big: false, ...col },
+      ...farmFestivalBoughs.map((_, i) => branchLight(i, col)),
     ];
   }
   if (fest === 'christmas') {
     const gold = { core: '255,250,214', inner: '255,222,138', mid: '246,174,82', outer: '216,118,46' };
     const red = { core: '255,234,196', inner: '255,152,118', mid: '234,88,82', outer: '188,48,56' };
     return [
-      { x: 287 + treeSway, y: 24, r: 26 * b, punchR: 32 * b, coreR: 8 * b, big: true, ...gold },
-      { x: 284 + treeSway, y: 52, r: 24 * b, punchR: 30 * b, coreR: 6 * b, big: false, ...gold },
+      ...farmChristmasTrees.map(([x, y, h]) => ({ x, y: y - h + 6, r: 16 * b, punchR: 20 * b, coreR: 4 * b, big: false, ...gold })),
       { x: 26, y: 55, r: 18 * b, punchR: 22, coreR: 5, big: false, ...red },
       { x: 54, y: 55, r: 18 * b, punchR: 22, coreR: 5, big: false, ...gold },
       { x: 80, y: 55, r: 18 * b, punchR: 22, coreR: 5, big: false, ...red },
@@ -1199,10 +1416,10 @@ function getFestivalLanternLights(t) {
       { x: 69, y: 92, r: 24 * b, punchR: 30 * b, coreR: 7.5 * b, big: true, ...org },
       { x: 39, y: 93, r: 17, punchR: 22, coreR: 5, big: false, ...org },
       { x: 122, y: 112, r: 15, punchR: 19, coreR: 4.5, big: false, ...org },
-      { x: 279 + treeSway, y: 57, r: 18, punchR: 23, coreR: 5.5, big: false, ...org },
+      branchLight(1, org, 18),
       { x: 274, y: 102, r: 17, punchR: 22, coreR: 5, big: false, ...vio },
       { x: 297, y: 102, r: 17, punchR: 22, coreR: 5, big: false, ...vio },
-      { x: 296 + treeSway, y: 59, r: 16, punchR: 20, coreR: 4.5, big: false, ...vio },
+      branchLight(2, vio, 16, 7),
     ];
   }
   if (fest === 'midautumn') {
@@ -1211,10 +1428,8 @@ function getFestivalLanternLights(t) {
       { x: 18, y: 59, r: 22, punchR: 28, coreR: 7, big: true, ...moon },
       { x: 82, y: 59, r: 22, punchR: 28, coreR: 7, big: true, ...moon },
       { x: 123, y: 117, r: 15, punchR: 19, coreR: 4.5, big: false, ...moon },
-      { x: 267 + treeSway, y: 71, r: 17, punchR: 21, coreR: 5, big: false, ...moon },
-      { x: 278 + treeSway, y: 57, r: 17, punchR: 21, coreR: 5, big: false, ...moon },
-      { x: 295 + treeSway, y: 62, r: 17, punchR: 21, coreR: 5, big: false, ...moon },
-      { x: 306 + treeSway, y: 72, r: 17, punchR: 21, coreR: 5, big: false, ...moon },
+      { x: 36, y: 94, r: 14, punchR: 18, coreR: 4, big: false, ...moon },
+      ...farmFestivalBoughs.map((_, i) => branchLight(i, moon, 17)),
     ];
   }
   if (fest === 'lantern') {
@@ -1227,18 +1442,13 @@ function getFestivalLanternLights(t) {
       { x: 62, y: 59, r: 15, punchR: 19, coreR: 4.5, big: false, ...cyan },
       { x: 82, y: 59, r: 21, punchR: 26, coreR: 6.5, big: true, ...gold },
       { x: 123, y: 117, r: 15, punchR: 19, coreR: 4.5, big: false, ...pink },
-      { x: 267 + treeSway, y: 71, r: 16, punchR: 20, coreR: 5, big: false, ...pink },
-      { x: 278 + treeSway, y: 57, r: 16, punchR: 20, coreR: 5, big: false, ...gold },
-      { x: 295 + treeSway, y: 62, r: 16, punchR: 20, coreR: 5, big: false, ...cyan },
-      { x: 306 + treeSway, y: 72, r: 16, punchR: 20, coreR: 5, big: false, ...pink },
+      { x: farmRiddleStand.x, y: farmRiddleStand.y - 16, r: 11, punchR: 13, coreR: 2.5, big: false, ...gold },
+      ...[pink, gold, cyan, pink].map((color, i) => branchLight(i, color)),
     ];
   }
   if (fest === 'dragonboat') {
     const jade = { core: '236,255,232', inner: '154,232,148', mid: '88,186,104', outer: '48,128,72' };
-    return [
-      { x: 278 + treeSway, y: 57, r: 17, punchR: 22, coreR: 5, big: false, ...jade },
-      { x: 296 + treeSway, y: 62, r: 17, punchR: 22, coreR: 5, big: false, ...jade },
-    ];
+    return [1, 3].map(i => branchLight(i, jade, 14));
   }
   if (fest === 'qixi') {
     const lav = { core: '246,238,255', inner: '198,162,255', mid: '146,104,226', outer: '94,62,178' };
@@ -1246,10 +1456,7 @@ function getFestivalLanternLights(t) {
     return [
       { x: 28, y: 55, r: 17 * b, punchR: 22, coreR: 5, big: false, ...rose },
       { x: 74, y: 55, r: 17 * b, punchR: 22, coreR: 5, big: false, ...lav },
-      { x: 267 + treeSway, y: 71, r: 17 * b, punchR: 22, coreR: 5, big: false, ...rose },
-      { x: 278 + treeSway, y: 57, r: 17 * b, punchR: 22, coreR: 5, big: false, ...lav },
-      { x: 295 + treeSway, y: 62, r: 17 * b, punchR: 22, coreR: 5, big: false, ...rose },
-      { x: 306 + treeSway, y: 72, r: 17 * b, punchR: 22, coreR: 5, big: false, ...lav },
+      ...[rose, lav, rose, lav].map((color, i) => branchLight(i, color, 17 * b)),
     ];
   }
   return [];

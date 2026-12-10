@@ -192,7 +192,7 @@ function drawDeepFrames(g) {
   }
 }
 
-function drawDeepConsole(g,level=0,t=0,patrolling=false) {
+function drawDeepConsole(g,level=0,t=0,patrolling=false,fest='none') {
   const c=PAL;
   const [padX,padY]=deepRecordPad;
   bambooPolygon(g,[[250,117],[261,123],[261,144],[250,139]],c.deepHull);
@@ -218,6 +218,7 @@ function drawDeepConsole(g,level=0,t=0,patrolling=false) {
   bambooPolygon(g,[[259,95],[285,94],[290,96],[290,113],[263,116],[258,113]],c.deepHull);
   bambooPolygon(g,[[259,95],[285,94],[287,96],[286,112],[262,114],[259,112]],c.deepBeam);
   const screenY=x=>99-Math.floor((x-263)/9);
+  const holiday=sceneFestivalColors[fest];
   for(let x=262;x<=284;x++){
     const y=screenY(x);
     rect(g,x,y,1,11,c.deepVoid);
@@ -225,7 +226,16 @@ function drawDeepConsole(g,level=0,t=0,patrolling=false) {
     if(x%6===0)rect(g,x,y+1,1,8,c.deepReef);
     if(x<264||x>282)continue;
     const hum=level*(Math.sin(x*.85-t*4)*1.5+Math.sin(x*1.74-t*2.4));
-    px(g,x,y+5+Math.round(hum),level>.16?c.deepLampCool:c.deepKelp);
+    px(g,x,y+5+Math.round(hum),holiday?holiday[0]:level>.16?c.deepLampCool:c.deepKelp);
+  }
+  if(holiday){
+    const [ink,dark,lit]=holiday;
+    const sweep=263+Math.floor(t*8)%20;
+    rect(g,sweep,screenY(sweep)+1,1,8,ink);
+    rect(g,265,101,9,7,c.deepVoid);
+    sceneFestivalMark(g,269,104,fest,1,lit);
+    rect(g,277,100,5,2,dark);
+    px(g,277,100,lit);
   }
   px(g,261,112,c.deepTrim);px(g,285,109,c.deepTrim);
   rect(g,padX-4,padY-2,8,4,c.deepHull);
@@ -439,7 +449,7 @@ const DEEP_TUNNEL={
     drawDeepSampleRack(g,action!=='deep-inspect-sample'||u<.23||u>=.88);
     drawDeepValve(g,e.valve);
     drawDeepDivingCabinet(g,action!=='deep-try-torch'||u<.19||u>=.93);
-    drawDeepConsole(g,Math.max(byId.sonar.vis*.6,smooth01((5+e.jellyAt-t)/1.2)),t,!!drone);
+    drawDeepConsole(g,Math.max(byId.sonar.vis*.6,smooth01((5+e.jellyAt-t)/1.2)),t,!!drone,activeSceneFestival('deep'));
     drawDeepGuide(g,e.guidePage,turning);
     drawDeepCableCart(g,action==='deep-coil-cable'?deepCableWork(u)*TAU*3:0);
     drawDeepHullLights(g,byId.light.vis);

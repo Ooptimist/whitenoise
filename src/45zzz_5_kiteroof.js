@@ -36,6 +36,8 @@ function roofKiteAt(e,x,y) {
 
 function drawRoofKite(g,x,y,size,tilt,color,kind,t) {
   const c=PAL,cos=Math.cos(tilt),sin=Math.sin(tilt);
+  const fest=activeSceneFestival('kiteroof');
+  const [fabric,shade,trim]=sceneFestivalColors[fest]??[c[color],c.kiteCanvas,c.kiteGold];
   const p=(dx,dy)=>[x+(dx*cos-dy*sin)*size,y+(dx*sin+dy*cos)*size];
   const tile=(points,ink)=>bambooPolygon(g,points.map(([a,b])=>p(a,b)),ink);
   let next=p(0,8);
@@ -43,24 +45,25 @@ function drawRoofKite(g,x,y,size,tilt,color,kind,t) {
     const tangent=Math.sin(t*2-i*.75)*i*.63;
     const [xx,yy]=p(tangent,8+i*2.3);
     townPixelLine(g,...next,xx,yy,c.kiteWire);
-    if(i%3===0)tile([[tangent,7+i*2.3],[tangent+3,8+i*2.3],[tangent-2,10+i*2.3]],c[color]);
+    if(i%3===0)tile([[tangent,7+i*2.3],[tangent+3,8+i*2.3],[tangent-2,10+i*2.3]],fabric);
     next=[xx,yy];
   }
   if(kind===1){
     tile([[0,-7],[9,-7],[8,-1],[5,7],[0,4],[-5,7],[-8,-1],[-9,-7]],c.kiteDark);
-    tile([[0,-6],[8,-6],[6,0],[5,5],[0,3]],c[color]);
-    tile([[0,-6],[-8,-6],[-6,0],[-5,5],[0,3]],c.kiteCanvas);
+    tile([[0,-6],[8,-6],[6,0],[5,5],[0,3]],fabric);
+    tile([[0,-6],[-8,-6],[-6,0],[-5,5],[0,3]],shade);
     townPixelLine(g,...p(-8,-5),...p(8,-5),c.kiteDark);
   }else{
     tile([[0,-10],[8,-1],[0,9],[-8,-1]],c.kiteDark);
-    tile([[0,-9],[7,-1],[0,-1]],c[color]);tile([[7,-1],[0,8],[0,-1]],c.kiteCanvas);
-    tile([[0,8],[-7,-1],[0,-1]],c[color]);tile([[0,-1],[-7,-1],[0,-9]],c.kiteGold);
+    tile([[0,-9],[7,-1],[0,-1]],fabric);tile([[7,-1],[0,8],[0,-1]],shade);
+    tile([[0,8],[-7,-1],[0,-1]],fabric);tile([[0,-1],[-7,-1],[0,-9]],trim);
   }
   townPixelLine(g,...p(0,-7),...p(0,6),c.kiteDark);
   if(size>.55){
     townPixelLine(g,...p(-4,-3),...p(-1,-6),c.kiteWire);
     const [u,v]=p(1,-1);
     if(kind)px(g,u,v,c.kiteStucco);
+    if(fest!=='none')townPixelLine(g,...p(1,2),...p(5,0),trim);
   }
 }
 
