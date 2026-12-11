@@ -71,7 +71,8 @@ const AE = {
     const stops = [];
     const group = recordingGroup(def);
     const usesRadioTuning = def.bed?.includes('cabinRadio');
-    const beds = group && !usesRadioTuning ? [createRecordingBed(gain, stops, group)]
+    const hasRecording = group && (!group.synthetic || group.selected !== 'default');
+    const beds = hasRecording && !usesRadioTuning ? [createRecordingBed(gain, stops, group)]
       : (def.bed || []).map(b => BEDS[b](gain, stops, def));
     const acc = (def.accents || [])
       .filter(a => def.recording?.oneShot !== false || def.spots || a.recording || a.keepAnimation)

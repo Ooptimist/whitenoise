@@ -974,19 +974,23 @@ function drawFarmZongziPlate(g, x, y) {
 
 function drawFarmDragonBoat(g) {
   const x = 190, y = 109;
-  rect(g, x - 6, y - 2, 13, 2, festInk.k);
-  rect(g, x - 8, y - 4, 17, 2, festInk.p);
-  rect(g, x - 9, y - 7, 19, 3, festInk.o);
-  rect(g, x - 10, y - 8, 21, 2, festInk.r);
-  rect(g, x - 8, y - 7, 17, 1, festInk.G);
-  for (const dx of [-6, -2, 2, 6]) townPixelLine(g, x + dx, y - 10, x + dx - 2, y - 5, festInk.y);
-  rect(g, x + 8, y - 13, 3, 6, festInk.e);
-  rect(g, x + 8, y - 14, 5, 3, festInk.v);
-  rect(g, x + 10, y - 12, 4, 2, festInk.G);
-  px(g, x + 10, y - 13, festInk.o);
-  px(g, x + 9, y - 15, festInk.y);
-  townPixelLine(g, x - 10, y - 8, x - 13, y - 11, festInk.e);
-  px(g, x - 13, y - 12, festInk.V);
+  farmOval(g, x, y, 11, 2, PAL.u);
+  // 暖木支架
+  rect(g, x - 6, y - 2, 2, 2, '#5a3a2d');
+  rect(g, x + 5, y - 2, 2, 2, '#5a3a2d');
+  rect(g, x - 7, y - 3, 15, 1, '#7c533e');
+  // 柔和朱漆与鎏金船身（无生硬粗黑框）
+  rect(g, x - 9, y - 6, 19, 3, '#5c312b');
+  rect(g, x - 10, y - 7, 21, 2, '#a8423b');
+  rect(g, x - 8, y - 6, 17, 1, '#d2a85a');
+  for (const dx of [-6, -2, 2, 6]) townPixelLine(g, x + dx, y - 8, x + dx - 1, y - 4, '#d8c28e');
+  // 细巧青玉龙头与翘尾
+  rect(g, x + 8, y - 11, 3, 5, '#3f6d52');
+  rect(g, x + 9, y - 12, 3, 3, '#6c9c6b');
+  px(g, x + 11, y - 11, '#d2a85a');
+  px(g, x + 10, y - 13, '#e5c97a');
+  townPixelLine(g, x - 10, y - 7, x - 13, y - 10, '#3f6d52');
+  px(g, x - 13, y - 11, '#84b07e');
 }
 
 function drawFarmChristmasTree(g, x, y, h, t, lit) {

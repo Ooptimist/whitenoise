@@ -25,6 +25,8 @@
 </head>
 <body>
 <svg class="icon-library" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16m-10-3h4m-8 3 1 13h10l1-13m-8 4v5m4-5v5"/></symbol>
+  <symbol id="i-photo" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="16" cy="9" r="1.5"/><path d="m4 17 5-5 4 4 3-2 4 4"/></symbol>
   <symbol id="i-farm" viewBox="0 0 24 24"><path d="m3 11 9-7 9 7M5 10v10h14V10m-9 10v-6h4v6"/></symbol>
   <symbol id="i-town" viewBox="0 0 24 24"><path d="M3 20h18M5 20V9l6-4v15m2 0V8h6v12M8 10v1m0 3v1m8-4v1m0 3v1"/></symbol>
   <symbol id="i-camp" viewBox="0 0 24 24"><path d="m3 19 9-14 9 14H3Zm5 0 4-6 4 6m-4-6V5"/></symbol>
@@ -134,7 +136,7 @@
         <button class="bar-button" id="mute" type="button" aria-label="静音" aria-pressed="false" title="静音">
           <svg class="icon" aria-hidden="true"><use id="muteIcon" href="#i-speaker"/></svg>
         </button>
-        <input type="range" id="vol" min="0" max="100" value="80" aria-label="总音量">
+        <input type="range" id="vol" class="master-volume-slider" min="0" max="100" value="80" aria-label="总音量">
         <span id="volValue" aria-hidden="true">80%</span>
       </div>
       <button class="bar-button" id="themeButton" type="button" popovertarget="themePopover"
@@ -453,6 +455,10 @@
       <svg class="icon" aria-hidden="true"><use href="#i-sliders"/></svg>
       <span>3D参数</span>
     </button>
+    <button id="wallpaperToggle" type="button" hidden aria-pressed="false" title="把当前场景放到 Windows 桌面图标后方，从托盘返回应用">
+      <svg class="icon" aria-hidden="true"><use href="#i-photo"/></svg>
+      <span>设为动态壁纸</span>
+    </button>
     <button id="immersiveToggle" type="button" aria-pressed="false" aria-label="进入沉浸模式" title="进入沉浸模式">
       <svg class="icon" aria-hidden="true"><use id="immersiveIcon" href="#i-expand"/></svg>
       <span id="immersiveLabel">沉浸</span>
@@ -513,7 +519,7 @@
       <span>拖拽旋转 · 点击地面唤宠</span>
     </div>
   </aside>
-  <div id="toyDock" role="group" aria-label="右下角快捷轻互动">
+  <div id="toyDock" role="group" aria-label="右下角快捷控制">
     <div id="decorTray" hidden>
       <div class="decor-tray-head">
         <span class="decor-tray-title">小摆件 <small id="decorTrayCount">0/12</small></span>
@@ -529,6 +535,21 @@
     </div>
     <div id="toyTray" hidden></div>
     <div class="toy-dock-bar">
+      <div class="dock-volume-control">
+        <div class="toy-capsule-row dock-volume-trigger">
+          <button id="dockMute" type="button" aria-label="静音" aria-pressed="false" title="静音">
+            <svg class="icon" aria-hidden="true"><use href="#i-speaker"/></svg>
+          </button>
+        </div>
+        <div class="dock-volume-flyout">
+          <div class="toy-capsule-row dock-volume-panel">
+            <output id="dockVolumeValue" for="dockVolume" aria-hidden="true">80%</output>
+            <div class="dock-volume-track">
+              <input type="range" id="dockVolume" class="master-volume-slider" min="0" max="100" value="80" aria-label="快捷总音量" aria-orientation="vertical">
+            </div>
+          </div>
+        </div>
+      </div>
       <div class="toy-capsule-row decor-capsule-row">
         <button id="decorDockToggle" type="button" aria-expanded="false" aria-controls="decorTray" title="展开 24 种可放到场景里的宠物互动小摆件（含 13 款发光摆件）">
           <svg class="icon" aria-hidden="true"><use id="decorDockIcon" href="#i-decor"/></svg>
@@ -548,6 +569,37 @@
   </div>
 </div>
 <div id="uiTooltip" role="tooltip" popover="manual" aria-hidden="true"></div>
+<dialog id="recordingUploadDialog" class="recording-dialog" aria-labelledby="recordingUploadTitle">
+  <form method="dialog" novalidate>
+    <h2 id="recordingUploadTitle">上传录音</h2>
+    <p class="recording-dialog-hint">添加到「<span id="recordingUploadSource"></span>」，保存在此设备。</p>
+    <fieldset>
+      <label for="recordingFile">音频文件</label>
+      <input id="recordingFile" type="file" accept=".mp3,.wav,.m4a,.flac,.ogg,.opus" aria-describedby="recordingFormats" required autofocus>
+      <p id="recordingFormats" class="recording-dialog-hint">MP3、WAV、M4A、FLAC、OGG、OPUS<br>单段最多 32 MB，时长 10 分钟以内</p>
+      <label for="recordingName">声音名称</label>
+      <input id="recordingName" type="text" maxlength="40" placeholder="例如 窗边的雨" autocomplete="off" required>
+      <p class="recording-error" role="alert"></p>
+      <div class="recording-dialog-actions">
+        <button type="button" data-cancel>取消</button>
+        <button type="submit" class="recording-primary" data-busy-label="正在校验并保存…">上传</button>
+      </div>
+    </fieldset>
+  </form>
+</dialog>
+<dialog id="recordingDeleteDialog" class="recording-dialog" aria-labelledby="recordingDeleteTitle">
+  <form method="dialog">
+    <h2 id="recordingDeleteTitle">删除这段录音？</h2>
+    <p>「<strong id="recordingDeleteName"></strong>」将从录音列表移除。</p>
+    <fieldset>
+      <p class="recording-error" role="alert"></p>
+      <div class="recording-dialog-actions">
+        <button type="button" data-cancel autofocus>取消</button>
+        <button type="submit" class="recording-delete-confirm" data-busy-label="正在删除…">确认删除</button>
+      </div>
+    </fieldset>
+  </form>
+</dialog>
 <dialog id="appUpdateDialog" aria-labelledby="appUpdateTitle">
   <h2 id="appUpdateTitle">软件更新</h2>
   <p id="appUpdateVersion" class="update-muted"></p>

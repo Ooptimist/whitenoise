@@ -416,7 +416,8 @@ function loadScene(id) {
   scene.sources.forEach(d => { if (!d.ambient) d.reach = computeReach(d); });
   const sceneRecordings = sceneRecordingGroups[id];
   items = scene.sources.map(sourceDef => {
-    const recording = sceneRecordings?.[sourceDef.id];
+    const recording = sceneRecordings?.[sourceDef.id] ||
+      (id === 'desert' && !recordingGroup(sourceDef) ? defaultRecordingGroup(sourceDef) : null);
     const def = recording ? { ...sourceDef, recording }
       : scene.movingSources?.includes(sourceDef.id) ? { ...sourceDef } : sourceDef;
     return {
@@ -555,7 +556,7 @@ function buildMixer() {
     const toggle = b.querySelector('.source-toggle'), pin = b.querySelector('.pin');
     const panMeter = b.querySelector('.pan-meter');
     const group = recordingGroup(it.def);
-    if (group || scene.id === 'desert') toggle.after(...buildRecordingPicker(it, group));
+    if (group) toggle.after(...buildRecordingPicker(it, group));
     toggle.addEventListener('click', () => setItemOn(it, !it.on));
     pin.addEventListener('click', () => { it.pinned = !it.pinned; syncItem(it); });
     const proximity = b.querySelector('.proximity');
@@ -1714,6 +1715,10 @@ function render() {
     for (const prop of farmFestivalGroundProps[festival] || []) list.push({ y: prop.y, festivalProp: prop });
     const calendarProp = farmCalendarFestivalProps[festival];
     if (calendarProp) list.push({ y: calendarProp.y, festivalProp: calendarProp });
+  } else if (typeof getSceneFestivalGroundProps === 'function') {
+    for (const prop of getSceneFestivalGroundProps(scene.id, festival, time, dn, fx)) {
+      list.push({ y: prop.y, festivalProp: prop });
+    }
   }
   for (const animal of fx.animals) {
     if (animal.home.layer !== 'window') list.push({ y: animal.kind.pose(animal, fx).y, animal });
@@ -1756,7 +1761,7 @@ function render() {
       continue;
     }
     if (e.walker) { drawTownWalker(ctx, scene, e.walker); continue; }
-    if (e.festivalProp) { e.festivalProp.draw(ctx, time, dn.lit); continue; }
+    if (e.festivalProp) { e.festivalProp.draw(ctx, time, dn ? dn.lit : (scene.night > 0.2 ? 0.75 : 0.4)); continue; }
     if (e.tr) { drawToyTreat(ctx, e.tr); continue; }
     if (e.ball) { drawToyBall(ctx, e.ball); continue; }
     if (e.decor) { drawDecorItem(ctx, e.decor, e.part, time); continue; }
@@ -1866,7 +1871,8 @@ function render() {
 
 /* ---------- 主循环与启动 ---------- */
 let last = performance.now(), frames = 0, frameId = 0, backgroundTimer = 0;
-const playbackHidden = () => document.hidden || window.__desktopMinimized === true;
+let desktopWallpaperActive = false;
+const playbackHidden = () => document.hidden || (!desktopWallpaperActive && window.__desktopMinimized === true);
 function advanceScene(elapsed, dt) {
   time += dt;
   updateClockMotion(elapsed);
@@ -1926,9 +1932,12 @@ const themePopover = document.getElementById('themePopover');
 const immersiveToggle = document.getElementById('immersiveToggle');
 const immersiveIcon = document.getElementById('immersiveIcon');
 const immersiveLabel = document.getElementById('immersiveLabel');
+const wallpaperToggle = document.getElementById('wallpaperToggle');
+const desktopWallpaperAvailable = /Windows/.test(navigator.userAgent) && typeof window.__TAURI__?.core?.invoke === 'function';
 let immersiveMode = false;
 let sidebarBeforeImmersive = true;
 let immersiveFullscreen = false;
+let desktopWallpaperBusy = false;
 
 function currentFullscreenElement() {
   return document.fullscreenElement || document.webkitFullscreenElement || null;
@@ -1979,6 +1988,7 @@ function setImmersive(on, syncFullscreen = true) {
   immersiveToggle.setAttribute('aria-label', immersiveToggle.title);
   immersiveIcon.setAttribute('href', immersiveMode ? '#i-compress' : '#i-expand');
   immersiveLabel.textContent = immersiveMode ? '退出沉浸' : '沉浸';
+  wallpaperToggle.hidden = !immersiveMode || !desktopWallpaperAvailable || desktopWallpaperActive;
   if (immersiveMode) {
     sidebarBeforeImmersive = !sidebarContent.hidden;
     setSidebarOpen(false);
@@ -1992,6 +2002,10 @@ function setImmersive(on, syncFullscreen = true) {
 
 function handleFullscreenChange() {
   const active = !!currentFullscreenElement();
+  if (desktopWallpaperBusy || desktopWallpaperActive) {
+    immersiveFullscreen = active;
+    return;
+  }
   if (active) {
     if (immersiveMode) immersiveFullscreen = true;
   } else if (immersiveFullscreen && immersiveMode) {
@@ -2001,6 +2015,36 @@ function handleFullscreenChange() {
 }
 document.addEventListener('fullscreenchange', handleFullscreenChange);
 document.addEventListener('webkitfullscreenchange', handleFullscreenChange);
+
+function syncDesktopWallpaper(active, interrupted = false) {
+  const changed = active !== desktopWallpaperActive;
+  desktopWallpaperActive = active;
+  wrap.classList.toggle('desktop-wallpaper', active);
+  wallpaperToggle.setAttribute('aria-pressed', active);
+  wallpaperToggle.hidden = !immersiveMode || !desktopWallpaperAvailable || active;
+  if (changed && !active) setImmersive(false, false);
+  if (changed) syncPlaybackVisibility();
+  if (interrupted) showToast('桌面背景层发生变化，已返回应用。');
+}
+window.addEventListener('desktopwallpaperchange', ({detail}) => syncDesktopWallpaper(detail.active, detail.interrupted));
+wallpaperToggle.addEventListener('click', async () => {
+  if (!desktopWallpaperAvailable || desktopWallpaperBusy || !immersiveMode) return;
+  desktopWallpaperBusy = true;
+  wallpaperToggle.disabled = true;
+  try {
+    if (currentFullscreenElement()) {
+      const exit = document.exitFullscreen || document.webkitExitFullscreen;
+      await exit.call(document);
+    }
+    const active = await window.__TAURI__.core.invoke('set_desktop_wallpaper', {enabled: true});
+    syncDesktopWallpaper(active);
+  } catch (error) {
+    showToast(String(error), 4800);
+  } finally {
+    desktopWallpaperBusy = false;
+    wallpaperToggle.disabled = false;
+  }
+});
 
 function selectSidebarTab(selected) {
   closeSidebarPopovers();
@@ -2018,7 +2062,7 @@ immersiveToggle.addEventListener('click', () => setImmersive(!immersiveMode));
 
 /* 沉浸模式下：左侧显现侧栏把手，右上角显现半透明退出按钮，右下角显现轻互动快捷胶囊，离开自动隐藏 */
 const EDGE_REVEAL_X = 72, EDGE_HIDE_X = 96;
-const EXIT_REVEAL_RIGHT = 160, EXIT_REVEAL_TOP = 96;
+const EXIT_REVEAL_RIGHT = desktopWallpaperAvailable ? 280 : 160, EXIT_REVEAL_TOP = 96;
 const EXIT_HIDE_RIGHT = 190, EXIT_HIDE_TOP = 120;
 const TOY_REVEAL_RIGHT = 220, TOY_REVEAL_BOTTOM = 110;
 const TOY_HIDE_RIGHT = 260, TOY_HIDE_BOTTOM = 140;
@@ -2037,7 +2081,8 @@ window.addEventListener('pointermove', e => {
   const fromBottom = window.innerHeight - e.clientY;
   if (fromRight <= EXIT_REVEAL_RIGHT && e.clientY <= EXIT_REVEAL_TOP) {
     wrap.classList.add('exit-near');
-  } else if ((fromRight > EXIT_HIDE_RIGHT || e.clientY > EXIT_HIDE_TOP) && !immersiveToggle.matches(':hover')) {
+  } else if ((fromRight > Math.max(EXIT_HIDE_RIGHT, EXIT_REVEAL_RIGHT) || e.clientY > EXIT_HIDE_TOP) &&
+      !immersiveToggle.parentElement.matches(':hover')) {
     wrap.classList.remove('exit-near');
   }
   if (fromRight <= TOY_REVEAL_RIGHT && fromBottom <= TOY_REVEAL_BOTTOM) {
@@ -2092,7 +2137,7 @@ document.getElementById('panel').addEventListener('keydown', e => {
   sidebarToggle.focus();
 });
 window.addEventListener('keydown', e => {
-  if (e.defaultPrevented || e.key !== 'Escape') return;
+  if (e.defaultPrevented || e.key !== 'Escape' || document.querySelector('dialog[open]')) return;
   if (state.decor) {
     e.preventDefault();
     setDecorMode(null);
@@ -2357,15 +2402,18 @@ function syncSeason() {
   seasonIcon.setAttribute('href', '#' + season.icon);
 }
 const volumeInput = document.getElementById('vol');
-const volumeValue = document.getElementById('volValue');
-const muteButton = document.getElementById('mute');
+const volumeInputs = [volumeInput, document.getElementById('dockVolume')];
+const volumeValues = [document.getElementById('volValue'), document.getElementById('dockVolumeValue')];
+const muteButtons = [document.getElementById('mute'), document.getElementById('dockMute')];
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
 let volumeAnimation = 0;
 function applyVolumeDisplay(value) {
-  volumeInput.value = value;
   const pct = Math.round(clamp(value, 0, 100));
-  volumeInput.style.setProperty('--vol', pct + '%');
-  if (volumeValue) volumeValue.textContent = pct + '%';
+  for (const input of volumeInputs) {
+    input.value = pct;
+    input.style.setProperty('--vol', pct + '%');
+  }
+  for (const output of volumeValues) output.textContent = pct + '%';
 }
 function syncMasterVolume(animate = false) {
   cancelAnimationFrame(volumeAnimation);
@@ -2380,24 +2428,30 @@ function syncMasterVolume(animate = false) {
     };
     volumeAnimation = requestAnimationFrame(tick);
   } else applyVolumeDisplay(target);
-  document.getElementById('muteIcon').setAttribute('href', state.muted ? '#i-muted' : '#i-speaker');
-  muteButton.title = state.muted ? '取消静音' : '静音';
-  muteButton.setAttribute('aria-pressed', state.muted);
+  for (const button of muteButtons) {
+    button.querySelector('use').setAttribute('href', state.muted ? '#i-muted' : '#i-speaker');
+    button.title = state.muted ? '取消静音' : '静音';
+    button.setAttribute('aria-pressed', state.muted);
+  }
   AE.setVolume(state.volume, state.muted);
 }
 applyVolumeDisplay(state.volume * 100);
-volumeInput.addEventListener('input', () => {
-  const volume = volumeInput.valueAsNumber / 100;
-  if (!state.muted || volume > 0) {
-    state.volume = volume;
-    state.muted = false;
-  }
-  syncMasterVolume();
-});
-muteButton.addEventListener('click', () => {
-  state.muted = !state.muted;
-  syncMasterVolume(true);
-});
+for (const input of volumeInputs) {
+  input.addEventListener('input', () => {
+    const volume = input.valueAsNumber / 100;
+    if (!state.muted || volume > 0) {
+      state.volume = volume;
+      state.muted = false;
+    }
+    syncMasterVolume();
+  });
+}
+for (const button of muteButtons) {
+  button.addEventListener('click', () => {
+    state.muted = !state.muted;
+    syncMasterVolume(true);
+  });
+}
 const systemTheme = matchMedia('(prefers-color-scheme: dark)');
 const themeButtons = document.querySelectorAll('#themeModes button');
 let lastDesktopThemeMode = null;
@@ -2807,12 +2861,7 @@ function applyRecipe(recipe, label) {
     for (const it of items) {
       const targetTrack = recipe.tracks[it.def.id];
       const group = targetTrack && recordingGroup(it.def);
-      if (group && group.tracks.some(t => t.id === targetTrack) && group.selected !== targetTrack) {
-        group.selected = targetTrack;
-        try { localStorage.setItem(group.storageKey, group.selected); } catch (e) { /* 忽略 */ }
-        it.src?.beds.forEach(bed => bed.select?.(group.selected));
-        tracksChanged = true;
-      }
+      if (group && selectRecordingTrack(group, targetTrack)) tracksChanged = true;
     }
   }
   if (tracksChanged) buildMixer();
@@ -3205,12 +3254,15 @@ if (window.Farm3D && view3dCanvas) {
   });
 }
 
+const userRecordingsReady = loadUserRecordings();
 loadScene(SCENES.some(s => s.id === location.hash.slice(1)) ? location.hash.slice(1) : 'farm');
 {
   const recipeParam = new URLSearchParams(location.search).get('recipe');
   if (recipeParam) {
     const decoded = decodeRecipeCode(recipeParam);
-    if (decoded) applyRecipe(decoded, '分享配方');
+    if (decoded && Object.values(decoded.tracks ?? {}).some(id => id.startsWith('user-audio-'))) {
+      userRecordingsReady.then(() => applyRecipe(decoded, '分享配方'));
+    } else if (decoded) applyRecipe(decoded, '分享配方');
   }
 }
 if (location.search.includes('nogate')) {

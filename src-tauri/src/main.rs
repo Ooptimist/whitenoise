@@ -3,6 +3,16 @@
 use tauri::Manager;
 mod updater;
 mod delta;
+#[cfg(windows)]
+mod wallpaper;
+#[cfg(windows)]
+use wallpaper::set_desktop_wallpaper;
+
+#[cfg(not(windows))]
+#[tauri::command]
+fn set_desktop_wallpaper() -> Result<bool, String> {
+    Err("动态壁纸仅支持 Windows 版".into())
+}
 
 #[tauri::command]
 fn set_window_theme(window: tauri::WebviewWindow, mode: String) -> Result<String, String> {
@@ -20,13 +30,14 @@ fn set_window_theme(window: tauri::WebviewWindow, mode: String) -> Result<String
 }
 
 fn main() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(updater::UpdateState::default())
         .invoke_handler(tauri::generate_handler![
             set_window_theme,
             updater::app_version, updater::check_app_update,
-            updater::download_app_update, updater::install_app_update
+            updater::download_app_update, updater::install_app_update,
+            set_desktop_wallpaper
         ])
         .on_window_event(|window, event| {
             // WebView2 的 document.hidden 不一定随原生窗口最小化改变。
@@ -59,7 +70,17 @@ fn main() {
                 .header("Content-Type", if name.ends_with(".m4a") { "audio/mp4" } else { "audio/mpeg" })
                 .body(bytes.unwrap_or_default())
                 .unwrap()
-        })
+        });
+    #[cfg(windows)]
+    let builder = builder
+        .manage(wallpaper::WallpaperState::default())
+        .setup(|app| {
+            if let Err(error) = wallpaper::setup(app) {
+                eprintln!("动态壁纸托盘初始化失败：{error}");
+            }
+            Ok(())
+        });
+    builder
         .run(tauri::generate_context!())
         .expect("无法启动像素白噪音");
 }

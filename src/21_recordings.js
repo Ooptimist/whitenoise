@@ -410,6 +410,22 @@ function createRecordingGroup(id, name, gains = [1, 1, 1, 1], descriptions = [],
   return { id, name, filePrefix, tracks, storageKey, selected };
 }
 
+const defaultRecordingGroups = new Map();
+
+function defaultRecordingGroup(def) {
+  const id = `default-${def.id}`;
+  if (defaultRecordingGroups.has(id)) return defaultRecordingGroups.get(id);
+  const name = `${def.name} 01`;
+  const group = {
+    id, name: def.name, storageKey: `wn-${id}`, selected: 'default', synthetic: true,
+    oneShot: !def.bed?.length,
+    tracks: [{ id: 'default', name, description: '默认音效', label: `${name} · 默认音效` }],
+  };
+  defaultRecordingGroups.set(id, group);
+  restoreUserRecordingGroup(group);
+  return group;
+}
+
 function recordingGroup(def) {
   if (def.recording) return def.recording;
   if (def.id === 'rain') return recordingGroups.rain;
@@ -420,29 +436,58 @@ function recordingGroup(def) {
 
 function loadRecordingBuffer(context, id, asset = recordings[id]) {
   if (!recordingBuffers.has(id)) {
-    const decoding = decodeEmbeddedAudio(context, asset).then(buffer => {
-      const bytes = buffer.length * buffer.numberOfChannels * 4;
-      recordingBufferSizes.set(id, bytes);
-      recordingCacheBytes += bytes;
-      // 只移除缓存引用；正在播放的 AudioBufferSource 仍持有自己的 buffer。
-      for (const key of recordingBuffers.keys()) {
-        if (recordingCacheBytes <= RECORDING_CACHE_LIMIT) break;
-        if (!recordingBufferSizes.has(key)) continue; // 正在解码的请求继续合并。
-        recordingCacheBytes -= recordingBufferSizes.get(key);
-        recordingBufferSizes.delete(key);
-        recordingBuffers.delete(key);
-      }
-      return buffer;
-    }).catch(error => {
-      if (recordingBuffers.get(id) === decoding) recordingBuffers.delete(id);
-      throw error;
-    });
-    recordingBuffers.set(id, decoding);
+    const file = userRecordingFiles.get(id);
+    return cacheRecordingBuffer(id, file
+      ? file.arrayBuffer().then(bytes => context.decodeAudioData(bytes))
+      : decodeEmbeddedAudio(context, asset));
   }
   const decoding = recordingBuffers.get(id);
   recordingBuffers.delete(id);
   recordingBuffers.set(id, decoding);
   return decoding;
+}
+
+function evictRecordingBuffer(id) {
+  recordingCacheBytes -= recordingBufferSizes.get(id) ?? 0;
+  recordingBufferSizes.delete(id);
+  recordingBuffers.delete(id);
+}
+
+function cacheRecordingBuffer(id, pending) {
+  const decoding = pending.then(buffer => {
+    if (recordingBuffers.get(id) !== decoding) return buffer;
+    const bytes = buffer.length * buffer.numberOfChannels * 4;
+    recordingBufferSizes.set(id, bytes);
+    recordingCacheBytes += bytes;
+    // 播放中的声源保留自己的 buffer，正在解码的请求继续合并。
+    for (const key of recordingBuffers.keys()) {
+      if (recordingCacheBytes <= RECORDING_CACHE_LIMIT) break;
+      if (recordingBufferSizes.has(key)) evictRecordingBuffer(key);
+    }
+    return buffer;
+  }).catch(error => {
+    if (recordingBuffers.get(id) === decoding) evictRecordingBuffer(id);
+    throw error;
+  });
+  recordingBuffers.set(id, decoding);
+  return decoding;
+}
+
+function selectRecordingTrack(group, id, persist = true) {
+  if (id === group.selected || !group.tracks.some(track => track.id === id)) return false;
+  const wasSyntheticDefault = group.synthetic && group.selected === 'default';
+  group.selected = id;
+  if (persist) {
+    try { localStorage.setItem(group.storageKey, id); } catch (error) { /* 忽略 */ }
+  }
+  for (const item of items) {
+    if (!item.src || recordingGroup(item.def) !== group) continue;
+    if (group.synthetic && (id === 'default' || wasSyntheticDefault)) {
+      AE.destroySource(item.src);
+      item.src = AE.createSource(item.def);
+    } else item.src.beds.forEach(bed => bed.select?.(id));
+  }
+  return true;
 }
 
 function createRecordedAccent(out, stops, group) {
@@ -452,7 +497,7 @@ function createRecordedAccent(out, stops, group) {
   function select(id) {
     if (disposed || buffers.has(id)) return;
     loadRecordingBuffer(context, id).then(buffer => {
-      if (!disposed) buffers.set(id, buffer);
+      if (!disposed && group.tracks.some(track => track.id === id)) buffers.set(id, buffer);
     }).catch(error => console.error(`无法播放${group.name}`, error));
   }
   select(group.selected);
@@ -462,15 +507,18 @@ function createRecordedAccent(out, stops, group) {
     'train-announce'].includes(group.id);
   level.connect(panner ?? out);
   panner?.connect(out);
-  const playing = new Set();
+  const playing = new Map();
   stops.push({ stop() {
     disposed = true;
-    for (const source of playing) source.stop();
+    for (const source of playing.keys()) source.stop();
     playing.clear();
     level.disconnect();
     panner?.disconnect();
   } });
-  return { select, play(t, offset = 0) {
+  return { select, forget(id) {
+    buffers.delete(id);
+    for (const [source, trackId] of playing) if (trackId === id) source.stop();
+  }, play(t, offset = 0) {
     if (disposed) return;
     select(group.selected);
     const buffer = buffers.get(group.selected);
@@ -486,8 +534,8 @@ function createRecordedAccent(out, stops, group) {
       panner.pan.linearRampToValueAtTime(0.8, t + buffer.duration);
     }
     source.onended = () => { source.disconnect(); playing.delete(source); };
-    source.start(t, offset);
-    playing.add(source);
+    source.start(t, track.custom ? 0 : offset);
+    playing.set(source, track.id);
   } };
 }
 
@@ -530,14 +578,6 @@ function createRecordingBed(out, stops, group) {
 }
 
 function buildRecordingPicker(item, group) {
-  if (!group) {
-    const name = item.def.name;
-    const trackName = `${name} 01`;
-    group = {
-      id: `default-${item.def.id}`, name, selected: 'default',
-      tracks: [{ id: 'default', name: trackName, description: '默认音效', label: `${trackName} · 默认音效` }],
-    };
-  }
   const pickerId = `${group.id}Picker`;
   const label = `选择${group.name}`;
   const trigger = document.createElement('button');
@@ -546,7 +586,6 @@ function buildRecordingPicker(item, group) {
   trigger.textContent = '♫';
   trigger.setAttribute('aria-label', label);
   trigger.setAttribute('popovertarget', pickerId);
-  trigger.title = `${label} · ${group.tracks.find(track => track.id === group.selected).label}`;
 
   const picker = document.createElement('div');
   picker.id = pickerId;
@@ -554,6 +593,14 @@ function buildRecordingPicker(item, group) {
   picker.setAttribute('popover', 'auto');
   picker.setAttribute('role', 'group');
   picker.setAttribute('aria-label', `${group.name}版本`);
+  const tracks = document.createElement('div');
+  tracks.className = 'recording-picker-tracks';
+  const add = document.createElement('button');
+  add.type = 'button';
+  add.className = 'recording-upload';
+  add.innerHTML = '<span aria-hidden="true">＋</span> 上传录音';
+  add.addEventListener('click', () => openRecordingUpload(group, picker, add));
+  picker.append(tracks, add);
   if (CSS.supports('bottom: anchor(top)')) {
     const anchor = `--${group.id}-choice`;
     trigger.style.setProperty('anchor-name', anchor);
@@ -563,33 +610,57 @@ function buildRecordingPicker(item, group) {
       if (event.newState !== 'open') return;
       const rect = trigger.getBoundingClientRect();
       picker.style.setProperty('--recording-choice-top', `${rect.top}px`);
+      picker.style.setProperty('--recording-choice-bottom', `${rect.bottom}px`);
       picker.style.setProperty('--recording-choice-right', `${rect.right}px`);
+      picker.toggleAttribute('data-below', rect.top < Math.min(innerHeight * .45, 290) + 46 && innerHeight - rect.bottom > rect.top);
     });
   }
-  for (const track of group.tracks) {
-    const option = document.createElement('button');
-    option.type = 'button';
-    option.textContent = track.name;
-    if (track.description) {
-      const description = document.createElement('span');
-      description.className = 'recording-description';
-      description.textContent = track.description;
-      option.append(description);
-    }
-    option.setAttribute('aria-pressed', String(group.selected === track.id));
-    option.addEventListener('click', () => {
-      if (group.selected !== track.id) {
-        group.selected = track.id;
-        try { localStorage.setItem(group.storageKey, group.selected); } catch (error) { /* 忽略 */ }
-        item.src?.beds.forEach(bed => bed.select?.(group.selected));
-        picker.querySelector('[aria-pressed="true"]')?.setAttribute('aria-pressed', 'false');
-        option.setAttribute('aria-pressed', 'true');
-        trigger.title = `${label} · ${track.label}`;
+  function renderTracks() {
+    trigger.title = `${label} · ${group.tracks.find(track => track.id === group.selected).label}`;
+    tracks.replaceChildren();
+    for (const track of group.tracks) {
+      const option = document.createElement('button');
+      option.type = 'button';
+      option.className = 'recording-option';
+      option.dataset.recordingId = track.id;
+      option.textContent = track.name;
+      if (track.description) {
+        const description = document.createElement('span');
+        description.className = 'recording-description';
+        description.textContent = track.description;
+        option.append(description);
       }
-      picker.hidePopover();
-      trigger.focus();
-    });
-    picker.append(option);
+      option.setAttribute('aria-pressed', String(group.selected === track.id));
+      option.addEventListener('click', () => {
+        selectRecordingTrack(group, track.id);
+        if (track.custom) {
+          setItemOn(item, true);
+          if (group.oneShot) scheduleSourceAccents(item);
+        }
+        renderTracks();
+        picker.hidePopover();
+        trigger.focus();
+      });
+      if (!track.custom) {
+        tracks.append(option);
+        continue;
+      }
+      const row = document.createElement('div');
+      row.className = 'recording-custom-row';
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'recording-remove';
+      remove.setAttribute('aria-label', `删除 ${track.name}`);
+      remove.title = `删除 ${track.name}`;
+      remove.innerHTML = '<svg class="icon" aria-hidden="true"><use href="#i-trash"/></svg>';
+      remove.addEventListener('click', () => openRecordingDelete(group, track, picker, add));
+      row.append(option, remove);
+      tracks.append(row);
+    }
   }
+  picker.addEventListener('beforetoggle', event => {
+    if (event.newState === 'open') renderTracks();
+  });
+  renderTracks();
   return [trigger, picker];
 }
