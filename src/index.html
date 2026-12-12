@@ -192,6 +192,14 @@
           </label>
         </div>
         <div class="popover-section">
+          <span class="popover-label">数据备份与恢复</span>
+          <div class="backup-actions">
+            <button id="exportBackupBtn" class="bar-button" type="button" title="导出全部设置、收藏心情配方、场景摆件布置与自定义录音">导出备份</button>
+            <button id="importBackupBtn" class="bar-button" type="button" title="从 JSON 备份文件一键恢复全部设置、配方、摆件与录音">导入恢复</button>
+            <input id="importBackupInput" type="file" accept=".json,application/json" hidden>
+          </div>
+        </div>
+        <div class="popover-section">
           <span id="styleLabel" class="popover-label">控件风格</span>
           <div id="uiStyles" role="group" aria-labelledby="styleLabel">
             <button class="style-option" type="button" data-ui-style="pixel" aria-pressed="true">
@@ -421,6 +429,14 @@
               <button type="button" data-spatial="binaural" aria-pressed="true" title="双耳宽声场 + 远近空气衰减与轻微空间混响，推荐佩戴耳机">双耳3D</button>
             </div>
           </div>
+          <div id="toneRow">
+            <span class="spatial-label"><svg class="icon" aria-hidden="true"><use href="#i-mix"/></svg>音色润色</span>
+            <div id="toneMode" role="group" aria-label="主总线音色润色">
+              <button type="button" data-tone="natural" aria-pressed="true" title="透明原声，保留全部高频细节">原声</button>
+              <button type="button" data-tone="warm" aria-pressed="false" title="微增低频暖度并柔化尖锐齿音，适合长听">暖声</button>
+              <button type="button" data-tone="sleep" aria-pressed="false" title="护耳睡前柔音，平滑滚降 3.6kHz 以上高频，助眠不刺耳">睡前柔音</button>
+            </div>
+          </div>
           <p id="hint" popover></p>
           <div id="mixer"></div>
         </section>
@@ -627,10 +643,16 @@
   <h2 id="appUpdateTitle">软件更新</h2>
   <p id="appUpdateVersion" class="update-muted"></p>
   <p id="appUpdateStatus" role="status" aria-live="polite"></p>
+  <div id="appUpdateMeta" class="app-update-meta" hidden>
+    <span id="appUpdateSize" class="app-update-size"></span>
+    <span id="appUpdateKind" class="app-update-kind" hidden></span>
+  </div>
   <div id="appUpdateNotes" hidden></div>
   <progress id="appUpdateProgress" max="100" hidden aria-label="更新下载进度"></progress>
   <p id="appUpdateHint" class="update-muted" hidden>更新将暂停播放并重启应用，当前场景和设置会保留。</p>
   <div class="app-update-actions">
+    <button id="appUpdateCancel" class="bar-button" type="button" hidden>取消下载</button>
+    <button id="appUpdateBackground" class="bar-button" type="button" hidden>后台下载</button>
     <button id="appUpdateLater" class="bar-button" type="button">关闭</button>
     <button id="appUpdateDownload" class="bar-button" type="button" hidden>下载并更新</button>
   </div>

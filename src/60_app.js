@@ -1,9 +1,11 @@
 'use strict';
 /* ---------- 应用主体：状态、输入、主循环、界面 ---------- */
-const state = { sceneId: 'farm', volume: 0.8, muted: false, roam: true, active: 0, px: 0, py: 0, ear: { x: 160, y: 140 }, mode: 'pet', clock: 15, season: 0, clockMode: 'fixed', spatial: 'binaural', toy: null, decor: null, dn: null, pageKey: '' };
+const state = { sceneId: 'farm', volume: 0.8, muted: false, roam: true, active: 0, px: 0, py: 0, ear: { x: 160, y: 140 }, mode: 'pet', clock: 15, season: 0, clockMode: 'fixed', spatial: 'binaural', tone: 'natural', toy: null, decor: null, dn: null, pageKey: '' };
 try {
   const savedSpatial = localStorage.getItem('wn-spatial');
   if (['mono', 'stereo', 'binaural'].includes(savedSpatial)) state.spatial = savedSpatial;
+  const savedTone = localStorage.getItem('wn-tone');
+  if (['natural', 'warm', 'sleep'].includes(savedTone)) state.tone = savedTone;
   const savedClockMode = localStorage.getItem('wn-clock-mode');
   if (['fixed', 'realtime', 'flow'].includes(savedClockMode)) state.clockMode = savedClockMode;
 } catch (e) { /* 忽略 */ }
@@ -708,7 +710,7 @@ function hitTest(x, y, forHover = false) {
       if (!petForeground(p, b).some(mask => petMaskContains(mask, Math.floor(x), Math.floor(y)))) return { pet: p };
     }
   }
-  if (inside && scene !== FARM) {
+  if (inside && scene !== FARM && typeof hitSceneFestivalRiddle === 'function') {
     const riddle = hitSceneFestivalRiddle(scene.id, activeSceneFestival(), pixelX, pixelY);
     if (riddle) return { action: riddle };
   }
@@ -1258,7 +1260,9 @@ function update(dt) {
       let pan = 0;
       if (spatial !== 'mono') {
         if (d.ambient) {
-          pan = spatial === 'binaural' ? Math.sin(time * 0.19 + itemIndex * 1.7) * 0.16 : 0;
+          pan = spatial === 'binaural'
+            ? Math.sin(time * 0.19 + itemIndex * 1.7) * 0.2
+            : Math.sin(time * 0.14 + itemIndex * 1.9) * 0.09;
         } else {
           const raw = manual
             ? clamp((d.x / W - 0.5) * 1.85, -1, 1)
@@ -1721,7 +1725,10 @@ function render() {
   if(scene===CABIN||scene===GLASS_HALL)drawWeatherWindow(ctx,scene,fx,dn,time);
   drawOverlay('back');
   if (fx.farm) drawFarmFestivalDecor(ctx, time, dn);
-  else drawSceneFestivalArt(ctx, scene.id, festival, time, fx);
+  else if (festival !== 'none') {
+    if (typeof drawSceneFestivalArt === 'function') drawSceneFestivalArt(ctx, scene.id, festival, time, fx);
+    else if (typeof ensureFestivalDecorLoaded === 'function') ensureFestivalDecorLoaded();
+  }
   drawWeatherSurfaces(ctx,scene,fx,time);
   paintSceneMoment(ctx,'back');
   if (scene===POND) drawPondSeasonSnow(ctx,dn);
@@ -2021,6 +2028,15 @@ function syncPlaybackVisibility() {
   window.Farm3D?.setPaused(hidden);
   if (hidden) {
     if (fpsMode === 'audio' && scene) renderStaticFrameIfAudioOnly();
+    // 窗口最小化或藏到托盘时，回收未在当前场景使用的解码音频缓存，降低常驻内存
+    if ((window.__desktopMinimized || document.hidden) && typeof trimRecordingCache === 'function') {
+      const keep = new Set();
+      for (const it of items) {
+        const g = recordingGroup(it.def);
+        if (g?.selected) keep.add(g.selected);
+      }
+      trimRecordingCache(keep, 0);
+    }
     if (AE.ctx) backgroundTimer = setTimeout(backgroundTick, 100);
   } else {
     if (!AE.idleSuspended) AE.resume();
@@ -2445,7 +2461,8 @@ festivalPopoverEl?.addEventListener('click', e => {
   } else if (m === 'off') {
     showToast('已关闭节日装扮');
   } else if (def) {
-    const detail = fx.farm ? def.tip.split('、').slice(-2).join('、') : SCENE_FESTIVAL_ART[scene.id]?.name;
+    const detail = fx.farm ? def.tip.split('、').slice(-2).join('、')
+      : (typeof SCENE_FESTIVAL_ART === 'object' ? SCENE_FESTIVAL_ART[scene.id]?.name : '');
     showToast(`${def.icon} 已切换「${def.name}装扮」${detail ? ' · ' + detail : ''}`);
   }
 });
@@ -2827,6 +2844,131 @@ document.getElementById('enter').addEventListener('click', () => enterWorld());
   }
 }
 
+/* 用户数据一键导出备份与恢复（设置、收藏配方、场景摆件布置、自定义录音） */
+{
+  const exportBtn = document.getElementById('exportBackupBtn');
+  const importBtn = document.getElementById('importBackupBtn');
+  const importInput = document.getElementById('importBackupInput');
+  const TRANSIENT_BACKUP_KEYS = new Set([
+    'wn-update-session', 'wn-update-checked-at', 'wn-update-notice', 'wn-update-seen-version',
+  ]);
+
+  async function exportUserBackup() {
+    if (exportBtn) exportBtn.disabled = true;
+    try {
+      const storage = {};
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (!key || !key.startsWith('wn-') || TRANSIENT_BACKUP_KEYS.has(key)) continue;
+        const val = localStorage.getItem(key);
+        if (typeof val === 'string') storage[key] = val;
+      }
+      const userRecs = typeof exportAllUserRecordings === 'function' ? await exportAllUserRecordings() : [];
+      const payload = {
+        app: 'pixel-whitenoise',
+        schema: 1,
+        exportedAt: new Date().toISOString(),
+        storage,
+        recordings: userRecs,
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      const d = new Date();
+      const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+      a.href = url;
+      a.download = `pixel-whitenoise-backup-${stamp}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+      const keyCount = Object.keys(storage).length;
+      showToast(`已导出备份（${keyCount} 项设置${userRecs.length ? `、${userRecs.length} 段录音` : ''}）`, 2800);
+    } catch (err) {
+      console.warn('导出备份失败', err);
+      showToast('导出备份失败，请重试');
+    } finally {
+      if (exportBtn) exportBtn.disabled = false;
+    }
+  }
+
+  async function importUserBackup(file) {
+    if (!file) return;
+    if (importBtn) importBtn.disabled = true;
+    try {
+      const text = await file.text();
+      const data = JSON.parse(text);
+      if (!data || data.app !== 'pixel-whitenoise' || data.schema !== 1 || !data.storage || typeof data.storage !== 'object') {
+        showToast('备份文件格式无效，请选择像素白噪音导出的 JSON 文件');
+        return;
+      }
+      let restoredKeys = 0;
+      for (const [key, val] of Object.entries(data.storage)) {
+        if (!key.startsWith('wn-') || TRANSIENT_BACKUP_KEYS.has(key) || typeof val !== 'string') continue;
+        try {
+          localStorage.setItem(key, val);
+          restoredKeys++;
+        } catch (e) { /* 忽略配额限制 */ }
+      }
+      const restoredRecs = typeof importAllUserRecordings === 'function'
+        ? await importAllUserRecordings(data.recordings)
+        : 0;
+      // 实时应用恢复后的外观、帧率、音频、桌面偏好、配方与场景摆件
+      const themeVal = localStorage.getItem('wn-theme');
+      if (['dark', 'light', 'system'].includes(themeVal)) {
+        document.documentElement.dataset.themeMode = themeVal;
+        syncTheme();
+      }
+      const styleVal = localStorage.getItem('wn-ui-style');
+      if (styleVal && validUiStyles.has(styleVal)) {
+        document.documentElement.dataset.uiStyle = styleVal;
+        syncUiStyle();
+      }
+      const fpsVal = localStorage.getItem('wn-fps-mode');
+      if (['60', '30', 'audio'].includes(fpsVal)) setFpsMode(fpsVal, false);
+      const idleVal = localStorage.getItem('wn-idle-throttle');
+      if (idleVal === '0' || idleVal === '1') setIdleThrottleEnabled(idleVal === '1', false);
+      const spatialVal = localStorage.getItem('wn-spatial');
+      if (['mono', 'stereo', 'binaural'].includes(spatialVal)) setSpatialMode(spatialVal, false);
+      const toneVal = localStorage.getItem('wn-tone');
+      if (['natural', 'warm', 'sleep'].includes(toneVal)) setAudioToneMode(toneVal, false);
+      const clockVal = localStorage.getItem('wn-clock-mode');
+      if (['fixed', 'realtime', 'flow'].includes(clockVal)) setClockMode(clockVal, false);
+      const festVal = localStorage.getItem('wn-festival-mode');
+      if (festVal && typeof setFestivalMode === 'function') {
+        setFestivalMode(festVal);
+        if (typeof syncFestivalUi === 'function') syncFestivalUi();
+      }
+      const closeTrayEl = document.getElementById('closeToTrayToggle');
+      const autoEnterEl = document.getElementById('autoEnterToggle');
+      if (closeTrayEl) {
+        const closeToTray = localStorage.getItem('wn-close-to-tray') !== '0';
+        closeTrayEl.checked = closeToTray;
+        window.__TAURI__?.core?.invoke?.('set_desktop_prefs', { closeToTray }).catch?.(() => {});
+      }
+      if (autoEnterEl) autoEnterEl.checked = localStorage.getItem('wn-auto-enter') !== '0';
+      savedRecipes = loadSavedRecipes();
+      renderSavedRecipes();
+      if (scene && typeof loadSceneDecors === 'function') loadSceneDecors(scene.id);
+      if (typeof buildMixer === 'function') buildMixer();
+      showToast(`已恢复备份（${restoredKeys} 项设置${restoredRecs ? `、${restoredRecs} 段录音` : ''}）`, 3000);
+    } catch (err) {
+      console.warn('导入备份失败', err);
+      showToast('无法解析备份文件，请检查文件是否完整');
+    } finally {
+      if (importBtn) importBtn.disabled = false;
+      if (importInput) importInput.value = '';
+    }
+  }
+
+  exportBtn?.addEventListener('click', exportUserBackup);
+  importBtn?.addEventListener('click', () => importInput?.click());
+  importInput?.addEventListener('change', () => {
+    const file = importInput.files?.[0];
+    if (file) importUserBackup(file);
+  });
+}
+
 /* 支持用 #farm / #town / #camp 或 ?recipe=WN1-... 直接打开场景与配方 */
 const toastEl = document.getElementById('toast');
 let toastTimer = 0;
@@ -2945,6 +3087,23 @@ document.querySelectorAll('#spatialMode button').forEach(b => b.addEventListener
   const msg = { mono: '声场已切换为居中单声道', stereo: '已开启自然立体声像', binaural: '🎧 已开启双耳 3D 空间声场' };
   showToast(msg[b.dataset.spatial]);
 }));
+
+/* ---------- 主总线音色润色控制（原声 / 暖声 / 睡前柔音） ---------- */
+function setAudioToneMode(mode, persist = true) {
+  if (!['natural', 'warm', 'sleep'].includes(mode)) return;
+  state.tone = mode;
+  document.querySelectorAll('#toneMode button').forEach(b => b.setAttribute('aria-pressed', b.dataset.tone === mode));
+  if (AE.ctx) AE.setTone(mode);
+  if (persist) {
+    try { localStorage.setItem('wn-tone', mode); } catch (e) { /* 忽略 */ }
+  }
+}
+document.querySelectorAll('#toneMode button').forEach(b => b.addEventListener('click', () => {
+  setAudioToneMode(b.dataset.tone);
+  const msg = { natural: '音色已恢复透明原声', warm: '已开启暖声润色，久听更温润', sleep: '🌙 已开启睡前柔音护耳模式' };
+  showToast(msg[b.dataset.tone]);
+}));
+setAudioToneMode(state.tone, false);
 setSpatialMode(state.spatial, false);
 
 /* ---------- 11 种轻互动小道具 + 左下角可展开快捷胶囊 ---------- */

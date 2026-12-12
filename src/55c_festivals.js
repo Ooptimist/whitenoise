@@ -165,14 +165,45 @@ function detectCalendarFestival(now = new Date()) {
   return 'none';
 }
 
+let festivalDecorLoadPromise = null;
+function ensureFestivalDecorLoaded() {
+  if (typeof drawSceneFestivalArt === 'function') return Promise.resolve(true);
+  if (festivalDecorLoadPromise) return festivalDecorLoadPromise;
+  if (typeof document === 'undefined') return Promise.resolve(false);
+  festivalDecorLoadPromise = new Promise(resolve => {
+    const s = document.createElement('script');
+    s.src = 'festival-decor.js';
+    s.async = true;
+    s.onload = () => {
+      if (typeof renderStaticFrameIfAudioOnly === 'function') renderStaticFrameIfAudioOnly();
+      resolve(typeof drawSceneFestivalArt === 'function');
+    };
+    s.onerror = () => {
+      festivalDecorLoadPromise = null;
+      resolve(false);
+    };
+    document.head.appendChild(s);
+  });
+  return festivalDecorLoadPromise;
+}
+
 function sceneSupportsFestival(sceneId) {
-  return sceneId === 'farm' || Object.hasOwn(SCENE_FESTIVAL_ART, sceneId);
+  if (!sceneId) return false;
+  if (sceneId === 'farm') return true;
+  if (typeof SCENE_FESTIVAL_ART === 'object' && SCENE_FESTIVAL_ART) {
+    return Object.hasOwn(SCENE_FESTIVAL_ART, sceneId);
+  }
+  return true;
 }
 
 function activeSceneFestival(sceneId = scene?.id) {
   if (!sceneSupportsFestival(sceneId)) return 'none';
   const mode = festivalState.mode;
-  return mode === 'auto' ? detectCalendarFestival() : mode === 'off' ? 'none' : mode;
+  const fest = mode === 'auto' ? detectCalendarFestival() : mode === 'off' ? 'none' : mode;
+  if (fest !== 'none' && sceneId !== 'farm' && typeof drawSceneFestivalArt !== 'function') {
+    ensureFestivalDecorLoaded();
+  }
+  return fest;
 }
 
 function resetFestivalEffects() {

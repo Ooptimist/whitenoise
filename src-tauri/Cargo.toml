@@ -1,6 +1,6 @@
 [package]
 name = "pixel-whitenoise"
-version = "0.3.7"
+version = "0.3.8"
 description = "像素白噪音 Windows 体验版"
 edition = "2021"
 
@@ -14,6 +14,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"
 zstd = { version = "0.13", default-features = false }
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "system-proxy"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging", "Win32_System_Threading", "Win32_System_Pipes", "Win32_Storage_FileSystem"] }
@@ -23,4 +24,8 @@ tauri = { version = "2", features = ["test"] }
 reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
 
 [profile.release]
+opt-level = "s"
+lto = "thin"
+codegen-units = 1
+panic = "abort"
 strip = true

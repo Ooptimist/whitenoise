@@ -587,7 +587,7 @@ html[data-theme="dark"] .clock-face .icon {
   }
 }
 .recording-picker:popover-open { display: grid; gap: 3px; }
-.recording-picker-tracks { display: grid; gap: 3px; max-height: min(290px, 45dvh); overflow: auto; }
+.recording-picker-tracks { display: grid; gap: 3px; max-height: min(290px, 45dvh, var(--recording-tracks-height, 290px)); overflow: auto; }
 .recording-custom-row { display: grid; grid-template-columns: minmax(0, 1fr) 32px; gap: 3px; align-items: start; }
 .recording-picker button {
   min-height: 30px; padding: 4px 10px; text-align: left; font-size: 12px;
@@ -2580,8 +2580,8 @@ html[data-ui-style="clay"] .recipe-pill:active {
 .festival-pop-list small { font-size: 10.5px; font-weight: 500; color: var(--muted); }
 .festival-pop-list button[aria-pressed="true"] small { color: var(--accent); opacity: .85; }
 
-/* 双耳立体声场切换 + 混音器实时声像条 */
-#spatialRow {
+/* 双耳立体声场切换 + 主总线音色润色 + 混音器实时声像条 */
+#spatialRow, #toneRow {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
   padding: 4px 6px 4px 8px; border-radius: 10px;
   background: var(--surface); border: 1px solid var(--line-soft);
@@ -2591,17 +2591,17 @@ html[data-ui-style="clay"] .recipe-pill:active {
   font-size: 11.5px; font-weight: 600; color: var(--muted); white-space: nowrap;
 }
 .spatial-label .icon { width: 14px; height: 14px; color: var(--accent); }
-#spatialMode {
+#spatialMode, #toneMode {
   display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px;
   padding: 2px; border-radius: 8px; background: var(--inset); border: 1px solid var(--line-soft);
 }
-#spatialMode button {
+#spatialMode button, #toneMode button {
   min-height: 23px; padding: 0 7px; border: 1px solid transparent; border-radius: 6px;
   background: transparent; color: var(--muted); font: inherit; font-size: 11px; font-weight: 600;
   cursor: pointer; white-space: nowrap; transition: all .15s var(--ease);
 }
-#spatialMode button:hover { color: var(--text); }
-#spatialMode button[aria-pressed="true"] {
+#spatialMode button:hover, #toneMode button:hover { color: var(--text); }
+#spatialMode button[aria-pressed="true"], #toneMode button[aria-pressed="true"] {
   color: var(--accent); background: var(--surface-hover);
   border-color: color-mix(in srgb, var(--accent) 30%, transparent);
 }
@@ -4530,10 +4530,17 @@ html[data-ui-style="chalk"] .recording-picker {
 #appUpdateDialog h2 { margin: 0 0 8px; font-size: 20px; }
 #appUpdateDialog p { line-height: 1.65; }
 .update-muted { font-size: 12px; color: var(--muted); }
+.app-update-meta { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; margin: -2px 0 12px; padding: 8px 12px; border-radius: 10px; background: var(--inset); border: 1px solid var(--line); font-size: 12.5px; line-height: 1.4; }
+.app-update-meta[hidden], .app-update-kind[hidden] { display: none; }
+.app-update-size { font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
+.app-update-kind { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 #appUpdateNotes { white-space: pre-wrap; max-height: 180px; overflow: auto; padding: 12px; border-radius: 10px; background: var(--inset); font-size: 13px; line-height: 1.7; }
 #appUpdateProgress { width: 100%; accent-color: var(--accent); }
-.app-update-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; }
+.app-update-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin-top: 18px; }
+#appUpdateCancel { margin-right: auto; }
 #appUpdateDownload { background: var(--accent); color: var(--accent-fg); }
+.backup-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.backup-actions button { justify-content: center; font-size: 12px; min-height: 31px; padding: 0 10px; }
 
 /* 性能与帧率控件：全 14 套主题风格同步适配 */
 html[data-ui-style="journal"] #fpsModes { border: 1px solid var(--line); border-radius: 10px; }
@@ -4548,6 +4555,27 @@ html[data-ui-style="studio"] #fpsModes button[aria-pressed="true"] {
   background: var(--accent); color: var(--accent-fg); border-color: var(--accent); box-shadow: none;
 }
 html[data-ui-style="synth"] #fpsModes { border-radius: 7px; box-shadow: var(--synth-recess); border-color: transparent; }
+html[data-ui-style="synth"] #toneMode button[aria-pressed="true"],
+html[data-ui-style="clay"] #toneMode button[aria-pressed="true"] { background: var(--accent); color: var(--accent-fg); border-color: transparent; }
+html[data-ui-style="retro98"] #toneRow { border-radius: 2px; border: 0; box-shadow: var(--bevel-out); background: var(--panel); }
+html[data-ui-style="retro98"] #toneMode { border: 0; border-radius: 1px; background: var(--panel); box-shadow: var(--bevel-in); }
+html[data-ui-style="retro98"] #toneMode button { border: 0; border-radius: 1px; background: var(--panel); color: var(--text); box-shadow: var(--bevel-out); }
+html[data-ui-style="retro98"] #toneMode button[aria-pressed="true"] { background: var(--inset); color: var(--accent); box-shadow: var(--bevel-in); }
+html[data-ui-style="washi"] #toneRow, html[data-ui-style="washi"] #toneMode { border-radius: 3px; border: 1px solid var(--line); }
+html[data-ui-style="washi"] #toneMode button[aria-pressed="true"] { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+html[data-ui-style="crt"] #toneMode { border-radius: 4px; border: 1px solid var(--line); }
+html[data-ui-style="crt"] #toneMode button[aria-pressed="true"] { background: var(--accent); color: #041208; }
+html[data-ui-style="brutal"] #toneRow { border: 2px solid var(--line); border-radius: 8px; box-shadow: 2px 2px 0 var(--line); }
+html[data-ui-style="brutal"] #toneMode { border: 2px solid var(--line); border-radius: 6px; }
+html[data-ui-style="brutal"] #toneMode button[aria-pressed="true"] { background: var(--accent); color: var(--accent-fg); border-color: var(--line); }
+html[data-ui-style="blueprint"] #toneRow, html[data-ui-style="blueprint"] #toneMode { border-radius: 2px; border: 1.5px solid var(--line); }
+html[data-ui-style="blueprint"] #toneMode button[aria-pressed="true"] { background: var(--accent); color: var(--accent-fg); }
+html[data-ui-style="aero"] #toneRow, html[data-ui-style="aero"] #toneMode { border-radius: 12px; }
+html[data-ui-style="aero"] #toneMode button[aria-pressed="true"] { background: var(--accent); color: var(--accent-fg); }
+html[data-ui-style="fairy"] #toneRow { border: 2px solid var(--line); border-radius: 14px; }
+html[data-ui-style="fairy"] #toneMode button[aria-pressed="true"] { background: var(--accent); color: var(--accent-fg); }
+html[data-ui-style="chalk"] #toneRow { border: 1.5px dashed var(--line); border-radius: 10px; }
+html[data-ui-style="chalk"] #toneMode button[aria-pressed="true"] { background: var(--accent); color: var(--accent-fg); }
 html[data-ui-style="synth"] #fpsModes button { border-radius: 5px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 html[data-ui-style="synth"] #fpsModes button[aria-pressed="true"] {
   background: var(--accent); color: #fff; border-color: var(--accent); box-shadow: var(--synth-key);

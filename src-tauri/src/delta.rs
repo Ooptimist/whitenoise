@@ -39,6 +39,32 @@ pub fn select(metadata: &serde_json::Value, current_version: &str) -> Option<Del
     spec.valid().then_some(spec)
 }
 
+pub fn has_matching_base(cache_dir: &Path, version: &str, spec: &DeltaSpec) -> bool {
+    if version.is_empty() || version.contains("..") || !version.bytes().all(|b| b.is_ascii_alphanumeric() || b".-+".contains(&b)) {
+        return false;
+    }
+    let path = cache_dir.join(format!("{version}.exe"));
+    let Ok(info) = fs::symlink_metadata(&path) else { return false; };
+    if !info.is_file() || info.len() != spec.base_size || info.len() > MAX_INSTALLER_SIZE {
+        return false;
+    }
+    let Ok(file) = fs::File::open(path) else { return false; };
+    let mut reader = file.take(spec.base_size + 1);
+    let mut hasher = Sha256::new();
+    let mut buf = [0u8; 64 * 1024];
+    let mut total = 0u64;
+    loop {
+        let Ok(n) = reader.read(&mut buf) else { return false; };
+        if n == 0 { break; }
+        total += n as u64;
+        if total > spec.base_size { return false; }
+        hasher.update(&buf[..n]);
+    }
+    if total != spec.base_size { return false; }
+    let digest: String = hasher.finalize().iter().map(|byte| format!("{byte:02x}")).collect();
+    digest == spec.base_sha256
+}
+
 pub fn read_base(cache_dir: &Path, version: &str, spec: &DeltaSpec) -> Result<Vec<u8>, String> {
     if version.is_empty() || version.contains("..") || !version.bytes().all(|b| b.is_ascii_alphanumeric() || b".-+".contains(&b)) {
         return Err("Invalid cached version".into());

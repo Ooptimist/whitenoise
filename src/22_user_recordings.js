@@ -171,3 +171,105 @@ function openRecordingDelete(group, track, picker, returnFocus) {
     showToast('录音已删除');
   });
 }
+
+function bytesToBase64(bytes) {
+  let out = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    out += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(out);
+}
+
+function base64ToBytes(b64) {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+}
+
+async function exportAllUserRecordings() {
+  try {
+    const entries = await userRecordingRequest('readonly', store => store.getAll());
+    if (!entries?.length) return [];
+    const list = [];
+    for (const entry of entries) {
+      if (!entry?.id || !entry.groupId || !entry.file) continue;
+      const buf = await entry.file.arrayBuffer();
+      list.push({
+        id: String(entry.id),
+        groupId: String(entry.groupId),
+        name: String(entry.name || '自定义录音').slice(0, 40),
+        fileName: String(entry.file.name || `${entry.id}.mp3`),
+        type: String(entry.file.type || 'audio/mpeg'),
+        dataBase64: bytesToBase64(new Uint8Array(buf)),
+      });
+    }
+    return list;
+  } catch (error) {
+    console.warn('导出自定义录音失败', error);
+    return [];
+  }
+}
+
+async function importAllUserRecordings(list) {
+  if (!Array.isArray(list) || !list.length) return 0;
+  let restored = 0;
+  const touchedGroups = new Set();
+  for (const item of list) {
+    if (!item || typeof item.id !== 'string' || typeof item.groupId !== 'string' || typeof item.dataBase64 !== 'string') continue;
+    if (!item.id.startsWith('user-audio-')) continue;
+    let bytes;
+    try { bytes = base64ToBytes(item.dataBase64); } catch (e) { continue; }
+    if (!bytes.length || bytes.length > 32 * 1024 * 1024) continue;
+    const type = typeof item.type === 'string' && item.type.startsWith('audio/') ? item.type : 'audio/mpeg';
+    const fileName = typeof item.fileName === 'string' && item.fileName ? item.fileName : `${item.id}.mp3`;
+    const name = String(item.name || '自定义录音').slice(0, 40);
+    const file = typeof File === 'function' ? new File([bytes], fileName, { type }) : new Blob([bytes], { type });
+    const entry = { id: item.id, groupId: item.groupId, file, name };
+    try {
+      await userRecordingRequest('readwrite', store => store.put(entry));
+    } catch (e) {
+      continue;
+    }
+    userRecordingFiles.set(entry.id, file);
+    if (!userRecordingsByGroup.has(entry.groupId)) userRecordingsByGroup.set(entry.groupId, []);
+    const groupList = userRecordingsByGroup.get(entry.groupId);
+    const existing = groupList.find(t => t.id === entry.id);
+    if (existing) {
+      existing.name = name;
+      existing.label = name;
+    } else {
+      groupList.push({ id: entry.id, name, label: name, gain: 1, custom: true });
+    }
+    evictRecordingBuffer(entry.id);
+    touchedGroups.add(entry.groupId);
+    restored++;
+  }
+  if (restored > 0) {
+    const groups = new Set([
+      ...Object.values(recordingGroups),
+      ...Object.values(sceneRecordingGroups).flatMap(Object.values),
+      ...defaultRecordingGroups.values(),
+    ]);
+    groups.forEach(group => {
+      if (!touchedGroups.has(group.id)) return;
+      const customTracks = userRecordingsByGroup.get(group.id) || [];
+      for (const ct of customTracks) {
+        const hit = group.tracks.find(t => t.id === ct.id);
+        if (hit) {
+          hit.name = ct.name;
+          hit.label = ct.label;
+        } else {
+          group.tracks.push(ct);
+        }
+      }
+      try {
+        const saved = localStorage.getItem(group.storageKey);
+        if (customTracks.some(t => t.id === saved)) selectRecordingTrack(group, saved, false);
+      } catch (e) {}
+    });
+    if (typeof buildMixer === 'function') buildMixer();
+  }
+  return restored;
+}

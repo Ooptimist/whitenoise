@@ -112,26 +112,64 @@ const AE = {
       navigator.mediaDevices.addEventListener('devicechange', () => this.scheduleDeviceRecover());
     }
     this.master = C.createGain();
+    /* 主总线音色润色链：warmShelf(低频暖度) -> presenceFilter(柔和中高频) -> softAir(护耳高频低通) */
+    this.warmShelf = C.createBiquadFilter();
+    this.warmShelf.type = 'lowshelf';
+    this.warmShelf.frequency.value = 180;
+    this.warmShelf.gain.value = 0;
+    this.presenceFilter = C.createBiquadFilter();
+    this.presenceFilter.type = 'peaking';
+    this.presenceFilter.frequency.value = 2800;
+    this.presenceFilter.Q.value = 0.85;
+    this.presenceFilter.gain.value = 0;
+    this.softAir = C.createBiquadFilter();
+    this.softAir.type = 'lowpass';
+    this.softAir.frequency.value = 20000;
+    this.softAir.Q.value = 0.55;
     const comp = C.createDynamicsCompressor();
-    comp.threshold.value = -14; comp.ratio.value = 3;
-    this.master.connect(comp); comp.connect(C.destination);
-    this.bus = C.createGain(); this.bus.connect(this.master);
-    /* 简易混响：指数衰减的白噪声脉冲响应 */
+    comp.threshold.value = -14; comp.knee.value = 18; comp.ratio.value = 3;
+    comp.attack.value = 0.015; comp.release.value = 0.22;
+    this.bus = C.createGain();
+    chain(this.bus, this.warmShelf, this.presenceFilter, this.softAir, this.master, comp, C.destination);
+    /* 温暖立体声空间混响：自然渐入 + 指数衰减，并经带通阻尼去除刺耳高频嘶声 */
     const len = Math.floor(C.sampleRate * 1.6);
     const ir = C.createBuffer(2, len, C.sampleRate);
+    const fadeIn = Math.max(1, Math.floor(C.sampleRate * 0.018));
     for (let ch = 0; ch < 2; ch++) {
       const d = ir.getChannelData(ch);
-      for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.8);
+      for (let i = 0; i < len; i++) {
+        const env = (i < fadeIn ? i / fadeIn : 1) * Math.pow(1 - i / len, 2.8);
+        d[i] = (Math.random() * 2 - 1) * env;
+      }
     }
     const cv = C.createConvolver(); cv.buffer = ir;
-    this.verb = C.createGain(); this.verb.gain.value = 0.5;
-    this.verb.connect(cv); cv.connect(this.bus);
+    const verbHp = this.filt('highpass', 140, 0.7);
+    const verbLp = this.filt('lowpass', 4200, 0.65);
+    this.verb = C.createGain(); this.verb.gain.value = 0.54;
+    chain(this.verb, cv, verbHp, verbLp, this.bus);
     /* 循环白噪声源 */
     const nb = C.createBuffer(1, C.sampleRate * 2, C.sampleRate);
     const nd = nb.getChannelData(0);
     for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
     this.noiseBuf = nb;
     this.setVolume(state.volume, state.muted);
+    this.setTone(state.tone || 'natural', true);
+  },
+
+  setTone(mode = 'natural', immediate = false) {
+    if (!this.ctx || !this.warmShelf || !this.presenceFilter || !this.softAir) return;
+    const preset = mode === 'sleep'
+      ? { lowFreq: 145, lowGain: 1.8, midFreq: 2600, midGain: -2.4, airFreq: 3600 }
+      : mode === 'warm'
+        ? { lowFreq: 180, lowGain: 2.2, midFreq: 2800, midGain: -1.6, airFreq: 9200 }
+        : { lowFreq: 180, lowGain: 0, midFreq: 2800, midGain: 0, airFreq: 20000 };
+    const t = this.ctx.currentTime;
+    const tc = immediate ? 0.01 : 0.16;
+    this.warmShelf.frequency.setTargetAtTime(preset.lowFreq, t, tc);
+    this.warmShelf.gain.setTargetAtTime(preset.lowGain, t, tc);
+    this.presenceFilter.frequency.setTargetAtTime(preset.midFreq, t, tc);
+    this.presenceFilter.gain.setTargetAtTime(preset.midGain, t, tc);
+    this.softAir.frequency.setTargetAtTime(preset.airFreq, t, tc);
   },
 
   setVolume(v, muted) {

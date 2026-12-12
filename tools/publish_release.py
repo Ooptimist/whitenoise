@@ -38,6 +38,7 @@ def prepare(notes_file, base_versions=None):
     platform = {
         "url": f"https://github.com/{REPO}/releases/download/v{version}/{asset.name}",
         "signature": signature,
+        "size": asset.stat().st_size,
     }
     files = [asset, sig, manifest]
     def stable_version(value):

@@ -85,6 +85,7 @@ def main():
                     if case == "wrong-target-hash": delta["target_sha256"] = "0" * 64
                     platform = {"url": endpoint + "/full/" + case,
                                 "signature": base_signature if case == "bad-target-signature" else full_signature}
+                    if case != "legacy": platform["size"] = len(target)
                     if case != "legacy": platform["deltas"] = {"0.3.0": delta}
                     data = json.dumps({"version": "0.3.1", "platforms": {"windows-x86_64": platform}}).encode()
                 elif kind == "patch":
@@ -93,7 +94,17 @@ def main():
                     if case == "corrupt-patch": data = bytes([data[0] ^ 1]) + data[1:]
                 elif kind == "full": data = bytes(target)
                 else: self.send_error(404); return
-                self.send_response(200); self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data)
+                self.send_response(200); self.send_header("Content-Length", str(len(data))); self.end_headers()
+                if kind == "full" and case == "cancel":
+                    import time
+                    try:
+                        for start in range(0, len(data), 64 * 1024):
+                            self.wfile.write(data[start:start + 64 * 1024]); self.wfile.flush()
+                            time.sleep(.01)
+                    except (ConnectionError, OSError):
+                        pass  # Cancellation must close only this test download.
+                else:
+                    self.wfile.write(data)
         private = rsa.generate_private_key(public_exponent=65537, key_size=2048)
         subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "localhost")])
         now = datetime.datetime.now(datetime.timezone.utc)

@@ -377,6 +377,28 @@ fn sync_tray_state(app: AppHandle, muted: bool) {
     }
 }
 
+#[tauri::command]
+fn set_tray_tooltip(app: AppHandle, text: Option<String>) {
+    #[cfg(windows)]
+    if let Some(tray) = app.tray_by_id(wallpaper::TRAY_ID) {
+        let fallback = if wallpaper::is_active(&app) {
+            "像素白噪音（动态壁纸运行中）"
+        } else if app
+            .get_webview_window("main")
+            .and_then(|w| w.is_visible().ok())
+            == Some(false)
+        {
+            "像素白噪音（后台播放中）"
+        } else {
+            "像素白噪音"
+        };
+        let tip = text.as_deref().unwrap_or(fallback);
+        let _ = tray.set_tooltip(Some(tip));
+    }
+    #[cfg(not(windows))]
+    let _ = (app, text);
+}
+
 fn main() {
     #[cfg(windows)]
     let _single_instance_guard = match single_instance::acquire_or_wake() {
@@ -392,9 +414,11 @@ fn main() {
             set_window_theme,
             set_desktop_prefs,
             sync_tray_state,
+            set_tray_tooltip,
             updater::app_version,
             updater::check_app_update,
             updater::download_app_update,
+            updater::cancel_app_update,
             updater::install_app_update,
             set_desktop_wallpaper
         ])

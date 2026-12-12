@@ -8,7 +8,7 @@ const recordingGroups = {
 };
 const recordingBuffers = new Map();
 const recordingBufferSizes = new Map();
-const RECORDING_CACHE_LIMIT = 64 * 1024 * 1024;
+const RECORDING_CACHE_LIMIT = 32 * 1024 * 1024;
 let recordingCacheBytes = 0;
 const farmRecordingGroups = {
   cat: farmRecording('cat', '窗台的猫', '慵懒低喵', 2.09, true),
@@ -453,6 +453,14 @@ function evictRecordingBuffer(id) {
   recordingBuffers.delete(id);
 }
 
+function trimRecordingCache(keepIds = null, limitBytes = RECORDING_CACHE_LIMIT) {
+  for (const key of Array.from(recordingBuffers.keys())) {
+    if (recordingCacheBytes <= limitBytes) break;
+    if (keepIds && keepIds.has(key)) continue;
+    if (recordingBufferSizes.has(key)) evictRecordingBuffer(key);
+  }
+}
+
 function cacheRecordingBuffer(id, pending) {
   const decoding = pending.then(buffer => {
     if (recordingBuffers.get(id) !== decoding) return buffer;
@@ -659,7 +667,12 @@ function buildRecordingPicker(item, group) {
     }
   }
   picker.addEventListener('beforetoggle', event => {
-    if (event.newState === 'open') renderTracks();
+    if (event.newState === 'open') {
+      const rect = trigger.getBoundingClientRect();
+      const available = Math.max(rect.top, innerHeight - rect.bottom);
+      picker.style.setProperty('--recording-tracks-height', `${Math.max(48, available - 64)}px`);
+      renderTracks();
+    }
   });
   renderTracks();
   return [trigger, picker];

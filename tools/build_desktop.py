@@ -8,7 +8,10 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from build import SRC, audio_files
 
-LAZY_MODULES = {"58_farm3d.js": "farm3d.js"}
+LAZY_MODULES = {
+    "58_farm3d.js": "farm3d.js",
+    "55e_scene_festival_decor.js": "festival-decor.js",
+}
 
 _REGEX_PREV_KEYWORDS = {
     "return", "case", "throw", "in", "of", "typeof", "void",
@@ -169,8 +172,14 @@ def compact_js(source):
             # Collapse horizontal whitespace outside strings/templates
             while i < n and source[i] in " \t\r":
                 i += 1
-            if out and out[-1] not in ("\n", " "):
-                out.append(" ")
+            if i < n and source[i] != "\n" and out and out[-1] not in ("\n", " "):
+                prev_ch = out[-1][-1]
+                next_ch = source[i]
+                prev_word = prev_ch.isalnum() or prev_ch in "_$"
+                next_word = next_ch.isalnum() or next_ch in "_$"
+                # Only keep a space when needed to avoid token merging (word/word, + +, - -, / /, 1 .foo)
+                if (prev_word and next_word) or (prev_ch in "+-/" and next_ch == prev_ch) or (prev_ch == "/" and next_ch == "*") or (prev_ch.isdigit() and next_ch == "."):
+                    out.append(" ")
             continue
         if ch == "\n":
             while out and out[-1] == " ":
@@ -245,7 +254,18 @@ def compact_css(source):
         out.append(ch)
         i += 1
     lines = [line.strip() for line in "".join(out).splitlines() if line.strip()]
-    return "\n".join(lines) + "\n"
+    # Safe CSS punctuation spacing compaction (outside strings/calc)
+    compacted_lines = []
+    for line in lines:
+        if "calc(" in line or '"' in line or "'" in line:
+            compacted_lines.append(line)
+            continue
+        s = line
+        for sym in ("{", "}", ";", ",", ">"):
+            s = s.replace(" " + sym, sym).replace(sym + " ", sym)
+        s = s.replace(": ", ":")
+        compacted_lines.append(s)
+    return "\n".join(compacted_lines) + "\n"
 
 
 destination = ROOT / "dist" / "desktop"
