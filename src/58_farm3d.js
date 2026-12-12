@@ -7563,10 +7563,11 @@ window.Farm3D = (() => {
     }
   }
 
+  let targetFps = 60;
   function renderFrame(now) {
     rafId = 0;
     if (!enabled || paused || !gl) return;
-    if (now - lastT < 1000 / 60 - 0.5) {
+    if (now - lastT < 1000 / targetFps - 0.5) {
       rafId = requestAnimationFrame(renderFrame);
       return;
     }
@@ -8089,6 +8090,20 @@ window.Farm3D = (() => {
       rafId = 0;
       lastT = performance.now();
       if (enabled && !paused) rafId = requestAnimationFrame(renderFrame);
+    },
+    setTargetFps(fps) {
+      targetFps = Math.max(15, Math.min(60, Number(fps) || 60));
+    },
+    renderOnce() {
+      if (!enabled || !gl) return;
+      const wasPaused = paused;
+      paused = false;
+      lastT = performance.now() - 1000 / Math.max(15, targetFps);
+      renderFrame(performance.now());
+      if (wasPaused) {
+        paused = true;
+        if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+      }
     },
     setConfig(patch) {
       Object.assign(cfg, patch);

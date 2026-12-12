@@ -3,7 +3,7 @@ use std::ptr::{null, null_mut};
 use std::sync::Mutex;
 use std::time::Duration;
 use tauri::{
-    menu::{Menu, MenuItem},
+    menu::{Menu, MenuItem, PredefinedMenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     App, AppHandle, Manager, WebviewWindow,
 };
@@ -16,9 +16,13 @@ use windows_sys::Win32::{
     UI::WindowsAndMessaging::*,
 };
 
-const TRAY_ID: &str = "desktop-wallpaper";
+pub const TRAY_ID: &str = "desktop-wallpaper";
+const SHOW_ID: &str = "tray-show";
+const MUTE_ID: &str = "tray-mute";
+const SHUFFLE_ID: &str = "tray-shuffle";
 const RETURN_ID: &str = "wallpaper-return";
 const RESTORE_ID: &str = "wallpaper-restore";
+const QUIT_ID: &str = "tray-quit";
 
 #[derive(Default)]
 pub struct WallpaperState(Mutex<Option<Wallpaper>>);
@@ -34,6 +38,7 @@ struct Wallpaper {
     style: u32,
     extended_style: u32,
     placement: WINDOWPLACEMENT,
+    occluded: bool,
 }
 
 fn handle(value: isize) -> HWND {
@@ -153,16 +158,72 @@ impl Wallpaper {
             style: GetWindowLongW(window, GWL_STYLE) as u32,
             extended_style: GetWindowLongW(window, GWL_EXSTYLE) as u32,
             placement,
+            occluded: false,
         })
     }
 
-    unsafe fn monitor_bounds(&self) -> Result<RECT, String> {
+    unsafe fn monitor_info(&self) -> Result<MONITORINFO, String> {
         let mut monitor = MONITORINFO::default();
         monitor.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
         if GetMonitorInfoW(handle(self.monitor), &mut monitor) == 0 {
             return Err(window_error("无法读取壁纸所在显示器"));
         }
-        Ok(monitor.rcMonitor)
+        Ok(monitor)
+    }
+
+    unsafe fn monitor_bounds(&self) -> Result<RECT, String> {
+        Ok(self.monitor_info()?.rcMonitor)
+    }
+
+    unsafe fn is_occluded(&self) -> bool {
+        let fg = GetForegroundWindow();
+        if fg.is_null()
+            || fg == handle(self.window)
+            || fg == handle(self.parent)
+            || fg == handle(self.worker)
+            || (self.icons != 0 && fg == handle(self.icons))
+        {
+            return false;
+        }
+        if IsWindowVisible(fg) == 0 || IsIconic(fg) != 0 {
+            return false;
+        }
+        let ex_style = GetWindowLongW(fg, GWL_EXSTYLE) as u32;
+        if ex_style & WS_EX_TOOLWINDOW != 0 {
+            return false;
+        }
+        let mut class_buf = [0u16; 64];
+        let class_len = GetClassNameW(fg, class_buf.as_mut_ptr(), class_buf.len() as i32);
+        if class_len > 0 {
+            let class_name = String::from_utf16_lossy(&class_buf[..class_len as usize]);
+            if matches!(
+                class_name.as_str(),
+                "Progman"
+                    | "WorkerW"
+                    | "Shell_TrayWnd"
+                    | "Shell_SecondaryTrayWnd"
+                    | "Windows.UI.Core.CoreWindow"
+            ) {
+                return false;
+            }
+        }
+        let Ok(info) = self.monitor_info() else {
+            return false;
+        };
+        let same_monitor = MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST) as isize == self.monitor;
+        if same_monitor && IsZoomed(fg) != 0 {
+            return true;
+        }
+        let mut rect = RECT::default();
+        if GetWindowRect(fg, &mut rect) == 0 {
+            return false;
+        }
+        let work = info.rcWork;
+        let covers_work = rect.left <= work.left + 8
+            && rect.top <= work.top + 8
+            && rect.right >= work.right - 8
+            && rect.bottom >= work.bottom - 8;
+        covers_work
     }
 
     unsafe fn position(&self, show: bool) -> Result<(), String> {
@@ -295,6 +356,36 @@ fn notify(window: &WebviewWindow, active: bool, interrupted: bool) {
     let _ = window.eval(format!("window.dispatchEvent(new CustomEvent('desktopwallpaperchange', {{detail: {{active: {active}, interrupted: {interrupted}}}}}));"));
 }
 
+fn notify_occluded(window: &WebviewWindow, occluded: bool) {
+    let _ = window.eval(format!(
+        "window.__desktopWallpaperOccluded={occluded};window.dispatchEvent(new Event('desktopvisibilitychange'));"
+    ));
+}
+
+pub fn is_active(app: &AppHandle) -> bool {
+    // Attach/restore can synchronously emit window events while holding this lock.
+    // Treat an in-progress transition as active so bounds capture never waits on itself.
+    app.state::<WallpaperState>()
+        .0
+        .try_lock()
+        .map_or(true, |state| state.is_some())
+}
+
+pub fn restore_if_active(app: &AppHandle, foreground: bool) -> Result<bool, String> {
+    restore_wallpaper(app, foreground, false)
+}
+
+fn sync_tray_wallpaper_ui(app: &AppHandle, active: bool) {
+    crate::sync_tray_wallpaper_items(app, active);
+    if let Some(tray) = app.tray_by_id(TRAY_ID) {
+        let _ = tray.set_tooltip(Some(if active {
+            "像素白噪音 · 动态壁纸（点击返回应用）"
+        } else {
+            "像素白噪音"
+        }));
+    }
+}
+
 fn restore_wallpaper(app: &AppHandle, foreground: bool, interrupted: bool) -> Result<bool, String> {
     let state = app.state::<WallpaperState>();
     let mut active = state.0.lock().map_err(|_| "无法读取动态壁纸状态")?;
@@ -305,11 +396,14 @@ fn restore_wallpaper(app: &AppHandle, foreground: bool, interrupted: bool) -> Re
             }
         }
         *active = None;
-        if let Some(tray) = app.tray_by_id(TRAY_ID) {
-            let _ = tray.set_visible(false);
-        }
+        drop(active);
+        sync_tray_wallpaper_ui(app, false);
         if let Some(window) = app.get_webview_window("main") {
+            notify_occluded(&window, false);
             notify(&window, false, interrupted);
+            if foreground {
+                let _ = window.eval("window.__desktopMinimized=false;window.dispatchEvent(new Event('desktopvisibilitychange'));");
+            }
         }
     }
     Ok(false)
@@ -336,29 +430,59 @@ pub fn set_desktop_wallpaper(window: WebviewWindow, enabled: bool) -> Result<boo
         if unsafe { wallpaper.restore(true) }.is_err() {
             // Keep the tray available so the user can retry restoring the window.
             *active = Some(wallpaper);
-            return Err(format!("{error} 请从托盘点「返回应用」恢复窗口。"));
+            drop(active);
+            sync_tray_wallpaper_ui(app, true);
+            return Err(format!("{error} 请从托盘点「退出动态壁纸」恢复窗口。"));
         }
-        let _ = tray.set_visible(false);
         return Err(error);
     }
     *active = Some(wallpaper);
+    drop(active);
+    sync_tray_wallpaper_ui(app, true);
     notify(&window, true, false);
     Ok(true)
 }
 
 pub fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
-    let return_item = MenuItem::with_id(app, RETURN_ID, "返回应用", true, None::<&str>)?;
-    let restore_item = MenuItem::with_id(app, RESTORE_ID, "恢复原来的壁纸", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&return_item, &restore_item])?;
+    let show_item = MenuItem::with_id(app, SHOW_ID, "显示主窗口", true, None::<&str>)?;
+    let mute_item = MenuItem::with_id(app, MUTE_ID, "静音", true, None::<&str>)?;
+    let shuffle_item = MenuItem::with_id(app, SHUFFLE_ID, "随机换个氛围", true, None::<&str>)?;
+    let sep1 = PredefinedMenuItem::separator(app)?;
+    let return_item = MenuItem::with_id(app, RETURN_ID, "退出动态壁纸", false, None::<&str>)?;
+    let restore_item = MenuItem::with_id(app, RESTORE_ID, "恢复原来的壁纸", false, None::<&str>)?;
+    let sep2 = PredefinedMenuItem::separator(app)?;
+    let quit_item = MenuItem::with_id(app, QUIT_ID, "退出像素白噪音", true, None::<&str>)?;
+    let menu = Menu::with_items(
+        app,
+        &[
+            &show_item,
+            &mute_item,
+            &shuffle_item,
+            &sep1,
+            &return_item,
+            &restore_item,
+            &sep2,
+            &quit_item,
+        ],
+    )?;
+    crate::register_tray_items(app.handle(), mute_item, return_item, restore_item);
     let mut builder = TrayIconBuilder::with_id(TRAY_ID)
         .menu(&menu)
         .show_menu_on_left_click(false)
-        .tooltip("像素白噪音 · 动态壁纸")
+        .tooltip("像素白噪音")
         .on_menu_event(|app, event| {
-            if event.id() == RETURN_ID || event.id() == RESTORE_ID {
-                if let Err(error) = restore_wallpaper(app, event.id() == RETURN_ID, false) {
-                    eprintln!("{error}");
+            let id = event.id().as_ref();
+            match id {
+                SHOW_ID => crate::show_main_window(app),
+                MUTE_ID => crate::dispatch_tray_action(app, "toggleMute"),
+                SHUFFLE_ID => crate::dispatch_tray_action(app, "shuffle"),
+                RETURN_ID | RESTORE_ID => {
+                    if let Err(error) = restore_wallpaper(app, id == RETURN_ID, false) {
+                        eprintln!("{error}");
+                    }
                 }
+                QUIT_ID => crate::quit_app(app),
+                _ => {}
             }
         })
         .on_tray_icon_event(|tray, event| {
@@ -370,18 +494,16 @@ pub fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
                     ..
                 }
             ) {
-                if let Err(error) = restore_wallpaper(tray.app_handle(), true, false) {
-                    eprintln!("{error}");
-                }
+                crate::show_main_window(tray.app_handle());
             }
         });
     if let Some(icon) = app.default_window_icon() {
         builder = builder.icon(icon.clone());
     }
-    builder.build(app)?.set_visible(false)?;
+    builder.build(app)?.set_visible(true)?;
     let app = app.handle().clone();
     std::thread::spawn(move || loop {
-        std::thread::sleep(Duration::from_secs(2));
+        std::thread::sleep(Duration::from_millis(1200));
         if !app
             .state::<WallpaperState>()
             .0
@@ -393,17 +515,27 @@ pub fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
         let app_for_check = app.clone();
         if app
             .run_on_main_thread(move || {
-                let invalid = app_for_check
-                    .state::<WallpaperState>()
-                    .0
-                    .lock()
-                    .is_ok_and(|state| {
-                        state
-                            .as_ref()
-                            .is_some_and(|wallpaper| unsafe { wallpaper.check().is_err() })
-                    });
+                let mut invalid = false;
+                let mut occluded_change = None;
+                if let Ok(mut state) = app_for_check.state::<WallpaperState>().0.lock() {
+                    if let Some(wallpaper) = state.as_mut() {
+                        if unsafe { wallpaper.check().is_err() } {
+                            invalid = true;
+                        } else {
+                            let now_occluded = unsafe { wallpaper.is_occluded() };
+                            if now_occluded != wallpaper.occluded {
+                                wallpaper.occluded = now_occluded;
+                                occluded_change = Some(now_occluded);
+                            }
+                        }
+                    }
+                }
                 if invalid {
                     let _ = restore_wallpaper(&app_for_check, true, true);
+                } else if let Some(occluded) = occluded_change {
+                    if let Some(window) = app_for_check.get_webview_window("main") {
+                        notify_occluded(&window, occluded);
+                    }
                 }
             })
             .is_err()

@@ -1,6 +1,6 @@
 [package]
 name = "pixel-whitenoise"
-version = "0.3.6"
+version = "0.3.7"
 description = "像素白噪音 Windows 体验版"
 edition = "2021"
 
@@ -16,7 +16,7 @@ sha2 = "0.11"
 zstd = { version = "0.13", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging", "Win32_System_Threading", "Win32_System_Pipes", "Win32_Storage_FileSystem"] }
 
 [dev-dependencies]
 tauri = { version = "2", features = ["test"] }

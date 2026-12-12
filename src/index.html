@@ -154,6 +154,17 @@
             </button>
           </div>
         </div>
+        <div id="desktopPrefsSection" class="popover-section" hidden>
+          <span class="popover-label">桌面端偏好</span>
+          <label class="idle-throttle-row" title="点击右上角关闭按钮时隐藏到系统托盘继续播白噪音，右键托盘可彻底退出">
+            <span>关闭时最小化到托盘</span>
+            <input type="checkbox" id="closeToTrayToggle" class="compact-switch" checked>
+          </label>
+          <label class="idle-throttle-row" title="下次打开软件时跳过欢迎页，直接恢复上次的场景并播放">
+            <span>启动直进上次场景</span>
+            <input type="checkbox" id="autoEnterToggle" class="compact-switch" checked>
+          </label>
+        </div>
         <div class="popover-section">
           <span id="themeLabel" class="popover-label">明暗模式</span>
           <div id="themeModes" role="group" aria-labelledby="themeLabel">
@@ -167,6 +178,18 @@
               <svg class="icon" aria-hidden="true"><use href="#i-system"/></svg>
             </button>
           </div>
+        </div>
+        <div class="popover-section">
+          <span id="fpsLabel" class="popover-label">画面帧率与节能</span>
+          <div id="fpsModes" role="group" aria-labelledby="fpsLabel">
+            <button type="button" data-fps-mode="60" aria-pressed="true" title="流畅 60 帧，交互最顺滑">60帧</button>
+            <button type="button" data-fps-mode="30" aria-pressed="false" title="节能 30 帧，像素观感自然且功耗减半">30帧</button>
+            <button type="button" data-fps-mode="audio" aria-pressed="false" title="冻结静态画面仅播白噪音，功耗最低">仅听声音</button>
+          </div>
+          <label class="idle-throttle-row" id="idleThrottleRow" title="60帧模式下连续 30 秒无鼠标/键盘操作时自动降到 30 帧，一动立刻恢复">
+            <span>静置30秒自动降频</span>
+            <input type="checkbox" id="idleThrottle" class="compact-switch" checked>
+          </label>
         </div>
         <div class="popover-section">
           <span id="styleLabel" class="popover-label">控件风格</span>
@@ -464,7 +487,7 @@
       <span id="immersiveLabel">沉浸</span>
     </button>
   </div>
-  <aside id="view3dPanel" hidden aria-label="3D 像素化参数设置">
+  <aside id="view3dPanel" data-open="false" inert aria-label="3D 像素化参数设置">
     <div class="v3d-head">
       <strong>3D 像素微缩箱庭</strong>
       <span class="v3d-badge" id="v3dModeBadge">Blockbench</span>
@@ -520,7 +543,7 @@
     </div>
   </aside>
   <div id="toyDock" role="group" aria-label="右下角快捷控制">
-    <div id="decorTray" hidden>
+    <div id="decorTray" data-open="false" inert>
       <div class="decor-tray-head">
         <span class="decor-tray-title">小摆件 <small id="decorTrayCount">0/12</small></span>
         <div class="decor-tray-tabs" id="decorTrayTabs" role="tablist" aria-label="摆件分类">
@@ -533,7 +556,7 @@
       <div id="decorTrayGrid"></div>
       <p class="decor-tray-hint">点地面放置 · 拖拽挪位 · 点击互动 · 右键收回</p>
     </div>
-    <div id="toyTray" hidden></div>
+    <div id="toyTray" data-open="false" inert></div>
     <div class="toy-dock-bar">
       <div class="dock-volume-control">
         <div class="toy-capsule-row dock-volume-trigger">

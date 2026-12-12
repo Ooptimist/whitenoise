@@ -4,7 +4,7 @@ from playwright.sync_api import sync_playwright
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 with sync_playwright() as p:
-    browser = p.chromium.launch(channel="msedge", headless=True)
+    browser = p.chromium.launch(channel="msedge", headless=True, args=["--mute-audio"])
     page = browser.new_page(viewport={"width": 1280, "height": 850})
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
@@ -29,7 +29,7 @@ with sync_playwright() as p:
       localStorage.setItem('wn-update-checked-at',String(Date.now()));
     """)
     url=(ROOT / 'dist/whitenoise-demo.html').as_uri()
-    page.goto(url)
+    page.goto(url + '?gate=1')
     page.locator('#enter').click()
     def check():
         if not page.evaluate("document.querySelector('#themePopover').matches(':popover-open')"):
@@ -42,9 +42,7 @@ with sync_playwright() as p:
     assert page.locator('#appUpdateCheck').get_attribute('aria-busy') == 'true'
     assert page.evaluate("getComputedStyle(document.querySelector('.app-update-refresh')).animationName") == 'app-update-spin'
     a=page.locator('.app-update-refresh').evaluate('(el)=>getComputedStyle(el).transform')
-    page.wait_for_timeout(130)
-    b=page.locator('.app-update-refresh').evaluate('(el)=>getComputedStyle(el).transform')
-    assert a != b
+    page.wait_for_function("before => getComputedStyle(document.querySelector('.app-update-refresh')).transform !== before", arg=a)
     assert not page.locator('#appUpdateDialog').is_visible()
     assert page.evaluate('window.checkCalls') == 1
     page.evaluate('window.resolveCheck()')

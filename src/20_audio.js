@@ -3,23 +3,114 @@
 const AE = {
   ctx: null, bus: null, master: null, verb: null, noiseBuf: null,
   resumePending: null, lastResumeAttempt: -Infinity,
+  idleSuspended: false, idleSuspendTimer: 0,
+  recovering: false, deviceRecoverTimer: 0, deviceBound: false,
+  lastAudioTime: -1, lastHealthCheck: 0, stalledChecks: 0,
+  fadingSources: new Set(),
 
-  resume() {
+  resume(force = false) {
     const C = this.ctx;
-    if (!C || C.state === 'running' || C.state === 'closed' || this.resumePending) return;
+    if (!C || C.state === 'closed') return;
+    if (force) {
+      clearTimeout(this.idleSuspendTimer);
+      this.idleSuspendTimer = 0;
+      this.idleSuspended = false;
+    } else if (this.idleSuspended) {
+      return;
+    }
+    if (C.state === 'running' || this.resumePending) return;
     const now = performance.now();
-    if (now - this.lastResumeAttempt < 2000) return;
+    if (!force && now - this.lastResumeAttempt < 2000) return;
     this.lastResumeAttempt = now;
     this.resumePending = C.resume().catch(() => { /* 下次切回窗口或操作时重试 */ })
       .finally(() => { this.resumePending = null; });
   },
 
+  syncIdleSuspend(shouldBeSilent) {
+    const C = this.ctx;
+    if (!C || C.state === 'closed') return;
+    if (shouldBeSilent) {
+      if (this.idleSuspended || this.idleSuspendTimer) return;
+      this.idleSuspendTimer = setTimeout(() => {
+        this.idleSuspendTimer = 0;
+        if (!this.ctx || this.ctx.state === 'closed' || this.fadingSources.size > 0) return;
+        this.idleSuspended = true;
+        if (this.ctx.state === 'running') {
+          this.ctx.suspend().catch(() => {});
+        }
+      }, 450);
+    } else {
+      clearTimeout(this.idleSuspendTimer);
+      this.idleSuspendTimer = 0;
+      if (this.idleSuspended || C.state !== 'running') {
+        this.resume(true);
+      }
+    }
+  },
+
+  recoverOutput() {
+    const C = this.ctx;
+    if (!C || C.state === 'closed' || this.idleSuspended || this.recovering) return;
+    this.recovering = true;
+    this.stalledChecks = 0;
+    const kick = C.state === 'running' ? C.suspend().catch(() => {}) : Promise.resolve();
+    kick.then(() => {
+      if (!this.ctx || this.ctx.state === 'closed' || this.idleSuspended) return;
+      return this.ctx.resume().catch(() => {});
+    }).finally(() => {
+      this.recovering = false;
+      this.lastAudioTime = this.ctx ? this.ctx.currentTime : -1;
+    });
+  },
+
+  scheduleDeviceRecover() {
+    if (!this.ctx || this.idleSuspended || this.ctx.state === 'closed') return;
+    clearTimeout(this.deviceRecoverTimer);
+    this.deviceRecoverTimer = setTimeout(() => {
+      this.deviceRecoverTimer = 0;
+      this.recoverOutput();
+    }, 350);
+  },
+
+  checkAudioHealth(now = performance.now()) {
+    const C = this.ctx;
+    if (!C || C.state === 'closed' || this.idleSuspended || this.recovering) {
+      this.stalledChecks = 0;
+      this.lastAudioTime = C ? C.currentTime : -1;
+      return;
+    }
+    if (now - this.lastHealthCheck < 1000) return;
+    this.lastHealthCheck = now;
+    if (C.state !== 'running') {
+      this.stalledChecks = 0;
+      this.lastAudioTime = C.currentTime;
+      this.resume();
+      return;
+    }
+    const ct = C.currentTime;
+    if (this.lastAudioTime >= 0 && ct <= this.lastAudioTime + 0.001) {
+      this.stalledChecks++;
+      if (this.stalledChecks >= 2) this.recoverOutput();
+    } else {
+      this.stalledChecks = 0;
+    }
+    this.lastAudioTime = ct;
+  },
+
   init() {
     const C = new (window.AudioContext || window.webkitAudioContext)();
     this.ctx = C;
+    this.idleSuspended = false;
+    this.lastAudioTime = C.currentTime;
     C.addEventListener('statechange', () => {
-      if (C.state === 'suspended' || C.state === 'interrupted') this.resume();
+      if ((C.state === 'suspended' || C.state === 'interrupted') && !this.idleSuspended && !this.recovering) {
+        this.resume();
+      }
     });
+    if (!this.deviceBound && navigator.mediaDevices?.addEventListener) {
+      this.deviceBound = true;
+      navigator.mediaDevices.addEventListener('devicechange', () => this.scheduleDeviceRecover());
+    }
     this.master = C.createGain();
     const comp = C.createDynamicsCompressor();
     comp.threshold.value = -14; comp.ratio.value = 3;
@@ -83,14 +174,34 @@ const AE = {
     return { gain, air, pan, space, stops, beds, acc, state: {} };
   },
   destroySource(src) {
+    if (!src || src._destroyed) return;
+    src._destroyed = true;
+    this.fadingSources.delete(src);
     src.stops.forEach(n => {
       try { n.stop(); } catch (e) { /* 已停止 */ }
       n.disconnect?.();
     });
-    src.gain.disconnect();
-    if (src.air) src.air.disconnect();
-    src.pan.disconnect();
-    if (src.space) src.space.disconnect();
+    try { src.gain.disconnect(); } catch (e) {}
+    if (src.air) try { src.air.disconnect(); } catch (e) {}
+    try { src.pan.disconnect(); } catch (e) {}
+    if (src.space) try { src.space.disconnect(); } catch (e) {}
+  },
+  fadeOutAndDestroySource(src, fadeSec = 0.25) {
+    if (!src || src._destroyed) return;
+    const C = this.ctx;
+    if (!C || C.state !== 'running' || fadeSec <= 0) {
+      this.destroySource(src);
+      return;
+    }
+    this.fadingSources.add(src);
+    const t = C.currentTime;
+    try {
+      const cur = Math.max(0.0001, src.gain.gain.value);
+      src.gain.gain.cancelScheduledValues(t);
+      src.gain.gain.setValueAtTime(cur, t);
+      src.gain.gain.linearRampToValueAtTime(0.0001, t + fadeSec);
+    } catch (e) {}
+    setTimeout(() => this.destroySource(src), Math.round(fadeSec * 1000) + 40);
   },
   setSource(src, level, pan, spatial = 'binaural', prox = 1) {
     const t = this.ctx.currentTime;
@@ -120,6 +231,8 @@ const AE = {
   },
   playPannedAccent(name, x = W / 2, arg) {
     if (!this.ctx || !ACCENTS[name]) return;
+    if (state?.muted || (state?.volume ?? 1) <= 0.001) return;
+    if (this.idleSuspended) this.resume(true);
     const t = this.ctx.currentTime;
     const panner = this.ctx.createStereoPanner();
     const spatial = state?.spatial || 'binaural';

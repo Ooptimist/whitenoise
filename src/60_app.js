@@ -217,6 +217,7 @@ function setItemOn(it, on, linkedWeather = false) {
   it.k = 1.6 / (it.def.fade || 0.35);
   syncItem(it);
   syncBulkSwitch(soundSwitch, items);
+  syncAudioIdleState();
 }
 
 /* ---------- 宠物（宠物即听觉主体） ---------- */
@@ -404,10 +405,19 @@ function loadScene(id) {
   finishSceneMoment();
   const previous=scene, next=SCENES.find(s=>s.id===id);
   if (previous !== next) resetFestivalEffects();
+  if (previous && previous !== next) {
+    const st = document.getElementById('stage');
+    if (st) {
+      st.classList.remove('scene-switching');
+      void st.offsetWidth;
+      st.classList.add('scene-switching');
+    }
+  }
   if(previous?.defaultClock!==undefined)sceneClocks[previous.id]=state.clock;
   else if(next.defaultClock!==undefined)sharedSceneClock=state.clock;
   if (scene) sceneSeasons[scene.id] = Math.round(seasonTarget);
-  items.forEach(it => it.src && AE.destroySource(it.src));
+  const isSwitch = Boolean(previous && previous !== next);
+  items.forEach(it => it.src && (isSwitch ? AE.fadeOutAndDestroySource(it.src, 0.25) : AE.destroySource(it.src)));
   scene = next;
   state.season = seasonTarget = sceneSeasons[id] ?? scene.seasons.defaultPhase ?? 0;
   petNavigation = createPetNavigation(scene);
@@ -470,6 +480,9 @@ function loadScene(id) {
   refreshMomentOptions();
   mountOrbitControls(scene, fx);
   if (typeof syncView3dForScene === 'function') syncView3dForScene(id);
+  try { localStorage.setItem('wn-last-scene', id); } catch (e) {}
+  syncAudioIdleState();
+  renderStaticFrameIfAudioOnly();
 }
 /* 副标题跟着场景状态变：雨停了就是放晴，篝火灭了就是余烬；有昼夜的场景再接上时段 */
 function updateSub() {
@@ -1383,26 +1396,30 @@ function update(dt) {
 
 function updateTip() {
   const tip = document.getElementById('tip');
+  const setTipVisible = on => {
+    tip.style.opacity = on ? 1 : 0;
+    tip.classList.toggle('show', !!on);
+  };
   if (state.decor) {
     const def = DECOR_BY_ID[state.decor];
     const label = document.getElementById('tipName'), detail = document.getElementById('tipAction');
     if (def && pointerInStage) {
       label.textContent = '放置 · ' + def.name;
       detail.textContent = '点击地面放下 · Esc 退出';
-      tip.style.opacity = 1;
+      setTipVisible(true);
     } else {
-      tip.style.opacity = 0;
+      setTipVisible(false);
     }
     setCanvasCursor('crosshair');
     return;
   }
   if (state.toy) {
-    tip.style.opacity = 0;
+    setTipVisible(false);
     refreshToyCursor();
     return;
   }
   if (decorState.dragDecor) {
-    tip.style.opacity = 0;
+    setTipVisible(false);
     setCanvasCursor('grabbing');
     return;
   }
@@ -1424,11 +1441,11 @@ function updateTip() {
       if (label.textContent !== d.def.name) label.textContent = d.def.name;
       if (detail.textContent !== dAct) detail.textContent = dAct;
       tip.classList.remove('drop-hint');
-      tip.style.opacity = 1;
+      setTipVisible(true);
       setCanvasCursor('grab');
       return;
     }
-    tip.style.opacity = 0;
+    setTipVisible(false);
     const overBall = pointerInStage && hitYarnBallAt(state.px, state.py) >= 0;
     setCanvasCursor(overBall ? getToyCursor('ball', { overBall: true }) : 'default');
     return;
@@ -1443,7 +1460,7 @@ function updateTip() {
   const label = document.getElementById('tipName'), detail = document.getElementById('tipAction');
   if (label.textContent !== name) label.textContent = name;
   if (detail.textContent !== action) detail.textContent = action;
-  tip.style.opacity = 1;
+  setTipVisible(true);
   setCanvasCursor('pointer');
 }
 
@@ -1597,6 +1614,30 @@ function drawPet(p) {
    会跟着整个画面一起压暗，并且始终只用调色板里的颜色 */
 const ovl = makeCanvas(W, H, { willReadFrequently: true });
 const PAL_EXACT = new Map(PAL_RGB.map((p, k) => [(p[0] << 16) | (p[1] << 8) | p[2], k]));
+const PAL_NEAR_CACHE = new Map();
+const PAL_LEN = PAL_RGB.length;
+const PAL_R = new Uint8Array(PAL_LEN);
+const PAL_G = new Uint8Array(PAL_LEN);
+const PAL_B = new Uint8Array(PAL_LEN);
+for (let j = 0; j < PAL_LEN; j++) {
+  PAL_R[j] = PAL_RGB[j][0]; PAL_G[j] = PAL_RGB[j][1]; PAL_B[j] = PAL_RGB[j][2];
+}
+function lookupOverlayPalette(rgb) {
+  let k = PAL_EXACT.get(rgb);
+  if (k !== undefined) return k;
+  k = PAL_NEAR_CACHE.get(rgb);
+  if (k !== undefined) return k;
+  const r = (rgb >> 16) & 255, g = (rgb >> 8) & 255, b = rgb & 255;
+  let bd = 1e9, best = 0;
+  for (let j = 0; j < PAL_LEN; j++) {
+    const dr = PAL_R[j] - r, dg = PAL_G[j] - g, db = PAL_B[j] - b;
+    const dd = dr * dr + dg * dg + db * db;
+    if (dd < bd) { bd = dd; best = j; }
+  }
+  if (PAL_NEAR_CACHE.size >= 4096) PAL_NEAR_CACHE.clear();
+  PAL_NEAR_CACHE.set(rgb, best);
+  return best;
+}
 const OV = { t: 0, dt: 0, clock: 15, fx: null, byId: null, dn: null, raw: ctx };
 function drawOverlay(layer) {
   if (!scene.overlay) return;
@@ -1607,17 +1648,17 @@ function drawOverlay(layer) {
   if (!scene.overlay(og, layer, OV)) return;
   if (dn) {
     const img = og.getImageData(0, 0, W, H), d = img.data, T = dn.table;
-    for (let i = 0; i < d.length; i += 4) {
-      if (!d[i + 3]) continue;
-      if (d[i + 3] < 128) { d[i + 3] = 0; continue; }
-      let k = PAL_EXACT.get((d[i] << 16) | (d[i + 1] << 8) | d[i + 2]);
-      if (k === undefined) {
-        /* 不是调色板里的颜色（比如转动的竹筒叠出来的）就取最接近的一色 */
-        let bd = Infinity;
-        PAL_RGB.forEach((p, j) => { const dd = (p[0] - d[i]) ** 2 + (p[1] - d[i + 1]) ** 2 + (p[2] - d[i + 2]) ** 2; if (dd < bd) { bd = dd; k = j; } });
-      }
-      const colors=dn.snowTable?snowMaterialTable(dn,k,i/4):T;
-      d[i] = colors[k * 3]; d[i + 1] = colors[k * 3 + 1]; d[i + 2] = colors[k * 3 + 2]; d[i + 3] = 255;
+    const u32 = new Uint32Array(d.buffer), hasSnow = Boolean(dn.snowTable);
+    for (let p = 0, n = u32.length; p < n; p++) {
+      if (!u32[p]) continue;
+      const i = p << 2;
+      const a = d[i + 3];
+      if (!a) continue;
+      if (a < 128) { d[i + 3] = 0; continue; }
+      const k = lookupOverlayPalette((d[i] << 16) | (d[i + 1] << 8) | d[i + 2]);
+      const colors = hasSnow ? snowMaterialTable(dn, k, p) : T;
+      const c3 = k * 3;
+      d[i] = colors[c3]; d[i + 1] = colors[c3 + 1]; d[i + 2] = colors[c3 + 2]; d[i + 3] = 255;
     }
     og.putImageData(img, 0, 0);
   }
@@ -1869,21 +1910,85 @@ function render() {
   }
 }
 
-/* ---------- 主循环与启动 ---------- */
+/* ---------- 主循环、节能降频与音频空闲挂起 ---------- */
 let last = performance.now(), frames = 0, frameId = 0, backgroundTimer = 0;
 let desktopWallpaperActive = false;
-const playbackHidden = () => document.hidden || (!desktopWallpaperActive && window.__desktopMinimized === true);
+let fpsMode = '60';
+let idleThrottleEnabled = true;
+let lastUserInteraction = performance.now();
+let isIdleThrottled = false;
+const IDLE_THROTTLE_MS = 30000;
+try {
+  const savedFps = localStorage.getItem('wn-fps-mode');
+  if (savedFps === '60' || savedFps === '30' || savedFps === 'audio') fpsMode = savedFps;
+  const savedIdle = localStorage.getItem('wn-idle-throttle');
+  if (savedIdle === '0') idleThrottleEnabled = false;
+} catch (e) {}
+
+const playbackHidden = () =>
+  document.hidden
+  || (!desktopWallpaperActive && window.__desktopMinimized === true)
+  || (desktopWallpaperActive && window.__desktopWallpaperOccluded === true)
+  || fpsMode === 'audio';
+
+function effectiveTargetFps() {
+  if (fpsMode === 'audio') return 0;
+  if (fpsMode === '30') return 30;
+  if (idleThrottleEnabled && (isIdleThrottled || desktopWallpaperActive)) return 30;
+  return 60;
+}
+
+function syncTargetFps() {
+  const fps = effectiveTargetFps();
+  if (fps > 0) window.Farm3D?.setTargetFps?.(fps);
+}
+
+function renderStaticFrameIfAudioOnly() {
+  if (fpsMode !== 'audio' || !scene || items.some(it => !it.ui)) return;
+  if (window.Farm3D?.isEnabled()) {
+    syncFarm3dLive();
+    window.Farm3D.renderOnce?.();
+  } else {
+    update(0);
+    render();
+  }
+}
+
+function syncAudioIdleState() {
+  if (!AE.ctx) return;
+  const anySourceActive = items.some(it => it.on && it.vol > 0.001);
+  const silent = Boolean(state.muted || state.volume <= 0.001 || !anySourceActive);
+  AE.syncIdleSuspend(silent);
+}
+
+function noteUserInteraction() {
+  lastUserInteraction = performance.now();
+  if (isIdleThrottled) {
+    isIdleThrottled = false;
+    syncTargetFps();
+  }
+}
+for (const ev of ['pointermove', 'pointerdown', 'keydown', 'wheel', 'touchstart']) {
+  window.addEventListener(ev, noteUserInteraction, { passive: true });
+}
+
 function advanceScene(elapsed, dt) {
   time += dt;
   updateClockMotion(elapsed);
   updateSeasonMotion(elapsed);
   update(dt);
+  AE.checkAudioHealth();
 }
 function frame(now) {
   frameId = 0;
   if (playbackHidden()) return;
-  // 高刷新率屏幕也最多更新 60 次/秒，像素动画不需要跟随 120/144Hz 重绘。
-  if (now - last < 1000 / 60 - 0.5) {
+  if (fpsMode === '60' && idleThrottleEnabled && !desktopWallpaperActive && !isIdleThrottled
+      && now - lastUserInteraction >= IDLE_THROTTLE_MS) {
+    isIdleThrottled = true;
+    syncTargetFps();
+  }
+  const targetFps = effectiveTargetFps();
+  if (now - last < 1000 / targetFps - 0.5) {
     frameId = requestAnimationFrame(frame);
     return;
   }
@@ -1903,7 +2008,7 @@ function backgroundTick() {
   last = now;
   // 不绘图；低频更新宠物、天气和间歇音效，连续音轨由 Web Audio 自行播放。
   advanceScene(elapsed, Math.min(elapsed, 0.1));
-  AE.resume();
+  if (!AE.idleSuspended) AE.resume();
   backgroundTimer = setTimeout(backgroundTick, 100);
 }
 function syncPlaybackVisibility() {
@@ -1911,18 +2016,31 @@ function syncPlaybackVisibility() {
   clearTimeout(backgroundTimer);
   frameId = backgroundTimer = 0;
   last = performance.now();
-  window.Farm3D?.setPaused(playbackHidden());
-  if (playbackHidden()) {
+  syncTargetFps();
+  const hidden = playbackHidden();
+  window.Farm3D?.setPaused(hidden);
+  if (hidden) {
+    if (fpsMode === 'audio' && scene) renderStaticFrameIfAudioOnly();
     if (AE.ctx) backgroundTimer = setTimeout(backgroundTick, 100);
   } else {
-    AE.resume();
+    if (!AE.idleSuspended) AE.resume();
     frameId = requestAnimationFrame(frame);
   }
 }
-document.addEventListener('visibilitychange', syncPlaybackVisibility);
+document.addEventListener('visibilitychange', () => {
+  syncPlaybackVisibility();
+  if (!document.hidden) AE.checkAudioHealth();
+});
 window.addEventListener('desktopvisibilitychange', syncPlaybackVisibility);
-window.addEventListener('focus', () => AE.resume());
+window.addEventListener('focus', () => {
+  noteUserInteraction();
+  if (!AE.idleSuspended) AE.resume();
+  AE.checkAudioHealth();
+});
 const wrap = document.getElementById('wrap');
+const panelEl = document.getElementById('panel');
+const stageEl = document.getElementById('stage');
+const sidebarTopEl = panelEl?.querySelector('.sidebar-top');
 const tabs = document.getElementById('tabs');
 const sidebarToggle = document.getElementById('sidebarToggle');
 const sidebarContent = document.getElementById('sidebarContent');
@@ -1934,10 +2052,17 @@ const immersiveIcon = document.getElementById('immersiveIcon');
 const immersiveLabel = document.getElementById('immersiveLabel');
 const wallpaperToggle = document.getElementById('wallpaperToggle');
 const desktopWallpaperAvailable = /Windows/.test(navigator.userAgent) && typeof window.__TAURI__?.core?.invoke === 'function';
+let sidebarOpen = true;
 let immersiveMode = false;
 let sidebarBeforeImmersive = true;
 let immersiveFullscreen = false;
 let desktopWallpaperBusy = false;
+let stageFlipAnim = null;
+let panelFlipAnim = null;
+const prefersReducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+stageEl?.addEventListener('animationend', e => {
+  if (e.animationName === 'scene-breath') stageEl.classList.remove('scene-switching');
+});
 
 function currentFullscreenElement() {
   return document.fullscreenElement || document.webkitFullscreenElement || null;
@@ -1963,23 +2088,45 @@ function exitScreenFullscreen() {
 }
 
 function closeSidebarPopovers() {
-  soundHelp.hidePopover();
-  themePopover.hidePopover();
-  sidebarContent.querySelector('.recording-picker:popover-open')?.hidePopover();
+  for (const el of [
+    soundHelp,
+    themePopover,
+    document.getElementById('recipePopover'),
+    document.getElementById('sharePopover'),
+    document.getElementById('festivalPopover'),
+    sidebarContent.querySelector('.recording-picker:popover-open'),
+  ]) {
+    if (el?.matches?.(':popover-open')) el.hidePopover();
+  }
 }
 
-function setSidebarOpen(open) {
-  if (!open) closeSidebarPopovers();
-  sidebarContent.hidden = !open;
-  sidebarToggle.setAttribute('aria-expanded', open);
-  sidebarToggle.title = open ? '收起侧栏' : '展开侧栏';
+function setSidebarOpen(open, { animate = true } = {}) {
+  const next = !!open;
+  if (!next) closeSidebarPopovers();
+  if (!animate) wrap.classList.add('no-motion');
+  sidebarOpen = next;
+  wrap.classList.toggle('sidebar-collapsed', !sidebarOpen);
+  sidebarContent.inert = !sidebarOpen;
+  if (sidebarTopEl) sidebarTopEl.inert = !sidebarOpen;
+  sidebarToggle.setAttribute('aria-expanded', sidebarOpen);
+  sidebarToggle.title = sidebarOpen ? '收起侧栏' : '展开侧栏';
   sidebarToggle.setAttribute('aria-label', sidebarToggle.title);
-  if (open || !immersiveMode) wrap.classList.remove('edge-near');
+  if (sidebarOpen || !immersiveMode) wrap.classList.remove('edge-near');
+  if (!animate) {
+    void wrap.offsetWidth;
+    wrap.classList.remove('no-motion');
+  }
 }
 
 function setImmersive(on, syncFullscreen = true) {
   const next = !!on;
   if (immersiveMode === next) return;
+  const shouldAnimate = !prefersReducedMotion() && !desktopWallpaperActive && !!stageEl?.animate;
+  const firstRect = shouldAnimate ? stageEl.getBoundingClientRect() : null;
+  const wasSidebarOpen = sidebarOpen;
+  if (stageFlipAnim) { stageFlipAnim.cancel(); stageFlipAnim = null; }
+  if (panelFlipAnim) { panelFlipAnim.cancel(); panelFlipAnim = null; panelEl?.classList.remove('panel-sliding-out'); }
+
   immersiveMode = next;
   wrap.classList.toggle('immersive', immersiveMode);
   wrap.classList.remove('edge-near', 'exit-near');
@@ -1990,13 +2137,64 @@ function setImmersive(on, syncFullscreen = true) {
   immersiveLabel.textContent = immersiveMode ? '退出沉浸' : '沉浸';
   wallpaperToggle.hidden = !immersiveMode || !desktopWallpaperAvailable || desktopWallpaperActive;
   if (immersiveMode) {
-    sidebarBeforeImmersive = !sidebarContent.hidden;
-    setSidebarOpen(false);
+    sidebarBeforeImmersive = wasSidebarOpen;
+    setSidebarOpen(false, { animate: false });
     if (syncFullscreen) enterScreenFullscreen();
   } else {
     immersiveFullscreen = false;
     if (syncFullscreen) exitScreenFullscreen();
-    setSidebarOpen(sidebarBeforeImmersive);
+    setSidebarOpen(sidebarBeforeImmersive, { animate: false });
+  }
+
+  if (shouldAnimate && firstRect) {
+    const lastRect = stageEl.getBoundingClientRect();
+    const dx = (firstRect.left + firstRect.width / 2) - (lastRect.left + lastRect.width / 2);
+    const dy = (firstRect.top + firstRect.height / 2) - (lastRect.top + lastRect.height / 2);
+    const sx = firstRect.width / Math.max(1, lastRect.width);
+    const sy = firstRect.height / Math.max(1, lastRect.height);
+    if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5 || Math.abs(sx - 1) > 0.004 || Math.abs(sy - 1) > 0.004) {
+      stageFlipAnim = stageEl.animate([
+        {
+          transform: `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})`,
+          borderRadius: immersiveMode ? '10px' : '0px',
+          boxShadow: immersiveMode ? '0 14px 44px rgba(0, 0, 0, .36)' : '0 0 0 rgba(0, 0, 0, 0)',
+        },
+        {
+          transform: 'translate(0px, 0px) scale(1, 1)',
+          borderRadius: immersiveMode ? '0px' : '10px',
+          boxShadow: immersiveMode ? '0 0 0 rgba(0, 0, 0, 0)' : '0 14px 44px rgba(0, 0, 0, .36)',
+        },
+      ], {
+        duration: immersiveMode ? 440 : 420,
+        easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+      });
+      stageFlipAnim.onfinish = stageFlipAnim.oncancel = () => { stageFlipAnim = null; };
+    }
+    if (panelEl?.animate) {
+      if (immersiveMode && wasSidebarOpen) {
+        panelEl.classList.add('panel-sliding-out');
+        panelFlipAnim = panelEl.animate([
+          { transform: 'translateX(0px)', opacity: 1 },
+          { transform: 'translateX(calc(-100% - 14px))', opacity: 0.25 },
+        ], {
+          duration: 340,
+          easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+        });
+        panelFlipAnim.onfinish = panelFlipAnim.oncancel = () => {
+          panelEl.classList.remove('panel-sliding-out');
+          panelFlipAnim = null;
+        };
+      } else if (!immersiveMode && sidebarBeforeImmersive) {
+        panelFlipAnim = panelEl.animate([
+          { transform: 'translateX(calc(-100% - 18px))', opacity: 0.25 },
+          { transform: 'translateX(0px)', opacity: 1 },
+        ], {
+          duration: 400,
+          easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+        });
+        panelFlipAnim.onfinish = panelFlipAnim.oncancel = () => { panelFlipAnim = null; };
+      }
+    }
   }
 }
 
@@ -2019,6 +2217,7 @@ document.addEventListener('webkitfullscreenchange', handleFullscreenChange);
 function syncDesktopWallpaper(active, interrupted = false) {
   const changed = active !== desktopWallpaperActive;
   desktopWallpaperActive = active;
+  if (!active) window.__desktopWallpaperOccluded = false;
   wrap.classList.toggle('desktop-wallpaper', active);
   wallpaperToggle.setAttribute('aria-pressed', active);
   wallpaperToggle.hidden = !immersiveMode || !desktopWallpaperAvailable || active;
@@ -2056,8 +2255,8 @@ function selectSidebarTab(selected) {
   }
 }
 
-setSidebarOpen(!matchMedia('(max-width: 760px)').matches);
-sidebarToggle.addEventListener('click', () => setSidebarOpen(sidebarContent.hidden));
+setSidebarOpen(!matchMedia('(max-width: 760px)').matches, { animate: false });
+sidebarToggle.addEventListener('click', () => setSidebarOpen(!sidebarOpen));
 immersiveToggle.addEventListener('click', () => setImmersive(!immersiveMode));
 
 /* 沉浸模式下：左侧显现侧栏把手，右上角显现半透明退出按钮，右下角显现轻互动快捷胶囊，离开自动隐藏 */
@@ -2070,7 +2269,7 @@ const toyDockEl = document.getElementById('toyDock');
 let touchEdgeTimer = 0, touchExitTimer = 0;
 window.addEventListener('pointermove', e => {
   if (!immersiveMode) return;
-  if (sidebarContent.hidden) {
+  if (!sidebarOpen) {
     if (e.clientX <= EDGE_REVEAL_X) {
       wrap.classList.add('edge-near');
     } else if (e.clientX > EDGE_HIDE_X && !sidebarToggle.matches(':hover')) {
@@ -2093,7 +2292,7 @@ window.addEventListener('pointermove', e => {
 });
 window.addEventListener('pointerdown', e => {
   if (e.pointerType !== 'touch' || !immersiveMode) return;
-  if (sidebarContent.hidden) {
+  if (!sidebarOpen) {
     clearTimeout(touchEdgeTimer);
     if (e.clientX <= 48) {
       wrap.classList.add('edge-near');
@@ -2127,7 +2326,7 @@ sidebarTabs.forEach((tab, index) => {
   });
 });
 document.getElementById('panel').addEventListener('keydown', e => {
-  if (e.key !== 'Escape' || sidebarContent.hidden ||
+  if (e.key !== 'Escape' || !sidebarOpen ||
       sidebarContent.querySelector(':is(.recording-picker:popover-open, select:open)') ||
       soundHelp.matches(':popover-open') || themePopover.matches(':popover-open') ||
       recipePopover?.matches(':popover-open') || sharePopover?.matches(':popover-open') ||
@@ -2148,7 +2347,7 @@ window.addEventListener('keydown', e => {
     setToyMode(null);
     return;
   }
-  if (!immersiveMode || !sidebarContent.hidden) return;
+  if (!immersiveMode || sidebarOpen) return;
   e.preventDefault();
   setImmersive(false);
   immersiveToggle.focus();
@@ -2237,6 +2436,7 @@ festivalPopoverEl?.addEventListener('click', e => {
   const m = b.dataset.festivalMode;
   setFestivalMode(m, true);
   if (typeof syncFarm3dLive === 'function') syncFarm3dLive();
+  renderStaticFrameIfAudioOnly();
   const def = typeof FESTIVAL_BY_ID !== 'undefined' ? FESTIVAL_BY_ID[m] : null;
   if (m === 'auto') {
     const act = activeSceneFestival();
@@ -2324,6 +2524,7 @@ function applyClockMinutes(minutes) {
   if (state.clock === hour) return;
   state.clock = hour;
   syncClock();
+  renderStaticFrameIfAudioOnly();
 }
 function syncClock() {
   const m = Math.round(state.clock * 60);
@@ -2400,6 +2601,7 @@ function syncSeason() {
   seasonDial.setAttribute('aria-valuetext', season.name);
   seasonLabel.textContent = season.name;
   seasonIcon.setAttribute('href', '#' + season.icon);
+  renderStaticFrameIfAudioOnly();
 }
 const volumeInput = document.getElementById('vol');
 const volumeInputs = [volumeInput, document.getElementById('dockVolume')];
@@ -2434,6 +2636,8 @@ function syncMasterVolume(animate = false) {
     button.setAttribute('aria-pressed', state.muted);
   }
   AE.setVolume(state.volume, state.muted);
+  syncAudioIdleState();
+  window.__TAURI__?.core?.invoke?.('sync_tray_state', { muted: state.muted }).catch?.(() => {});
 }
 applyVolumeDisplay(state.volume * 100);
 for (const input of volumeInputs) {
@@ -2483,6 +2687,50 @@ systemTheme.addEventListener('change', () => {
 });
 syncTheme();
 
+const fpsModeButtons = document.querySelectorAll('#fpsModes button[data-fps-mode]');
+const idleThrottleInput = document.getElementById('idleThrottle');
+const idleThrottleRow = document.getElementById('idleThrottleRow');
+function syncFpsControls() {
+  for (const button of fpsModeButtons) {
+    button.setAttribute('aria-pressed', String(button.dataset.fpsMode === fpsMode));
+  }
+  if (idleThrottleInput) idleThrottleInput.checked = idleThrottleEnabled;
+  if (idleThrottleRow) idleThrottleRow.classList.toggle('inactive', fpsMode !== '60');
+}
+function setFpsMode(mode, notify = false) {
+  if (mode !== '60' && mode !== '30' && mode !== 'audio') return;
+  fpsMode = mode;
+  isIdleThrottled = false;
+  lastUserInteraction = performance.now();
+  try { localStorage.setItem('wn-fps-mode', mode); } catch (err) { /* 忽略 */ }
+  syncFpsControls();
+  syncPlaybackVisibility();
+  if (notify) {
+    const tips = {
+      '60': '画面帧率已切换为流畅 60 帧',
+      '30': '画面帧率已切换为节能 30 帧',
+      'audio': '已开启仅听声音（冻结画面，功耗最低）',
+    };
+    showToast(tips[mode]);
+  }
+}
+function setIdleThrottleEnabled(enabled, notify = false) {
+  idleThrottleEnabled = !!enabled;
+  if (!idleThrottleEnabled) isIdleThrottled = false;
+  lastUserInteraction = performance.now();
+  try { localStorage.setItem('wn-idle-throttle', idleThrottleEnabled ? '1' : '0'); } catch (err) { /* 忽略 */ }
+  syncFpsControls();
+  syncTargetFps();
+  if (notify) {
+    showToast(idleThrottleEnabled ? '已开启静置 30 秒自动降频节能' : '已关闭静置自动降频，保持满帧运行');
+  }
+}
+for (const button of fpsModeButtons) {
+  button.addEventListener('click', () => setFpsMode(button.dataset.fpsMode, true));
+}
+idleThrottleInput?.addEventListener('change', () => setIdleThrottleEnabled(idleThrottleInput.checked, true));
+syncFpsControls();
+
 const uiStyleButtons = document.querySelectorAll('#uiStyles button[data-ui-style]');
 const validUiStyles = new Set([...uiStyleButtons].map(b => b.dataset.uiStyle));
 function syncUiStyle() {
@@ -2516,18 +2764,68 @@ for (const button of uiStyleButtons) {
   }
 }
 syncUiStyle();
-function enterWorld() {
+function enterWorld(opts = {}) {
   if (!AE.ctx) {
     AE.init();
     items.forEach(it => { it.src = AE.createSource(it.def); });
-  } else AE.ctx.resume();
+  } else AE.resume(true);
+  syncAudioIdleState();
+  syncPlaybackVisibility();
   const gate = document.getElementById('gate');
   wrap.inert = false;
   if (gate.contains(document.activeElement)) sidebarToggle.focus();
   gate.inert = true;
-  gate.classList.add('hide');
+  if (opts?.instant) {
+    gate.style.transition = 'none';
+    gate.classList.add('hide');
+    void gate.offsetWidth;
+    gate.style.transition = '';
+  } else {
+    gate.classList.add('hide');
+  }
 }
-document.getElementById('enter').addEventListener('click', enterWorld);
+document.getElementById('enter').addEventListener('click', () => enterWorld());
+
+/* 桌面端偏好（关闭最小化到托盘、启动直进上次场景）与系统托盘快捷指令 */
+{
+  const tauriCore = window.__TAURI__?.core;
+  const prefsSection = document.getElementById('desktopPrefsSection');
+  const closeToTrayInput = document.getElementById('closeToTrayToggle');
+  const autoEnterInput = document.getElementById('autoEnterToggle');
+  if (tauriCore?.invoke) {
+    if (prefsSection) prefsSection.hidden = false;
+    let closeToTray = true;
+    let autoEnter = true;
+    try {
+      if (localStorage.getItem('wn-close-to-tray') === '0') closeToTray = false;
+      if (localStorage.getItem('wn-auto-enter') === '0') autoEnter = false;
+    } catch (e) {}
+    if (closeToTrayInput) closeToTrayInput.checked = closeToTray;
+    if (autoEnterInput) autoEnterInput.checked = autoEnter;
+    tauriCore.invoke('set_desktop_prefs', { closeToTray }).catch(() => {});
+    tauriCore.invoke('sync_tray_state', { muted: state.muted }).catch(() => {});
+    closeToTrayInput?.addEventListener('change', () => {
+      closeToTray = closeToTrayInput.checked;
+      try { localStorage.setItem('wn-close-to-tray', closeToTray ? '1' : '0'); } catch (e) {}
+      tauriCore.invoke('set_desktop_prefs', { closeToTray }).catch(() => {});
+      showToast(closeToTray ? '点击关闭时将最小化到系统托盘继续播放' : '点击关闭时将直接退出软件');
+    });
+    autoEnterInput?.addEventListener('change', () => {
+      autoEnter = autoEnterInput.checked;
+      try { localStorage.setItem('wn-auto-enter', autoEnter ? '1' : '0'); } catch (e) {}
+      showToast(autoEnter ? '下次启动将直接进入上次的场景' : '下次启动将显示欢迎入口页');
+    });
+    window.addEventListener('desktoptrayaction', ({ detail }) => {
+      const action = detail?.action;
+      if (action === 'toggleMute') {
+        state.muted = !state.muted;
+        syncMasterVolume(true);
+      } else if (action === 'shuffle' && typeof shuffleMood === 'function') {
+        shuffleMood();
+      }
+    });
+  }
+}
 
 /* 支持用 #farm / #town / #camp 或 ?recipe=WN1-... 直接打开场景与配方 */
 const toastEl = document.getElementById('toast');
@@ -2668,24 +2966,37 @@ const decorDockLabelEl = document.getElementById('decorDockLabel');
 const decorDockCountEl = document.getElementById('decorDockCount');
 const decorDockClearEl = document.getElementById('decorDockClear');
 
+let toyTrayOpen = false;
+let decorTrayOpen = false;
+
 function setToyTrayOpen(open) {
   if (!toyTrayEl || !toyDockToggleEl) return;
-  if (open) setDecorTrayOpen(false);
-  toyTrayEl.hidden = !open;
-  toyDockToggleEl.setAttribute('aria-expanded', String(!!open));
-  toyDockEl?.classList.toggle('open', !!open);
+  const next = !!open;
+  if (next) setDecorTrayOpen(false);
+  toyTrayOpen = next;
+  toyTrayEl.dataset.open = String(toyTrayOpen);
+  toyTrayEl.inert = !toyTrayOpen;
+  toyDockToggleEl.setAttribute('aria-expanded', String(toyTrayOpen));
+  toyDockEl?.classList.toggle('open', toyTrayOpen);
 }
 
 function setDecorTrayOpen(open) {
   if (!decorTrayEl || !decorDockToggleEl) return;
-  if (open && toyTrayEl && !toyTrayEl.hidden) {
-    toyTrayEl.hidden = true;
+  const next = !!open;
+  if (next && toyTrayOpen) {
+    toyTrayOpen = false;
+    if (toyTrayEl) {
+      toyTrayEl.dataset.open = 'false';
+      toyTrayEl.inert = true;
+    }
     toyDockToggleEl?.setAttribute('aria-expanded', 'false');
     toyDockEl?.classList.remove('open');
   }
-  decorTrayEl.hidden = !open;
-  decorDockToggleEl.setAttribute('aria-expanded', String(!!open));
-  toyDockEl?.classList.toggle('decor-open', !!open);
+  decorTrayOpen = next;
+  decorTrayEl.dataset.open = String(decorTrayOpen);
+  decorTrayEl.inert = !decorTrayOpen;
+  decorDockToggleEl.setAttribute('aria-expanded', String(decorTrayOpen));
+  toyDockEl?.classList.toggle('decor-open', decorTrayOpen);
 }
 
 function syncDecorDockUi() {
@@ -2747,17 +3058,22 @@ decorTrayTabsEl?.addEventListener('click', e => {
     b.setAttribute('aria-selected', String(b === btn));
   });
   renderDecorTrayGrid();
+  if (decorTrayGridEl) {
+    decorTrayGridEl.classList.remove('cat-switching');
+    void decorTrayGridEl.offsetWidth;
+    decorTrayGridEl.classList.add('cat-switching');
+  }
 });
 
-toyDockToggleEl?.addEventListener('click', () => setToyTrayOpen(toyTrayEl.hidden));
+toyDockToggleEl?.addEventListener('click', () => setToyTrayOpen(!toyTrayOpen));
 toyDockClearEl?.addEventListener('click', () => setToyMode(null));
-decorDockToggleEl?.addEventListener('click', () => setDecorTrayOpen(decorTrayEl.hidden));
+decorDockToggleEl?.addEventListener('click', () => setDecorTrayOpen(!decorTrayOpen));
 decorDockClearEl?.addEventListener('click', () => setDecorMode(null));
 decorClearAllEl?.addEventListener('click', () => clearSceneDecors());
 document.addEventListener('pointerdown', e => {
   if (!toyDockEl?.contains(e.target)) {
-    if (toyTrayEl && !toyTrayEl.hidden) setToyTrayOpen(false);
-    if (decorTrayEl && !decorTrayEl.hidden) setDecorTrayOpen(false);
+    if (toyTrayOpen) setToyTrayOpen(false);
+    if (decorTrayOpen) setDecorTrayOpen(false);
   }
 });
 
@@ -3156,52 +3472,30 @@ function syncView3dControls() {
   if (v3dModeBadge) v3dModeBadge.textContent = c.mode === 'cuboid' ? 'Blockbench' : 'Pixel Splats';
 }
 
-function setView3dEnabled(on, silent = false) {
-  if (!window.Farm3D || !view3dToggle) return;
-  const can3d = Boolean(window.Farm3D.supportsScene?.(scene?.id));
-  const target = Boolean(on && can3d);
-  if (target) {
-    window.Farm3D.setScene?.(scene.id);
-    const ok = window.Farm3D.setEnabled(true);
-    if (!ok) {
-      if (!silent) showToast('当前浏览器不支持 WebGL2，已保持 2D 像素模式');
-      return;
-    }
-    syncFarm3dLive();
-  } else {
-    window.Farm3D.setEnabled(false);
-  }
-  const active = window.Farm3D.isEnabled();
-  view3dToggle.setAttribute('aria-pressed', String(active));
-  if (view3dLabel) view3dLabel.textContent = active ? '返回2D' : '3D像素';
-  if (view3dPanelToggle) {
-    view3dPanelToggle.hidden = !active;
-    view3dPanelToggle.setAttribute('aria-expanded', String(active && view3dPanelOpen));
-  }
-  if (view3dPanel) view3dPanel.hidden = !(active && view3dPanelOpen);
-  const dock = document.getElementById('toyDock');
-  if (dock) dock.hidden = active;
-  if (active) {
-    if (typeof tip !== 'undefined' && tip) tip.style.opacity = '0';
-    syncView3dControls();
-    if (!silent) showToast(`已切换到${scene?.name || '当前场景'} 3D 像素箱庭（拖拽可 360° 观察）`);
-  } else if (!silent && can3d) {
-    showToast('已切换回原版 2D 像素风');
-  }
+function setView3dPanelVisible(open) {
+  if (!view3dPanel) return;
+  const visible = !!open;
+  view3dPanel.dataset.open = String(visible);
+  view3dPanel.inert = !visible;
 }
 
-function syncView3dForScene(id) {
-  const can3d = Boolean(window.Farm3D?.supportsScene?.(id));
-  if (view3dToggle) view3dToggle.hidden = !can3d;
-  if (can3d) {
-    window.Farm3D.setScene?.(id);
-    if (window.Farm3D.isEnabled()) syncFarm3dLive();
-  } else if (window.Farm3D?.isEnabled()) {
-    setView3dEnabled(false, true);
-  }
+const FARM3D_SUPPORTED_SCENES = new Set([
+  'farm', 'town', 'camp', 'sea', 'cabin', 'garden', 'study', 'pond', 'train', 'space',
+  'airship', 'laundry', 'bamboo', 'desert', 'nightferry', 'greenhouse', 'hotspring',
+  'deep', 'printshop', 'karst', 'projection', 'weatherstation', 'watermill',
+  'aurora', 'glowgrove', 'clocktower', 'glasshall', 'kiteroof',
+]);
+let farm3dMounted = false;
+let farm3dLoadPromise = null;
+
+function sceneSupports3d(id) {
+  if (!id) return false;
+  return window.Farm3D ? Boolean(window.Farm3D.supportsScene?.(id)) : FARM3D_SUPPORTED_SCENES.has(id);
 }
 
-if (window.Farm3D && view3dCanvas) {
+function mountFarm3dIfNeeded() {
+  if (farm3dMounted || !window.Farm3D || !view3dCanvas) return Boolean(window.Farm3D);
+  farm3dMounted = true;
   window.Farm3D.mount(view3dCanvas, st => {
     if (v3dResInfo && st.w && st.h) v3dResInfo.textContent = `${st.w}×${st.h}`;
     if (v3dStat) {
@@ -3220,49 +3514,166 @@ if (window.Farm3D && view3dCanvas) {
       marker = { x: s.x, y: s.y, t: 0 };
     }
   });
-  view3dToggle?.addEventListener('click', () => setView3dEnabled(!window.Farm3D.isEnabled()));
+  return true;
+}
+
+function ensureFarm3dLoaded() {
+  if (window.Farm3D) {
+    mountFarm3dIfNeeded();
+    return Promise.resolve(window.Farm3D);
+  }
+  if (farm3dLoadPromise) return farm3dLoadPromise;
+  farm3dLoadPromise = new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = 'farm3d.js';
+    script.onload = () => {
+      if (window.Farm3D) {
+        mountFarm3dIfNeeded();
+        resolve(window.Farm3D);
+      } else {
+        reject(new Error('3D 像素引擎初始化失败'));
+      }
+    };
+    script.onerror = () => reject(new Error('无法加载 3D 像素引擎'));
+    document.head.appendChild(script);
+  }).catch(err => {
+    farm3dLoadPromise = null;
+    throw err;
+  });
+  return farm3dLoadPromise;
+}
+
+function setView3dEnabled(on, silent = false) {
+  if (!view3dToggle) return;
+  const can3d = sceneSupports3d(scene?.id);
+  const target = Boolean(on && can3d);
+  if (target && !window.Farm3D) {
+    if (!silent) showToast('正在按需载入 3D 像素引擎…', 1600);
+    view3dToggle.disabled = true;
+    ensureFarm3dLoaded().then(() => {
+      view3dToggle.disabled = false;
+      setView3dEnabled(true, silent);
+    }).catch(() => {
+      view3dToggle.disabled = false;
+      if (!silent) showToast('3D 像素引擎加载失败，已保持 2D 模式');
+    });
+    return;
+  }
+  if (!window.Farm3D) return;
+  mountFarm3dIfNeeded();
+  if (target) {
+    window.Farm3D.setScene?.(scene.id);
+    const ok = window.Farm3D.setEnabled(true);
+    if (!ok) {
+      if (!silent) showToast('当前浏览器不支持 WebGL2，已保持 2D 像素模式');
+      return;
+    }
+    syncFarm3dLive();
+  } else {
+    window.Farm3D.setEnabled(false);
+  }
+  const active = window.Farm3D.isEnabled();
+  view3dToggle.setAttribute('aria-pressed', String(active));
+  if (view3dLabel) view3dLabel.textContent = active ? '返回2D' : '3D像素';
+  if (view3dPanelToggle) {
+    view3dPanelToggle.hidden = !active;
+    view3dPanelToggle.setAttribute('aria-expanded', String(active && view3dPanelOpen));
+  }
+  setView3dPanelVisible(active && view3dPanelOpen);
+  const dock = document.getElementById('toyDock');
+  if (dock) dock.hidden = active;
+  if (active) {
+    const tip = document.getElementById('tip');
+    if (tip) { tip.style.opacity = '0'; tip.classList.remove('show'); }
+    syncView3dControls();
+    if (fpsMode === 'audio') {
+      window.Farm3D.setPaused(true);
+      window.Farm3D.renderOnce?.();
+    } else {
+      syncTargetFps();
+    }
+    if (!silent) showToast(`已切换到${scene?.name || '当前场景'} 3D 像素箱庭（拖拽可 360° 观察）`);
+  } else if (!silent && can3d) {
+    renderStaticFrameIfAudioOnly();
+    showToast('已切换回原版 2D 像素风');
+  }
+}
+
+function syncView3dForScene(id) {
+  const can3d = sceneSupports3d(id);
+  if (view3dToggle) view3dToggle.hidden = !can3d;
+  if (can3d && window.Farm3D) {
+    window.Farm3D.setScene?.(id);
+    if (window.Farm3D.isEnabled()) syncFarm3dLive();
+  } else if (window.Farm3D?.isEnabled()) {
+    setView3dEnabled(false, true);
+  }
+}
+
+if (view3dCanvas) {
+  mountFarm3dIfNeeded();
+  view3dToggle?.addEventListener('click', () => setView3dEnabled(!(window.Farm3D?.isEnabled())));
   view3dPanelToggle?.addEventListener('click', () => {
     view3dPanelOpen = !view3dPanelOpen;
-    if (view3dPanel) view3dPanel.hidden = !view3dPanelOpen;
+    setView3dPanelVisible(view3dPanelOpen);
     view3dPanelToggle.setAttribute('aria-expanded', String(view3dPanelOpen));
   });
   view3dPanel?.querySelectorAll('.v3d-seg[data-v3d-group]').forEach(seg => {
     const g = seg.dataset.v3dGroup;
     seg.addEventListener('click', e => {
       const btn = e.target.closest('button');
-      if (!btn) return;
+      if (!btn || !window.Farm3D) return;
       const v = g === 'res' ? Number(btn.dataset.val) : btn.dataset.val;
       window.Farm3D.setConfig({ [g]: v });
       syncView3dControls();
     });
   });
   v3dOutlineBtn?.addEventListener('click', () => {
+    if (!window.Farm3D) return;
     window.Farm3D.setConfig({ outline: !window.Farm3D.getConfig().outline });
     syncView3dControls();
   });
   v3dDitherBtn?.addEventListener('click', () => {
+    if (!window.Farm3D) return;
     window.Farm3D.setConfig({ dither: !window.Farm3D.getConfig().dither });
     syncView3dControls();
   });
   v3dSpinBtn?.addEventListener('click', () => {
+    if (!window.Farm3D) return;
     window.Farm3D.setConfig({ spin: !window.Farm3D.getConfig().spin });
     syncView3dControls();
   });
   v3dBrightInput?.addEventListener('input', () => {
+    if (!window.Farm3D) return;
     window.Farm3D.setConfig({ bright: Number(v3dBrightInput.value) / 100 });
     syncView3dControls();
   });
 }
 
 const userRecordingsReady = loadUserRecordings();
-loadScene(SCENES.some(s => s.id === location.hash.slice(1)) ? location.hash.slice(1) : 'farm');
 {
-  const recipeParam = new URLSearchParams(location.search).get('recipe');
+  const hashScene = location.hash.slice(1);
+  let savedScene = '';
+  try { savedScene = localStorage.getItem('wn-last-scene') || ''; } catch (e) {}
+  const initialScene = SCENES.some(s => s.id === hashScene)
+    ? hashScene
+    : (window.__TAURI__?.core && SCENES.some(s => s.id === savedScene) ? savedScene : 'farm');
+  loadScene(initialScene);
+}
+{
+  const qs = new URLSearchParams(location.search);
+  const recipeParam = qs.get('recipe');
   if (recipeParam) {
     const decoded = decodeRecipeCode(recipeParam);
     if (decoded && Object.values(decoded.tracks ?? {}).some(id => id.startsWith('user-audio-'))) {
       userRecordingsReady.then(() => applyRecipe(decoded, '分享配方'));
     } else if (decoded) applyRecipe(decoded, '分享配方');
+  }
+  /* 桌面版默认跳过欢迎遮罩，直接进入上次场景并开始播放（可通过设置关闭或 ?gate=1 强制显示） */
+  if (window.__TAURI__?.core && qs.get('gate') !== '1' && !location.search.includes('nogate')) {
+    let autoEnter = true;
+    try { autoEnter = localStorage.getItem('wn-auto-enter') !== '0'; } catch (e) {}
+    if (autoEnter) enterWorld({ instant: true });
   }
 }
 if (location.search.includes('nogate')) {
