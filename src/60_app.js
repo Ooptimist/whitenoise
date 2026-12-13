@@ -2846,112 +2846,215 @@ document.getElementById('enter').addEventListener('click', () => enterWorld());
 
 /* 用户数据一键导出备份与恢复（设置、收藏配方、场景摆件布置、自定义录音） */
 {
+  const tauriCore = window.__TAURI__?.core;
   const exportBtn = document.getElementById('exportBackupBtn');
   const importBtn = document.getElementById('importBackupBtn');
   const importInput = document.getElementById('importBackupInput');
+  const pathTextEl = document.getElementById('backupPathText');
+  const openFolderBtn = document.getElementById('openBackupFolderBtn');
   const TRANSIENT_BACKUP_KEYS = new Set([
     'wn-update-session', 'wn-update-checked-at', 'wn-update-notice', 'wn-update-seen-version',
   ]);
+  let lastBackupPath = '';
+  let lastBackupDir = '';
+
+  function formatShortPath(fullPath) {
+    if (!fullPath) return '';
+    const norm = fullPath.replace(/\//g, '\\');
+    const parts = norm.split('\\').filter(Boolean);
+    if (parts.length <= 2) return norm;
+    return `…\\${parts[parts.length - 2]}\\${parts[parts.length - 1]}`;
+  }
+
+  function updateBackupPathUi({ label, fullPath, dir, showOpen }) {
+    if (fullPath !== undefined) lastBackupPath = fullPath || '';
+    if (dir !== undefined) lastBackupDir = dir || '';
+    if (pathTextEl) {
+      pathTextEl.textContent = label || '导出时可选保存位置（JSON）';
+      pathTextEl.title = fullPath || dir || label || '';
+    }
+    if (openFolderBtn) {
+      openFolderBtn.hidden = !showOpen;
+    }
+  }
+
+  async function refreshDesktopBackupInfo() {
+    if (!tauriCore?.invoke) return;
+    try {
+      const info = await tauriCore.invoke('get_backup_info');
+      if (!info) return;
+      if (info.lastPath && info.lastExists) {
+        updateBackupPathUi({
+          label: `上次备份：${formatShortPath(info.lastPath)}`,
+          fullPath: info.lastPath,
+          dir: info.lastDir || info.defaultDir,
+          showOpen: true,
+        });
+      } else {
+        const dir = info.lastDir || info.defaultDir || '';
+        updateBackupPathUi({
+          label: dir ? `默认位置：${formatShortPath(dir)}` : '默认位置：文档\\像素白噪音备份',
+          fullPath: '',
+          dir,
+          showOpen: Boolean(dir),
+        });
+      }
+    } catch (e) { /* 忽略非桌面环境或旧 mock */ }
+  }
+
+  async function buildBackupPayload() {
+    const storage = {};
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (!key || !key.startsWith('wn-') || TRANSIENT_BACKUP_KEYS.has(key)) continue;
+      const val = localStorage.getItem(key);
+      if (typeof val === 'string') storage[key] = val;
+    }
+    const userRecs = typeof exportAllUserRecordings === 'function' ? await exportAllUserRecordings() : [];
+    const payload = {
+      app: 'pixel-whitenoise',
+      schema: 1,
+      exportedAt: new Date().toISOString(),
+      storage,
+      recordings: userRecs,
+    };
+    const d = new Date();
+    const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+    return {
+      suggestedName: `pixel-whitenoise-backup-${stamp}.json`,
+      jsonText: JSON.stringify(payload, null, 2),
+      keyCount: Object.keys(storage).length,
+      recCount: userRecs.length,
+    };
+  }
 
   async function exportUserBackup() {
     if (exportBtn) exportBtn.disabled = true;
     try {
-      const storage = {};
-      for (let i = 0; i < localStorage.length; i++) {
-        const key = localStorage.key(i);
-        if (!key || !key.startsWith('wn-') || TRANSIENT_BACKUP_KEYS.has(key)) continue;
-        const val = localStorage.getItem(key);
-        if (typeof val === 'string') storage[key] = val;
+      const { suggestedName, jsonText, keyCount, recCount } = await buildBackupPayload();
+      const recSuffix = recCount ? `、${recCount} 段录音` : '';
+
+      // 1. 桌面端：弹出原生「另存为」对话框，默认定位到「文档\像素白噪音备份」或上次备份目录
+      if (tauriCore?.invoke) {
+        const saved = await tauriCore.invoke('export_backup_file', { suggestedName, content: jsonText });
+        if (!saved) return; // 用户取消
+        updateBackupPathUi({
+          label: `已备份：${formatShortPath(saved.path)}`,
+          fullPath: saved.path,
+          dir: saved.dir,
+          showOpen: true,
+        });
+        showToast(`已导出到：${saved.path}（${keyCount} 项设置${recSuffix}）`, 4200);
+        return;
       }
-      const userRecs = typeof exportAllUserRecordings === 'function' ? await exportAllUserRecordings() : [];
-      const payload = {
-        app: 'pixel-whitenoise',
-        schema: 1,
-        exportedAt: new Date().toISOString(),
-        storage,
-        recordings: userRecs,
-      };
-      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
+
+      // 2. 网页端（支持 File System Access API 时，弹出系统保存框并记住上次目录）
+      if (typeof window.showSaveFilePicker === 'function') {
+        try {
+          const handle = await window.showSaveFilePicker({
+            id: 'whitenoise-backup',
+            startIn: 'documents',
+            suggestedName,
+            types: [{ description: '像素白噪音备份 (JSON)', accept: { 'application/json': ['.json'] } }],
+          });
+          const writable = await handle.createWritable();
+          await writable.write(jsonText);
+          await writable.close();
+          updateBackupPathUi({ label: `已保存：${handle.name}`, fullPath: handle.name, showOpen: false });
+          showToast(`已导出备份：${handle.name}（${keyCount} 项设置${recSuffix}）`, 3600);
+          return;
+        } catch (err) {
+          if (err?.name === 'AbortError') return;
+        }
+      }
+
+      // 3. 通用网页端兜底：浏览器默认下载目录，并明确提示文件名与位置
+      const blob = new Blob([jsonText], { type: 'application/json;charset=utf-8' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
-      const d = new Date();
-      const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
       a.href = url;
-      a.download = `pixel-whitenoise-backup-${stamp}.json`;
+      a.download = suggestedName;
       document.body.appendChild(a);
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 4000);
-      const keyCount = Object.keys(storage).length;
-      showToast(`已导出备份（${keyCount} 项设置${userRecs.length ? `、${userRecs.length} 段录音` : ''}）`, 2800);
+      updateBackupPathUi({ label: `已导出至浏览器下载目录：${suggestedName}`, fullPath: suggestedName, showOpen: false });
+      showToast(`已导出至浏览器下载目录：${suggestedName}（${keyCount} 项设置${recSuffix}）`, 4200);
     } catch (err) {
       console.warn('导出备份失败', err);
-      showToast('导出备份失败，请重试');
+      showToast(typeof err === 'string' ? err : '导出备份失败，请重试');
     } finally {
       if (exportBtn) exportBtn.disabled = false;
     }
   }
 
-  async function importUserBackup(file) {
+  async function applyBackupJsonText(text, sourceLabel = '') {
+    const data = JSON.parse(text);
+    if (!data || data.app !== 'pixel-whitenoise' || data.schema !== 1 || !data.storage || typeof data.storage !== 'object') {
+      showToast('备份文件格式无效，请选择像素白噪音导出的 JSON 文件');
+      return false;
+    }
+    let restoredKeys = 0;
+    for (const [key, val] of Object.entries(data.storage)) {
+      if (!key.startsWith('wn-') || TRANSIENT_BACKUP_KEYS.has(key) || typeof val !== 'string') continue;
+      try {
+        localStorage.setItem(key, val);
+        restoredKeys++;
+      } catch (e) { /* 忽略配额限制 */ }
+    }
+    const restoredRecs = typeof importAllUserRecordings === 'function'
+      ? await importAllUserRecordings(data.recordings)
+      : 0;
+    // 实时应用恢复后的外观、帧率、音频、桌面偏好、配方与场景摆件
+    const themeVal = localStorage.getItem('wn-theme');
+    if (['dark', 'light', 'system'].includes(themeVal)) {
+      document.documentElement.dataset.themeMode = themeVal;
+      syncTheme();
+    }
+    const styleVal = localStorage.getItem('wn-ui-style');
+    if (styleVal && validUiStyles.has(styleVal)) {
+      document.documentElement.dataset.uiStyle = styleVal;
+      syncUiStyle();
+    }
+    const fpsVal = localStorage.getItem('wn-fps-mode');
+    if (['60', '30', 'audio'].includes(fpsVal)) setFpsMode(fpsVal, false);
+    const idleVal = localStorage.getItem('wn-idle-throttle');
+    if (idleVal === '0' || idleVal === '1') setIdleThrottleEnabled(idleVal === '1', false);
+    const spatialVal = localStorage.getItem('wn-spatial');
+    if (['mono', 'stereo', 'binaural'].includes(spatialVal)) setSpatialMode(spatialVal, false);
+    const toneVal = localStorage.getItem('wn-tone');
+    if (['natural', 'warm', 'sleep'].includes(toneVal)) setAudioToneMode(toneVal, false);
+    const clockVal = localStorage.getItem('wn-clock-mode');
+    if (['fixed', 'realtime', 'flow'].includes(clockVal)) setClockMode(clockVal, false);
+    const festVal = localStorage.getItem('wn-festival-mode');
+    if (festVal && typeof setFestivalMode === 'function') {
+      setFestivalMode(festVal);
+      if (typeof syncFestivalUi === 'function') syncFestivalUi();
+    }
+    const closeTrayEl = document.getElementById('closeToTrayToggle');
+    const autoEnterEl = document.getElementById('autoEnterToggle');
+    if (closeTrayEl) {
+      const closeToTray = localStorage.getItem('wn-close-to-tray') !== '0';
+      closeTrayEl.checked = closeToTray;
+      window.__TAURI__?.core?.invoke?.('set_desktop_prefs', { closeToTray }).catch?.(() => {});
+    }
+    if (autoEnterEl) autoEnterEl.checked = localStorage.getItem('wn-auto-enter') !== '0';
+    savedRecipes = loadSavedRecipes();
+    renderSavedRecipes();
+    if (scene && typeof loadSceneDecors === 'function') loadSceneDecors(scene.id);
+    if (typeof buildMixer === 'function') buildMixer();
+    const recSuffix = restoredRecs ? `、${restoredRecs} 段录音` : '';
+    const fromSuffix = sourceLabel ? `（来源：${sourceLabel}）` : '';
+    showToast(`已恢复 ${restoredKeys} 项设置${recSuffix}${fromSuffix}`, 3600);
+    return true;
+  }
+
+  async function importUserBackupFile(file) {
     if (!file) return;
     if (importBtn) importBtn.disabled = true;
     try {
       const text = await file.text();
-      const data = JSON.parse(text);
-      if (!data || data.app !== 'pixel-whitenoise' || data.schema !== 1 || !data.storage || typeof data.storage !== 'object') {
-        showToast('备份文件格式无效，请选择像素白噪音导出的 JSON 文件');
-        return;
-      }
-      let restoredKeys = 0;
-      for (const [key, val] of Object.entries(data.storage)) {
-        if (!key.startsWith('wn-') || TRANSIENT_BACKUP_KEYS.has(key) || typeof val !== 'string') continue;
-        try {
-          localStorage.setItem(key, val);
-          restoredKeys++;
-        } catch (e) { /* 忽略配额限制 */ }
-      }
-      const restoredRecs = typeof importAllUserRecordings === 'function'
-        ? await importAllUserRecordings(data.recordings)
-        : 0;
-      // 实时应用恢复后的外观、帧率、音频、桌面偏好、配方与场景摆件
-      const themeVal = localStorage.getItem('wn-theme');
-      if (['dark', 'light', 'system'].includes(themeVal)) {
-        document.documentElement.dataset.themeMode = themeVal;
-        syncTheme();
-      }
-      const styleVal = localStorage.getItem('wn-ui-style');
-      if (styleVal && validUiStyles.has(styleVal)) {
-        document.documentElement.dataset.uiStyle = styleVal;
-        syncUiStyle();
-      }
-      const fpsVal = localStorage.getItem('wn-fps-mode');
-      if (['60', '30', 'audio'].includes(fpsVal)) setFpsMode(fpsVal, false);
-      const idleVal = localStorage.getItem('wn-idle-throttle');
-      if (idleVal === '0' || idleVal === '1') setIdleThrottleEnabled(idleVal === '1', false);
-      const spatialVal = localStorage.getItem('wn-spatial');
-      if (['mono', 'stereo', 'binaural'].includes(spatialVal)) setSpatialMode(spatialVal, false);
-      const toneVal = localStorage.getItem('wn-tone');
-      if (['natural', 'warm', 'sleep'].includes(toneVal)) setAudioToneMode(toneVal, false);
-      const clockVal = localStorage.getItem('wn-clock-mode');
-      if (['fixed', 'realtime', 'flow'].includes(clockVal)) setClockMode(clockVal, false);
-      const festVal = localStorage.getItem('wn-festival-mode');
-      if (festVal && typeof setFestivalMode === 'function') {
-        setFestivalMode(festVal);
-        if (typeof syncFestivalUi === 'function') syncFestivalUi();
-      }
-      const closeTrayEl = document.getElementById('closeToTrayToggle');
-      const autoEnterEl = document.getElementById('autoEnterToggle');
-      if (closeTrayEl) {
-        const closeToTray = localStorage.getItem('wn-close-to-tray') !== '0';
-        closeTrayEl.checked = closeToTray;
-        window.__TAURI__?.core?.invoke?.('set_desktop_prefs', { closeToTray }).catch?.(() => {});
-      }
-      if (autoEnterEl) autoEnterEl.checked = localStorage.getItem('wn-auto-enter') !== '0';
-      savedRecipes = loadSavedRecipes();
-      renderSavedRecipes();
-      if (scene && typeof loadSceneDecors === 'function') loadSceneDecors(scene.id);
-      if (typeof buildMixer === 'function') buildMixer();
-      showToast(`已恢复备份（${restoredKeys} 项设置${restoredRecs ? `、${restoredRecs} 段录音` : ''}）`, 3000);
+      await applyBackupJsonText(text, file.name);
     } catch (err) {
       console.warn('导入备份失败', err);
       showToast('无法解析备份文件，请检查文件是否完整');
@@ -2961,12 +3064,59 @@ document.getElementById('enter').addEventListener('click', () => enterWorld());
     }
   }
 
+  async function triggerImportBackup() {
+    if (tauriCore?.invoke) {
+      if (importBtn) importBtn.disabled = true;
+      try {
+        const picked = await tauriCore.invoke('import_backup_file');
+        if (!picked) return; // 用户取消
+        const ok = await applyBackupJsonText(picked.content, formatShortPath(picked.path));
+        if (ok) {
+          updateBackupPathUi({
+            label: `已恢复：${formatShortPath(picked.path)}`,
+            fullPath: picked.path,
+            dir: picked.dir,
+            showOpen: true,
+          });
+        }
+      } catch (err) {
+        console.warn('导入备份失败', err);
+        showToast(typeof err === 'string' ? err : '无法读取备份文件，请重试');
+      } finally {
+        if (importBtn) importBtn.disabled = false;
+      }
+      return;
+    }
+    if (typeof window.showOpenFilePicker === 'function') {
+      try {
+        const [handle] = await window.showOpenFilePicker({
+          id: 'whitenoise-backup',
+          startIn: 'documents',
+          multiple: false,
+          types: [{ description: '像素白噪音备份 (JSON)', accept: { 'application/json': ['.json'] } }],
+        });
+        const file = await handle.getFile();
+        await importUserBackupFile(file);
+        return;
+      } catch (err) {
+        if (err?.name === 'AbortError') return;
+      }
+    }
+    importInput?.click();
+  }
+
   exportBtn?.addEventListener('click', exportUserBackup);
-  importBtn?.addEventListener('click', () => importInput?.click());
+  importBtn?.addEventListener('click', triggerImportBackup);
   importInput?.addEventListener('change', () => {
     const file = importInput.files?.[0];
-    if (file) importUserBackup(file);
+    if (file) importUserBackupFile(file);
   });
+  openFolderBtn?.addEventListener('click', () => {
+    tauriCore?.invoke?.('reveal_backup_location', { path: lastBackupPath || lastBackupDir || null })
+      .catch(err => showToast(typeof err === 'string' ? err : '无法打开备份目录'));
+  });
+  refreshDesktopBackupInfo();
+  document.getElementById('themeButton')?.addEventListener('click', refreshDesktopBackupInfo);
 }
 
 /* 支持用 #farm / #town / #camp 或 ?recipe=WN1-... 直接打开场景与配方 */
@@ -3587,6 +3737,17 @@ function collectFarm3dPets() {
       active: i === state.active,
     });
   }
+  // 场景鸟类沿用 2D 的精灵与睡眠状态，不加入可选宠物列表。
+  const birds = scene.id === 'camp' ? itemById.owl : scene.id === 'sea' ? itemById.gulls : null;
+  if (birds) for (const n of birds.npcs) {
+    const owl = n.spr === 'owl';
+    let frame = 0;
+    if (n.state === 'sleep') frame = SLEEP_FRAME[n.spr];
+    else if (owl) frame = n.anim % 1.65 < .065 ? 1 : 0;
+    else if (n.state === 'walk') frame = Math.floor(n.anim) % 2;
+    else if (n.state === 'peck') frame = 1;
+    out.push({ spr: n.spr, frame, x: n.x, y: n.y, facing: n.flip ? -1 : 1, scale: owl ? .86 : .95 });
+  }
   return out;
 }
 
@@ -3599,6 +3760,7 @@ function syncFarm3dLive() {
     rainOn: Boolean((weather?.on && (scene?.rain || scene?.weather === 'rain')) || itemById.rain?.on),
     snowOn: Boolean(itemById.snow?.on),
     chimeOn: !!itemById.chime?.on,
+    beaconOn: !!itemById.foghorn?.on,
     trainOn: Boolean(itemById.train?.on || itemById.rail?.on),
     fanOn: itemById.fan ? !!itemById.fan.on : true,
     clockOn: itemById.clock ? !!itemById.clock.on : true,
@@ -3763,7 +3925,10 @@ function syncView3dForScene(id) {
   if (view3dToggle) view3dToggle.hidden = !can3d;
   if (can3d && window.Farm3D) {
     window.Farm3D.setScene?.(id);
-    if (window.Farm3D.isEnabled()) syncFarm3dLive();
+    if (window.Farm3D.isEnabled()) {
+      syncFarm3dLive();
+      syncView3dControls();
+    }
   } else if (window.Farm3D?.isEnabled()) {
     setView3dEnabled(false, true);
   }

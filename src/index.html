@@ -118,6 +118,8 @@
   <symbol id="i-decor-carousel" viewBox="0 0 24 24"><path d="M12 3v2M4 10l8-5 8 5H4Zm2 0v8m6-8v8m6-8v8M4 18h16v2H4v-2Zm4-4h2m4-1h2"/></symbol>
   <symbol id="i-cube" viewBox="0 0 24 24"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Zm0 9 8-4.5M12 12v9m0-9L4 7.5"/></symbol>
   <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2.2"/><circle cx="15" cy="17" r="2.2"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11m0 0-4-4m4 4 4-4M4 17v2a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-2"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15V4m0 0-4 4m4-4 4 4M4 17v2a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-2"/></symbol>
 </svg>
 <div id="wrap" inert>
   <aside id="panel" aria-label="侧栏控制">
@@ -193,10 +195,22 @@
         </div>
         <div class="popover-section">
           <span class="popover-label">数据备份与恢复</span>
-          <div class="backup-actions">
-            <button id="exportBackupBtn" class="bar-button" type="button" title="导出全部设置、收藏心情配方、场景摆件布置与自定义录音">导出备份</button>
-            <button id="importBackupBtn" class="bar-button" type="button" title="从 JSON 备份文件一键恢复全部设置、配方、摆件与录音">导入恢复</button>
-            <input id="importBackupInput" type="file" accept=".json,application/json" hidden>
+          <div class="backup-card">
+            <div class="backup-actions">
+              <button id="exportBackupBtn" class="backup-btn" type="button" title="选择保存位置并导出全部设置、收藏配方、摆件布置与自定义录音">
+                <svg class="icon" aria-hidden="true"><use href="#i-upload"/></svg>
+                <span>导出备份</span>
+              </button>
+              <button id="importBackupBtn" class="backup-btn" type="button" title="定位备份目录并从 JSON 备份文件一键恢复全部数据">
+                <svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>
+                <span>导入恢复</span>
+              </button>
+              <input id="importBackupInput" type="file" accept=".json,application/json" hidden>
+            </div>
+            <div id="backupPathRow" class="backup-path-row">
+              <span id="backupPathText" class="backup-path-text">导出时可选保存位置（JSON）</span>
+              <button id="openBackupFolderBtn" class="backup-open-btn" type="button" hidden title="在资源管理器中打开备份所在位置">打开位置</button>
+            </div>
           </div>
         </div>
         <div class="popover-section">

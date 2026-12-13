@@ -7,6 +7,7 @@ use std::sync::Mutex;
 use tauri::menu::MenuItem;
 use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, Wry};
 
+mod backup;
 mod delta;
 mod updater;
 #[cfg(windows)]
@@ -415,6 +416,10 @@ fn main() {
             set_desktop_prefs,
             sync_tray_state,
             set_tray_tooltip,
+            backup::get_backup_info,
+            backup::export_backup_file,
+            backup::import_backup_file,
+            backup::reveal_backup_location,
             updater::app_version,
             updater::check_app_update,
             updater::download_app_update,

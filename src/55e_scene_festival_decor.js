@@ -7,22 +7,6 @@
    - 自动采集夜景多色光晕 + 全部 27×12 节日可点击彩蛋
    ========================================================================== */
 
-// 供深海声呐、放映胶片、彩窗玻璃、风筝材质复用的节令色板与微标
-const sceneFestivalColors = {
-  newyear:     ['#557b9c', '#303f62', '#d1e9f1'],
-  spring:      ['#ae3d40', '#6c2e37', '#f0cb73'],
-  lantern:     ['#c66b85', '#744a72', '#ffe2a1'],
-  qingming:    ['#769576', '#405f55', '#d5e4c0'],
-  laborday:    ['#6e8158', '#494e3d', '#ddc78c'],
-  dragonboat:  ['#56917d', '#375f59', '#e6c17c'],
-  qixi:        ['#8c75a9', '#574773', '#ebbbd5'],
-  midautumn:   ['#c58d49', '#745337', '#f5d989'],
-  nationalday: ['#c15249', '#813736', '#f9d47d'],
-  chongyang:   ['#bd964b', '#73593b', '#f2de9c'],
-  halloween:   ['#b76d3a', '#5c4360', '#f7c87b'],
-  christmas:   ['#5e8269', '#3d5352', '#e1c380'],
-};
-
 function sceneFestivalMark(g, x, y, fest, size = 1, ink = sceneFestivalColors[fest][2]) {
   const p = (dx, dy, w = 1, h = 1) => rect(g, x + dx * size, y + dy * size, w * size, h * size, ink);
   switch (fest) {

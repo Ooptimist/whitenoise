@@ -17,6 +17,22 @@ const FESTIVAL_DEFS = [
   { id: 'christmas',  name: '圣诞', icon: '🎄', tip: '圣诞花环、屋旁彩灯小松树、点礼盒让松树亮起来、宠物戴圣诞帽' },
 ];
 const FESTIVAL_BY_ID = Object.fromEntries(FESTIVAL_DEFS.map(f => [f.id, f]));
+// 2D 装饰和 3D 材质共用，桌面端的两个绘制模块可独立按需加载。
+const sceneFestivalColors = {
+  newyear:     ['#557b9c', '#303f62', '#d1e9f1'],
+  spring:      ['#ae3d40', '#6c2e37', '#f0cb73'],
+  lantern:     ['#c66b85', '#744a72', '#ffe2a1'],
+  qingming:    ['#769576', '#405f55', '#d5e4c0'],
+  laborday:    ['#6e8158', '#494e3d', '#ddc78c'],
+  dragonboat:  ['#56917d', '#375f59', '#e6c17c'],
+  qixi:        ['#8c75a9', '#574773', '#ebbbd5'],
+  midautumn:   ['#c58d49', '#745337', '#f5d989'],
+  nationalday: ['#c15249', '#813736', '#f9d47d'],
+  chongyang:   ['#bd964b', '#73593b', '#f2de9c'],
+  halloween:   ['#b76d3a', '#5c4360', '#f7c87b'],
+  christmas:   ['#5e8269', '#3d5352', '#e1c380'],
+};
+
 /* 2025~2036 年传统节日公历日期。清明与重阳核对香港天文台逐年公曆與農曆對照表。 */
 const LUNAR_FESTIVAL_DATES = {
   // 正月初一（春节：-3..+12；元宵：+13..+15）

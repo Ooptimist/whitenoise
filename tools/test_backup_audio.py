@@ -30,9 +30,12 @@ try:
         browser = p.chromium.launch(channel='msedge', headless=True, args=['--mute-audio', '--enable-unsafe-swiftshader'])
         errors = []
         contexts = []
-        def new_page():
+        def new_page(init_script=None):
             ctx = browser.new_context(viewport={'width': 1280, 'height': 850}, accept_downloads=True)
             contexts.append(ctx)
+            ctx.add_init_script('window.showSaveFilePicker=undefined;window.showOpenFilePicker=undefined;')
+            if init_script:
+                ctx.add_init_script(init_script)
             def sound(route):
                 name = route.request.url.rsplit('/', 1)[-1]
                 path = ROOT / 'dist/desktop-audio' / name
@@ -41,7 +44,10 @@ try:
             page = ctx.new_page()
             page.on('pageerror', lambda e: errors.append(str(e)))
             page.goto(url)
-            page.locator('#enter').click()
+            if init_script:
+                page.wait_for_function('document.querySelector("#gate").classList.contains("hide")')
+            else:
+                page.locator('#enter').click()
             return page
 
         source = new_page()
@@ -70,7 +76,7 @@ try:
         target = new_page()
         target.evaluate("localStorage.setItem('wn-update-checked-at','keep-current')")
         target.locator('#importBackupInput').set_input_files(backup)
-        target.wait_for_function("document.querySelector('#toast').textContent.includes('已恢复备份')")
+        target.wait_for_function("state.tone==='warm'&&savedRecipes.some(r=>r.id==='backup-recipe')")
         actual = target.evaluate('''async()=>({tone:state.tone,spatial:state.spatial,fps:fpsMode,theme:document.documentElement.dataset.themeMode,
           recipes:savedRecipes.map(r=>r.id),decors:decorState.items.length,selected:recordingGroups.rain.selected,
           audio:bytesToBase64(new Uint8Array(await userRecordingFiles.get('user-audio-backup-test').arrayBuffer())),transient:localStorage.getItem('wn-update-checked-at')})''')
@@ -85,6 +91,73 @@ try:
         target.wait_for_function("document.querySelector('#toast').textContent.includes('格式无效')")
         assert target.evaluate("state.tone==='warm'&&localStorage.getItem('wn-tone')==='warm'")
         print('Passed: cross-profile backup of settings, recipes, decorations and exact recording bytes; persistence and invalid-file rejection', flush=True)
+
+        # Exercise File System Access without opening a real system dialog.
+        source.evaluate('''()=>{
+          window.showSaveFilePicker=async options=>{window.saveOptions=options;return {name:'picked.json',createWritable:async()=>({write:async text=>{window.pickerBackup=text},close:async()=>{window.pickerClosed=true}})}};
+          window.showOpenFilePicker=async options=>{window.openOptions=options;return [{getFile:async()=>new File([window.pickerBackup],'picked.json',{type:'application/json'})}]};
+        }''')
+        source.locator('#exportBackupBtn').click()
+        source.wait_for_function('window.pickerClosed===true')
+        assert source.evaluate('window.saveOptions.id==="whitenoise-backup"&&window.saveOptions.startIn==="documents"')
+        assert json.loads(source.evaluate('window.pickerBackup'))['recordings'][0]['dataBase64'] == payload['recordings'][0]['dataBase64']
+        source.evaluate("setAudioToneMode('natural')")
+        source.locator('#importBackupBtn').click()
+        source.wait_for_function("state.tone==='warm'")
+        assert source.evaluate('window.openOptions.id==="whitenoise-backup"')
+        cancelled_downloads = []
+        source.on('download', lambda event: cancelled_downloads.append(event))
+        source.evaluate("()=>{window.showSaveFilePicker=async()=>{throw new DOMException('cancel','AbortError')}}")
+        source.locator('#exportBackupBtn').click()
+        expect(source.locator('#exportBackupBtn')).to_be_enabled()
+        assert not cancelled_downloads
+        print('Passed: browser file picker export/import and cancellation', flush=True)
+
+        native = new_page('''window.backupMode='ok';window.backupDir='D:/Backup Fixtures/雨声';
+          window.__TAURI__={core:{Channel:class {},invoke:async(command,args)=>{
+            if(command==='app_version')return '1.0.0';
+            if(command==='get_backup_info')return {defaultDir:window.backupDir,lastDir:window.backupDir,lastPath:window.backupDir+'/last.json',lastExists:true};
+            if(command==='export_backup_file'){
+              if(window.backupMode==='cancel')return null;
+              if(window.backupMode==='error')throw '备份文件超过 64 MB 上限';
+              window.nativeBackup=args.content;return {path:window.backupDir+'/new.json',dir:window.backupDir};
+            }
+            if(command==='import_backup_file'){
+              if(window.backupMode==='cancel')return null;
+              return {path:window.backupDir+'/restored.json',dir:window.backupDir,content:window.backupMode==='invalid'?'{}':window.nativeBackup};
+            }
+            if(command==='reveal_backup_location'){window.revealedPath=args.path;return null;}
+            return null;
+          }}};localStorage.setItem('wn-update-checked-at',String(Date.now()));''')
+        native.locator('#themeButton').click()
+        native.wait_for_function('document.querySelector("#backupPathText").title.endsWith("/last.json")')
+        before_path = native.locator('#backupPathText').get_attribute('title')
+        native.evaluate("window.backupMode='cancel'")
+        native.locator('#exportBackupBtn').click()
+        expect(native.locator('#exportBackupBtn')).to_be_enabled()
+        assert native.locator('#backupPathText').get_attribute('title') == before_path
+        native.evaluate("window.backupMode='ok';setAudioToneMode('warm')")
+        native.locator('#exportBackupBtn').click()
+        native.wait_for_function('document.querySelector("#backupPathText").title.endsWith("/new.json")')
+        native.locator('#openBackupFolderBtn').click()
+        native.wait_for_function('window.revealedPath?.endsWith("/new.json")')
+        native.evaluate("window.backupMode='cancel';setAudioToneMode('natural')")
+        native.locator('#importBackupBtn').click()
+        expect(native.locator('#importBackupBtn')).to_be_enabled()
+        assert native.evaluate("state.tone==='natural'")
+        native.evaluate("window.backupMode='ok'")
+        native.locator('#importBackupBtn').click()
+        native.wait_for_function('state.tone==="warm"&&document.querySelector("#backupPathText").title.endsWith("/restored.json")')
+        native.evaluate("window.backupMode='invalid'")
+        native.locator('#importBackupBtn').click()
+        native.wait_for_function('document.querySelector("#toast").textContent.includes("格式无效")')
+        assert native.locator('#backupPathText').get_attribute('title').endswith('/restored.json')
+        native.evaluate("window.backupMode='error'")
+        native.locator('#exportBackupBtn').click()
+        native.wait_for_function('document.querySelector("#toast").textContent.includes("64 MB")')
+        expect(native.locator('#exportBackupBtn')).to_be_enabled()
+        contexts[-1].close()
+        print('Passed: desktop backup commands, selected paths, open-location action, cancellation and errors', flush=True)
 
         for mode, expected in [('natural',20000),('warm',9200),('sleep',3600)]:
             target.evaluate('(mode)=>setAudioToneMode(mode)', mode)

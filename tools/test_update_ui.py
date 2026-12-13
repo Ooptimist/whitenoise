@@ -14,7 +14,7 @@ with sync_playwright() as p:
     page.add_init_script("""window.testUpdateMode='latest';window.testRemoteVersion='0.2.3';window.installCalls=0;window.checkCalls=0;window.downloadCalls=0;
       window.__TAURI__={core:{Channel:class {},invoke:async(command,args)=>{
         if(command==='app_version')return localStorage.getItem('test-installed-version')||'0.2.2';
-        if(command==='set_window_theme'||command==='set_desktop_prefs'||command==='sync_tray_state'||command==='set_tray_tooltip')return null;
+        if(command==='set_window_theme'||command==='set_desktop_prefs'||command==='sync_tray_state'||command==='set_tray_tooltip'||command==='get_backup_info')return null;
         if(command==='cancel_app_update'){
           if(window._cancelDownload)window._cancelDownload();
           return true;
