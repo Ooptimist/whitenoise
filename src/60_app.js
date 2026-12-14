@@ -3693,7 +3693,7 @@ const v3dDitherBtn = document.getElementById('v3dDither');
 const v3dSpinBtn = document.getElementById('v3dSpin');
 const v3dBrightInput = document.getElementById('v3dBright');
 const v3dBrightInfo = document.getElementById('v3dBrightInfo');
-let view3dPanelOpen = true;
+let view3dPanelOpen = false;
 
 function collectFarm3dPets() {
   const out = [];
@@ -3751,8 +3751,8 @@ function collectFarm3dPets() {
   return out;
 }
 
-function syncFarm3dLive() {
-  if (!window.Farm3D || !window.Farm3D.isEnabled()) return;
+function syncFarm3dLive(preview = false) {
+  if (!window.Farm3D || (!preview && !window.Farm3D.isEnabled())) return;
   window.Farm3D.syncFromApp({
     clock: state.clock,
     season: state.season,
@@ -3864,23 +3864,49 @@ function ensureFarm3dLoaded() {
   return farm3dLoadPromise;
 }
 
-function setView3dEnabled(on, silent = false) {
+let farm3dPreparation = null;
+let farm3dRequest = 0;
+function prepareCurrent3d() {
+  if (farm3dPreparation) return farm3dPreparation;
+  farm3dPreparation = ensureFarm3dLoaded().then(async engine => {
+    while (!engine.isEnabled() && sceneSupports3d(scene?.id)) {
+      const id = scene.id;
+      engine.setScene(id, true);
+      syncFarm3dLive(true);
+      if (engine.isPrepared(id) || !(await engine.prepare())) break;
+      if (scene?.id === id) break;
+    }
+  }).finally(() => { farm3dPreparation = null; });
+  return farm3dPreparation;
+}
+
+function setView3dEnabled(on, silent = false, prepared = false) {
   if (!view3dToggle) return;
   const can3d = sceneSupports3d(scene?.id);
   const target = Boolean(on && can3d);
-  if (target && !window.Farm3D) {
-    if (!silent) showToast('正在按需载入 3D 像素引擎…', 1600);
-    view3dToggle.disabled = true;
-    ensureFarm3dLoaded().then(() => {
-      view3dToggle.disabled = false;
-      setView3dEnabled(true, silent);
-    }).catch(() => {
-      view3dToggle.disabled = false;
+  const request = ++farm3dRequest;
+  if (target && !prepared && !window.Farm3D?.isPrepared(scene.id)) {
+    view3dToggle.setAttribute('aria-busy', 'true');
+    if (view3dLabel) view3dLabel.textContent = '准备中 · 取消';
+    prepareCurrent3d().then(() => {
+      if (request !== farm3dRequest) return;
+      view3dToggle.removeAttribute('aria-busy');
+      if (view3dLabel) view3dLabel.textContent = '3D像素';
+      setView3dEnabled(true, silent, true);
+    }).catch(err => {
+      if (request !== farm3dRequest) return;
+      view3dToggle.removeAttribute('aria-busy');
+      if (view3dLabel) view3dLabel.textContent = '3D像素';
+      console.warn('3D 初始化失败', err);
       if (!silent) showToast('3D 像素引擎加载失败，已保持 2D 模式');
     });
     return;
   }
-  if (!window.Farm3D) return;
+  view3dToggle.removeAttribute('aria-busy');
+  if (!window.Farm3D) {
+    if (view3dLabel) view3dLabel.textContent = '3D像素';
+    return;
+  }
   mountFarm3dIfNeeded();
   if (target) {
     window.Farm3D.setScene?.(scene.id);
@@ -3909,10 +3935,11 @@ function setView3dEnabled(on, silent = false) {
     syncView3dControls();
     if (fpsMode === 'audio') {
       window.Farm3D.setPaused(true);
-      window.Farm3D.renderOnce?.();
     } else {
       syncTargetFps();
     }
+    // 用当前宠物位置、时间和天气刷新预热画面，不等下一次限帧回调。
+    window.Farm3D.renderOnce();
     if (!silent) showToast(`已切换到${scene?.name || '当前场景'} 3D 像素箱庭（拖拽可 360° 观察）`);
   } else if (!silent && can3d) {
     renderStaticFrameIfAudioOnly();
@@ -3923,12 +3950,10 @@ function setView3dEnabled(on, silent = false) {
 function syncView3dForScene(id) {
   const can3d = sceneSupports3d(id);
   if (view3dToggle) view3dToggle.hidden = !can3d;
-  if (can3d && window.Farm3D) {
+  if (can3d && window.Farm3D?.isEnabled()) {
     window.Farm3D.setScene?.(id);
-    if (window.Farm3D.isEnabled()) {
-      syncFarm3dLive();
-      syncView3dControls();
-    }
+    syncFarm3dLive();
+    syncView3dControls();
   } else if (window.Farm3D?.isEnabled()) {
     setView3dEnabled(false, true);
   }
@@ -3936,7 +3961,19 @@ function syncView3dForScene(id) {
 
 if (view3dCanvas) {
   mountFarm3dIfNeeded();
-  view3dToggle?.addEventListener('click', () => setView3dEnabled(!(window.Farm3D?.isEnabled())));
+  // 空闲时只预热启动场景。浏览其他 2D 场景时不批量生成网格。
+  const idlePrefetch = () => {
+    if (playbackHidden() || !sceneSupports3d(scene?.id) ||
+        window.Farm3D?.isEnabled() || window.Farm3D?.isPrepared(scene.id)) return;
+    prepareCurrent3d().catch(err => console.warn('3D 预热未完成', err));
+  };
+  setTimeout(() => {
+    if (typeof requestIdleCallback === 'function') requestIdleCallback(idlePrefetch, {timeout: 1200});
+    else idlePrefetch();
+  }, 350);
+  view3dToggle?.addEventListener('pointerenter', idlePrefetch);
+  view3dToggle?.addEventListener('focus', idlePrefetch);
+  view3dToggle?.addEventListener('click', () => setView3dEnabled(!view3dToggle.hasAttribute('aria-busy') && !window.Farm3D?.isEnabled()));
   view3dPanelToggle?.addEventListener('click', () => {
     view3dPanelOpen = !view3dPanelOpen;
     setView3dPanelVisible(view3dPanelOpen);
@@ -4139,7 +4176,7 @@ if (location.search.includes('nogate')) {
       if (v3p.get('v3dTod')) patch.tod = v3p.get('v3dTod');
       if (v3p.has('v3dRes')) patch.res = Number(v3p.get('v3dRes'));
       if (v3p.has('v3dBright')) patch.bright = Number(v3p.get('v3dBright')) / 100;
-      if (v3p.get('v3dPanel') === '0') view3dPanelOpen = false;
+      if (v3p.has('v3dPanel')) view3dPanelOpen = v3p.get('v3dPanel') === '1';
       window.Farm3D.setConfig(patch);
       setView3dEnabled(true, true);
     }

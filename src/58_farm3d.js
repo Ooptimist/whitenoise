@@ -284,6 +284,8 @@ window.Farm3D = (() => {
   const sceneCache = {};
   let cuboidProg = null, splatProg = null, postProg = null, weatherProg = null, petProg = null, shadowProg = null, beamProg = null;
   let castShadowProg = null;
+  let cuboidVSObj = null, shaderSrcs = null;
+  const cuboidProgCache = new Map();
   let emptyVao = null, weatherVao = null, rainVao = null, beamVao = null, weatherCount = 0;
   let petVao = null, petVbo = null, shadowVao = null, shadowVbo = null;
   let fbo = null, colorTex = null, metaTex = null, depthRb = null;
@@ -1508,14 +1510,15 @@ window.Farm3D = (() => {
     // 将全部 24 种小摆件精灵也打包进同一张 512×512 像素图集，支持 3D 箱庭同步显示！
     if (typeof DECOR_DEFS !== 'undefined' && typeof drawDecorItem === 'function') {
       cx = 2; cy += rowH + 4; rowH = 0;
+      const w = 36, h = 30;
+      const tmp = document.createElement('canvas');
+      tmp.width = w; tmp.height = h;
+      const tg = tmp.getContext('2d');
+      tg.imageSmoothingEnabled = false;
       for (const def of DECOR_DEFS) {
-        const w = 36, h = 30;
         if (cx + w + 2 > AW) { cx = 2; cy += rowH + 2; rowH = 0; }
         if (cy + h + 2 > AH) break;
-        const tmp = document.createElement('canvas');
-        tmp.width = w; tmp.height = h;
-        const tg = tmp.getContext('2d');
-        tg.imageSmoothingEnabled = false;
+        tg.clearRect(0, 0, w, h);
         drawDecorItem(tg, {
           uid: 0, id: def.id, def, x: 18, y: 28, pop: 0, slots: [],
           wiggleT: 0, dip: 0, tilt: 0.25, spin: 0.4, spinBoost: 0,
@@ -8522,37 +8525,49 @@ window.Farm3D = (() => {
     return [x0, x1, y0, y1, z0, z1];
   }
 
-  // 返回 (px,py,pz) => AO 系数，用于给每个顶点烘焙接触阴影
-  function buildOccupancyAo() {
-    const CELL = AO_CELL;
+  // 返回 (px,py,pz) => AO 系数，用于给每个顶点烘焙接触阴影（整数栅格偏移 + 复用预计算 AABB）
+  function buildOccupancyAo(boxes) {
+    const CELL = AO_CELL, invCell = 1 / CELL;
     const gx0 = BOARD_MIN_X - 1.5, gy0 = -1.8, gz0 = BOARD_MIN_Z - 1.5;
-    const nx = Math.ceil((BOARD_SIZE + 3.0) / CELL), ny = Math.ceil(12.0 / CELL), nz = Math.ceil((BOARD_SIZE + 3.0) / CELL);
-    const occ = new Uint8Array(nx * ny * nz);
-    const boxes = cuboids.map(cuboidAabb);
-    cuboids.forEach((b, bi) => {
-      if (b.tag === 6 || b.tag === 7 || b.tag === 8 || isMovingPart(b)) return;
+    const nx = Math.ceil((BOARD_SIZE + 3.0) * invCell), ny = Math.ceil(12.0 * invCell), nz = Math.ceil((BOARD_SIZE + 3.0) * invCell);
+    const nxy = nx * ny;
+    const occ = new Uint8Array(nxy * nz);
+    for (let bi = 0; bi < cuboids.length; bi++) {
+      const b = cuboids[bi];
+      if (b.tag === 6 || b.tag === 7 || b.tag === 8 || isMovingPart(b)) continue;
       const [x0, x1, y0, y1, z0, z1] = boxes[bi];
-      const i0 = Math.max(0, Math.ceil((x0 - gx0) / CELL - 0.5)), i1 = Math.min(nx - 1, Math.floor((x1 - gx0) / CELL - 0.5));
-      const j0 = Math.max(0, Math.ceil((y0 - gy0) / CELL - 0.5)), j1 = Math.min(ny - 1, Math.floor((y1 - gy0) / CELL - 0.5));
-      const k0 = Math.max(0, Math.ceil((z0 - gz0) / CELL - 0.5)), k1 = Math.min(nz - 1, Math.floor((z1 - gz0) / CELL - 0.5));
-      for (let k = k0; k <= k1; k++) for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) occ[(k * ny + j) * nx + i] = 1;
-    });
-    const occAt = (x, y, z) => {
-      const i = Math.floor((x - gx0) / CELL), j = Math.floor((y - gy0) / CELL), k = Math.floor((z - gz0) / CELL);
-      if (i < 0 || j < 0 || k < 0 || i >= nx || j >= ny || k >= nz) return 0;
-      return occ[(k * ny + j) * nx + i];
-    };
+      const i0 = Math.max(0, Math.ceil((x0 - gx0) * invCell - 0.5)), i1 = Math.min(nx - 1, Math.floor((x1 - gx0) * invCell - 0.5));
+      const j0 = Math.max(0, Math.ceil((y0 - gy0) * invCell - 0.5)), j1 = Math.min(ny - 1, Math.floor((y1 - gy0) * invCell - 0.5));
+      const k0 = Math.max(0, Math.ceil((z0 - gz0) * invCell - 0.5)), k1 = Math.min(nz - 1, Math.floor((z1 - gz0) * invCell - 0.5));
+      for (let k = k0; k <= k1; k++) {
+        const kOff = k * nxy;
+        for (let j = j0; j <= j1; j++) {
+          const row = kOff + j * nx;
+          for (let i = i0; i <= i1; i++) occ[row + i] = 1;
+        }
+      }
+    }
     return (px, py, pz) => {
+      const ci = Math.floor((px - gx0) * invCell);
+      const cj = Math.floor((py - gy0) * invCell);
+      const ck = Math.floor((pz - gz0) * invCell);
+      const k0 = Math.max(0, ck - 1), k1 = Math.min(nz - 1, ck + 1);
+      const j0 = Math.max(0, cj - 1), j1 = Math.min(ny - 1, cj + 1);
+      const i0 = Math.max(0, ci - 1), i1 = Math.min(nx - 1, ci + 1);
       let c = 0;
-      for (let dk = -1; dk <= 1; dk++) for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
-        c += occAt(px + di * CELL, py + dj * CELL, pz + dk * CELL);
+      for (let k = k0; k <= k1; k++) {
+        const kOff = k * nxy;
+        for (let j = j0; j <= j1; j++) {
+          const row = kOff + j * nx;
+          for (let i = i0; i <= i1; i++) c += occ[row + i];
+        }
       }
       return Math.max(0.45, 1 - 0.75 * c / 27);
     };
   }
 
   // 地面接触 AO：把落在地表上的构件投影成一张 128×128 的遮挡图（1=无遮挡）
-  function buildGroundAoTexture() {
+  function buildGroundAoTexture(boxes) {
     const N = GROUND_AO_SIZE;
     const tex = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, tex);
@@ -8563,17 +8578,18 @@ window.Farm3D = (() => {
     const pixels = new Uint8Array(N * N);
     const g = new Float32Array(N * N);
     const bx0 = BOARD_MIN_X, bz0 = BOARD_MIN_Z, bs = BOARD_SIZE;
-    cuboids.forEach((b) => {
-      if (b.tag === 6 || b.tag === 7 || b.tag === 8 || isMovingPart(b)) return;
-      const [x0, x1, y0, y1, z0, z1] = cuboidAabb(b);
-      if (y1 <= 0.12 || y0 > 6.5) return;
-      if (currentSceneId === 'town' && y1 <= TOWN_WALK_HEIGHT + .03) return;
-      if (x1 - x0 < 0.28 || z1 - z0 < 0.28 || (x1 - x0) * (z1 - z0) < 0.15) return;
+    for (let bi = 0; bi < cuboids.length; bi++) {
+      const b = cuboids[bi];
+      if (b.tag === 6 || b.tag === 7 || b.tag === 8 || isMovingPart(b)) continue;
+      const [x0, x1, y0, y1, z0, z1] = boxes[bi];
+      if (y1 <= 0.12 || y0 > 6.5) continue;
+      if (currentSceneId === 'town' && y1 <= TOWN_WALK_HEIGHT + .03) continue;
+      if (x1 - x0 < 0.28 || z1 - z0 < 0.28 || (x1 - x0) * (z1 - z0) < 0.15) continue;
       const w = y0 <= 0.45 ? 1.0 : 0.36;
       const i0 = Math.max(0, Math.floor((x0 - bx0) / bs * N)), i1 = Math.min(N - 1, Math.floor((x1 - bx0) / bs * N));
       const k0 = Math.max(0, Math.floor((z0 - bz0) / bs * N)), k1 = Math.min(N - 1, Math.floor((z1 - bz0) / bs * N));
       for (let k = k0; k <= k1; k++) for (let i = i0; i <= i1; i++) g[k * N + i] = Math.max(g[k * N + i], w);
-    });
+    }
     // 补上三角面构件与地面的接触柔影。
     if (detailedScenes.has(currentSceneId)) {
       for (const tri of customTris) {
@@ -8605,8 +8621,8 @@ window.Farm3D = (() => {
   }
 
   /* ==================== 自动采集场景内置发光构件（暖窗外泄光、额外路灯、荧光体） ==================== */
-  function harvestSceneLights() {
-    const boxes = cuboids.map(b => ({ b, aabb: cuboidAabb(b) }));
+  function harvestSceneLights(aabbs) {
+    const boxes = cuboids.map((b, i) => ({ b, aabb: aabbs[i] }));
     const isSolidAt = (px, py, pz, skip) => {
       for (let i = 0; i < boxes.length; i++) {
         const it = boxes[i];
@@ -8778,16 +8794,23 @@ window.Farm3D = (() => {
     id, [...hexToRgb(base), ...hexToRgb(highlight)],
   ]));
 
-  function buildCuboidBatch() {
+  function* buildCuboidBatch() {
     const unit = buildUnitCubeGeo();
     const stride = 16;
     const totalVerts = cuboids.length * unit.count + customTris.length * 3;
     const data = new Float32Array(totalVerts * stride);
-    const aoAt = buildOccupancyAo();
+    const boxes = cuboids.map(cuboidAabb);
+    const aoAt = buildOccupancyAo(boxes);
     const finishes = festivalMaterialTags[currentSceneId];
     let ptr = 0;
 
-    cuboids.forEach(b => {
+    let sliceStart = performance.now();
+    for (let bi = 0; bi < cuboids.length; bi++) {
+      if (!(bi % 64) && performance.now() - sliceStart > 7) {
+        yield;
+        sliceStart = performance.now();
+      }
+      const b = cuboids[bi];
       const m = Mat4.trs(b.pos, b.rot, b.size);
       const mr = Mat4.trs([0, 0, 0], b.rot, [1, 1, 1]);
       const piv = b.pivot || [0, 0, 0];
@@ -8831,13 +8854,18 @@ window.Farm3D = (() => {
         data[ptr++] = piv[0]; data[ptr++] = piv[1]; data[ptr++] = piv[2];
         data[ptr++] = isDetail ? 2.0 : (useAo ? aoAt(wx + wnx * 0.42, wy + wny * 0.42, wz + wnz * 0.42) : 1.0);
       }
-    });
+    }
 
     // 追加棱面 3D 像素山脉、球体、穹顶与帐篷三角形
     const hasSheets = currentSceneId==='greenhouse' || currentSceneId==='hotspring' || currentSceneId==='deep' || currentSceneId==='aurora';
     const sheets = hasSheets ? customTris.filter(tr=>tr.tag===26 || tr.tag===27) : [];
     const ordered = sheets.length ? customTris.filter(tr=>tr.tag!==26 && tr.tag!==27).concat(sheets) : customTris;
-    ordered.forEach(tr => {
+    for (let ti = 0; ti < ordered.length; ti++) {
+      if (!(ti % 1024) && performance.now() - sliceStart > 7) {
+        yield;
+        sliceStart = performance.now();
+      }
+      const tr = ordered[ti];
       const [tx, ty] = tr.tile;
       const verts = [tr.a, tr.b, tr.c];
       const piv = tr.pivot || [0, 0, 0];
@@ -8853,7 +8881,8 @@ window.Farm3D = (() => {
         data[ptr++] = piv[0]; data[ptr++] = piv[1]; data[ptr++] = piv[2];
         data[ptr++] = 1.0;
       });
-    });
+    }
+    yield;
 
     const vao = gl.createVertexArray();
     gl.bindVertexArray(vao);
@@ -8867,7 +8896,7 @@ window.Farm3D = (() => {
     }
     gl.bindVertexArray(null);
     const sheetCount = sheets.length*3;
-    cuboidBatch = { vao, count: totalVerts-sheetCount, sheetCount, groundAoTex: buildGroundAoTexture(), lights: harvestSceneLights() };
+    cuboidBatch = { vao, count: totalVerts-sheetCount, sheetCount, groundAoTex: buildGroundAoTexture(boxes), lights: harvestSceneLights(boxes) };
   }
 
   /* ==================== 惰性构建 Pixel Splats 点云 ==================== */
@@ -9017,14 +9046,20 @@ window.Farm3D = (() => {
   };
 
   function activateScene(id) {
+    if (!initialized) return;
+    const steps = sceneSetup(id);
+    while (!steps.next().done) { /* 已在 3D 中切换场景，保持同步接口 */ }
+  }
+  function* sceneSetup(id) {
     const targetId = SUPPORTED_SCENES.has(id) ? id : 'farm';
     currentSceneId = targetId;
-    if (!initialized) return;
+    prefetchCuboidProg(targetId);
     const cacheKey = currentSceneCacheKey(targetId);
     let entry = sceneCache[cacheKey];
     if (!entry) {
       (SCENE_BUILDERS[targetId] || buildFarmSceneCuboids)();
-      buildCuboidBatch();
+      yield;
+      yield* buildCuboidBatch();
       entry = { cuboids, customTris, cuboidBatch, splatBatch: null };
       sceneCache[cacheKey] = entry;
       splatBatch = null;
@@ -9100,21 +9135,49 @@ window.Farm3D = (() => {
     rainVao = makeWeatherVao(rainArr);
   }
 
-  /* ==================== 着色器 ==================== */
-  function compile(type, src) {
+  /* ==================== 着色器（并行链接 + 按场景按需特化，大幅缩短首次 3D 切换编译耗时） ==================== */
+  function compileRaw(type, src) {
     const s = gl.createShader(type);
     gl.shaderSource(s, src);
     gl.compileShader(s);
-    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
     return s;
   }
-  function link(vs, fs) {
+  function linkDeferred(vs, fs) {
     const p = gl.createProgram();
-    gl.attachShader(p, compile(gl.VERTEX_SHADER, vs));
-    gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fs));
+    const vsObj = typeof vs === 'string' ? compileRaw(gl.VERTEX_SHADER, vs) : vs;
+    const fsObj = typeof fs === 'string' ? compileRaw(gl.FRAGMENT_SHADER, fs) : fs;
+    gl.attachShader(p, vsObj);
+    gl.attachShader(p, fsObj);
     gl.linkProgram(p);
-    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+    p._vs = vsObj;
+    p._fs = fsObj;
+    p._ownVs = typeof vs === 'string';
+    p._ownFs = typeof fs === 'string';
+    p._checked = false;
+    p._u = new Map();
     return p;
+  }
+  function verifyProg(p) {
+    if (!p || p._checked) return p;
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+      const pLog = gl.getProgramInfoLog(p);
+      const vLog = p._vs && !gl.getShaderParameter(p._vs, gl.COMPILE_STATUS) ? gl.getShaderInfoLog(p._vs) : '';
+      const fLog = p._fs && !gl.getShaderParameter(p._fs, gl.COMPILE_STATUS) ? gl.getShaderInfoLog(p._fs) : '';
+      throw new Error([vLog, fLog, pLog].filter(Boolean).join('\n'));
+    }
+    p._checked = true;
+    if (p._ownVs && p._vs) { gl.deleteShader(p._vs); p._vs = null; }
+    if (p._ownFs && p._fs) { gl.deleteShader(p._fs); p._fs = null; }
+    return p;
+  }
+  function uLoc(prog, name) {
+    const cache = prog._u || (prog._u = new Map());
+    let loc = cache.get(name);
+    if (loc === undefined) {
+      loc = gl.getUniformLocation(prog, name);
+      cache.set(name, loc);
+    }
+    return loc;
   }
 
   const MAX_EXTRA_LIGHTS = 24;
@@ -9502,28 +9565,8 @@ window.Farm3D = (() => {
       gl_Position = uVP * vec4(p, 1.0);
     }`;
 
-    const cuboidFS = `#version 300 es
-    precision highp float;
-    precision highp int;
-    in vec3 vWPos;
-    in vec3 vFabricPos;
-    in vec3 vWNrm;
-    in vec3 vVNrm;
-    in vec2 vLocalUv;
-    flat in vec2 vTile;
-    flat in float vTag;
-    in float vViewZ;
-    in float vAO;
-
-    uniform sampler2D uAtlas;
-    uniform float uTime;
-    uniform sampler2D uGroundAO;
-    uniform vec4 uBoard;
-    ${COMMON_LIGHT_GLSL}
-
-    layout(location=0) out vec4 outColor;
-    layout(location=1) out vec4 outMeta;
-
+    const FS_HELPER_BY_SCENE = {
+      projection: `
     // 胶片里的落日海岬。使用银幕坐标，视角切换时画面始终贴在幕布上。
     vec3 coastFilm(vec2 p) {
       float x=p.x,y=p.y;
@@ -9546,7 +9589,8 @@ window.Farm3D = (() => {
       if(y<.395-.47*(.76-x)+.035*sin(14.*x)+.016*sin(46.*x)-max(0.,.62-x)*1.25) c=vec3(.117,.131,.205);
       if(y<.46-x*1.34+.022*sin(38.*x))c=vec3(.14,.185,.241);
       return c*(1.-.55*dot(p-.5,p-.5))*(.985+.015*sin(uTime*8.));
-    }
+    }`,
+      glasshall: `
     float lancet(float x) {
       return .62+.38*sqrt(max(0.,1.-.55*abs(x)-.45*x*x));
     }
@@ -9580,7 +9624,8 @@ window.Farm3D = (() => {
         lead=min(rim,abs(rim-.124));
       }
       return mix(vec3(.075,.075,.149),c,smoothstep(.008,.028,lead));
-    }
+    }`,
+      aurora: `
     vec4 polarVeil(vec2 p) {
       float t=uTime*.157;
       float x=p.x+.028*sin(t+p.y*2.1);
@@ -9593,53 +9638,66 @@ window.Farm3D = (() => {
       light+=.16*exp(-8.*abs(h-.23+.12*sin(x*11.+t)));
       vec3 color=mix(vec3(.152,.96,.731),vec3(.46,.34,.92),smoothstep(.055,.398,h));
       return vec4(color,min(.72,light*edge*1.04));
-    }
+    }`,
+    };
 
-    void main() {
-      int tId = int(vTag + 0.5);
-      if(uSceneIdx==16 && tId==26) {
+    const FS_PRE_BY_SCENE = {
+      aurora: `
+      if(tId==26) {
         outColor=polarVeil(vLocalUv);
         outMeta=vec4(0.);
         return;
-      }
-      if(tId==41 || tId==42) {
-        vec3 art;
-        if(tId==41) art=coastFilm((vWPos.xy-vec2(-3.4,4.7))/vec2(10.9,5.75)+.5);
-        else {
-          bool side=abs(vWPos.x)>4.;
-          vec2 p=vec2(side?(abs(vWPos.x)-7.6)/2.3:vWPos.x/3.1,(vWPos.y-1.56)/(side?6.38:7.05));
-          if(p.y>lancet(p.x))discard;
-          art=rosePane(p,side);
-        }
+      }`,
+      projection: `
+      if(tId==41) {
+        vec3 art=coastFilm((vWPos.xy-vec2(-3.4,4.7))/vec2(10.9,5.75)+.5);
         outColor=vec4(art*uBright,1.);
         outMeta=vec4(normalize(vVNrm)*.5+.5,clamp(vViewZ/86.,0.,1.));
         return;
-      }
-      if ((tId == 13 || tId == 19) && abs(vWPos.x) > 12.92) discard;
-      vec3 N = normalize(vWNrm);
-      if ((uSceneIdx==8 && tId==26) || (uSceneIdx==9 && tId==27) || (uSceneIdx==10 && tId==26)) {
+      }`,
+      glasshall: `
+      if(tId==42) {
+        bool side=abs(vWPos.x)>4.;
+        vec2 p=vec2(side?(abs(vWPos.x)-7.6)/2.3:vWPos.x/3.1,(vWPos.y-1.56)/(side?6.38:7.05));
+        if(p.y>lancet(p.x))discard;
+        vec3 art=rosePane(p,side);
+        outColor=vec4(art*uBright,1.);
+        outMeta=vec4(normalize(vVNrm)*.5+.5,clamp(vViewZ/86.,0.,1.));
+        return;
+      }`,
+      greenhouse: `
+      if (tId==26) {
         outMeta=vec4(0.);
-        if(tId==26) {
-          float x=abs(N.x)>.5?vWPos.z:vWPos.x;
-          float line=fract(x*.143-vWPos.y*.092);
-          float glint=(1.-smoothstep(.02,.079,abs(line-.5)))+.48*(1.-smoothstep(.0,.017,abs(line-.615)));
-          vec3 glass=mix(vec3(.318,.578,.613),vec3(.136,.213,.32),uWinGlow);
-          if(uSceneIdx==10) {
-            float ray=.5+.5*sin(x*2.65-vWPos.y*1.42+sin(x*.78+uTime*.35));
-            outColor=vec4(vec3(.044,.438,.557)+.18*glint,.091+.163*vLocalUv.y*ray);
-          } else outColor=vec4(glass+glint*.28,.265+.133*glint);
-        } else {
-          vec2 uv=vLocalUv;
-          float t=uTime*.63+vFabricPos.z;
-          float drift=sin(t+uv.y*4.)*.077+sin(uv.y*8.-t*1.7)*.036;
-          float plume=1.-smoothstep(.015,.26+.17*uv.y,abs(uv.x-.5-drift));
-          float mist=plume*smoothstep(.0,.17,uv.y)*(1.-smoothstep(.18,.98,uv.y));
-          mist*=.75+.25*sin(uv.y*10.-t*2.3+uv.x*4.);
-          outColor=vec4(mix(vec3(.865,.955,.959),vec3(.534,.662,.763),uWinGlow),mist*.48);
-        }
+        float x=abs(N.x)>.5?vWPos.z:vWPos.x;
+        float line=fract(x*.143-vWPos.y*.092);
+        float glint=(1.-smoothstep(.02,.079,abs(line-.5)))+.48*(1.-smoothstep(.0,.017,abs(line-.615)));
+        vec3 glass=mix(vec3(.318,.578,.613),vec3(.136,.213,.32),uWinGlow);
+        outColor=vec4(glass+glint*.28,.265+.133*glint);
+        return;
+      }`,
+      hotspring: `
+      if (tId==27) {
+        outMeta=vec4(0.);
+        vec2 uv=vLocalUv;
+        float t=uTime*.63+vFabricPos.z;
+        float drift=sin(t+uv.y*4.)*.077+sin(uv.y*8.-t*1.7)*.036;
+        float plume=1.-smoothstep(.015,.26+.17*uv.y,abs(uv.x-.5-drift));
+        float mist=plume*smoothstep(.0,.17,uv.y)*(1.-smoothstep(.18,.98,uv.y));
+        mist*=.75+.25*sin(uv.y*10.-t*2.3+uv.x*4.);
+        outColor=vec4(mix(vec3(.865,.955,.959),vec3(.534,.662,.763),uWinGlow),mist*.48);
+        return;
+      }`,
+      deep: `
+      if (tId==26) {
+        outMeta=vec4(0.);
+        float x=abs(N.x)>.5?vWPos.z:vWPos.x;
+        float line=fract(x*.143-vWPos.y*.092);
+        float glint=(1.-smoothstep(.02,.079,abs(line-.5)))+.48*(1.-smoothstep(.0,.017,abs(line-.615)));
+        float ray=.5+.5*sin(x*2.65-vWPos.y*1.42+sin(x*.78+uTime*.35));
+        outColor=vec4(vec3(.044,.438,.557)+.18*glint,.091+.163*vLocalUv.y*ray);
         return;
       }
-      if (uSceneIdx==10 && tId==36) {
+      if (tId==36) {
         float x=vWPos.x+vWPos.z;
         float ray=sin(x*1.88-.63*vWPos.y+.25*uTime)+cos(x*.92-.38*vWPos.y);
         vec2 cell=vec2(x,vWPos.y-.102*uTime)*3.75;
@@ -9650,7 +9708,7 @@ window.Farm3D = (() => {
         outMeta=vec4(normalize(vVNrm)*.5+.5,clamp(vViewZ/86.,0.,1.));
         return;
       }
-      if (uSceneIdx==10 && (tId==32 || tId==33 || tId==34)) {
+      if (tId==32 || tId==33 || tId==34) {
         vec3 c;
         if(tId==32) {
           float rim=pow(1.-abs(normalize(vVNrm).z),2.);
@@ -9670,9 +9728,9 @@ window.Farm3D = (() => {
         outColor=vec4(c*uBright,1.);
         outMeta=vec4(normalize(vVNrm)*.5+.5,clamp(vViewZ/86.,0.,1.));
         return;
-      }
+      }`,
+      space: `
       if (tId == 20 || tId == 21) {
-        // 球面法线来自顶点相对球心的方向。地表、云层分开转动，日照方向保持固定。
         float a = uTime*.022;
         vec3 p = vec3(N.x*cos(a)-N.z*sin(a),N.y,N.x*sin(a)+N.z*cos(a));
         float light = dot(N,normalize(vec3(-.89,.42,-.12)));
@@ -9705,8 +9763,7 @@ window.Farm3D = (() => {
         outMeta = vec4(normalize(vVNrm)*.5+.5,clamp(vViewZ/86.,0.,1.));
         return;
       }
-      // 大屏上用细线波形和分段仪表，保留小屏幕原有的状态灯。
-      if (uSceneIdx == 2 && all(equal(vTile,vec2(10,9))) && tId==15 && vWPos.z>5.) {
+      if (all(equal(vTile,vec2(10,9))) && tId==15 && vWPos.z>5.) {
         vec2 uv=fract(vLocalUv);
         vec3 screen=vec3(.038,.095,.17);
         vec2 grid=fract(uv*vec2(18.,6.));
@@ -9725,36 +9782,12 @@ window.Farm3D = (() => {
         outColor=vec4(screen*smoothstep(.0,.058,min(edge.x,edge.y)),1.);
         outMeta=vec4(normalize(vVNrm)*.5+.5,clamp(vViewZ/86.,0.,1.));
         return;
-      }
-      vec2 uvIn = vLocalUv;
-      if (tId == 16) {
-        uvIn += vec2(-uTime * 0.48, sin(vWPos.x * 0.7 + uTime * 1.5) * 0.04);
-      } else if (tId == 17) {
-        uvIn += vec2(sin(vWPos.z * 0.85 + uTime * 1.1) * 0.06, -uTime * 0.24);
-      } else if (tId == 18) {
-        // 竖向 Z 轴流水（樱花庭院溪流 / 水车引水渠）
-        uvIn += vec2(sin(vWPos.z * 0.9 + uTime * 1.4) * 0.04, -uTime * 0.52);
-      }
-      vec2 fuv = fract(uvIn);
-      vec2 atlasUv = (vTile * 16.0 + clamp(fuv * 16.0, 0.25, 15.75)) / 256.0;
-      vec3 albedo = texture(uAtlas, atlasUv).rgb;
-      // 地面用世界坐标调色，避免旋转时纹理游移和整片草坪的重复网格。
-      if (all(equal(vTile, vec2(0,3))) && tId == 11 && N.y > .5) {
-        vec3 seed = fract(floor(vWPos.xzx * 10.) * vec3(.1031,.1030,.0973));
-        seed += dot(seed, seed.yzx + 33.33);
-        albedo *= .984 + fract((seed.x + seed.y) * seed.z)*.032;
-      }
-      if (all(equal(vTile, vec2(${farmTiles.grassTop.join(',')}))) && N.y > 0.5) {
-        vec2 p = floor(vWPos.xz * 8.0) / 8.0;
-        float meadow = sin(p.x * .75 + sin(p.y * 1.2)) * cos(p.y * .65 - p.x * .37);
-        vec3 seed = fract(floor(p.xyx * vec3(4.,8.,4.)) * vec3(.1031,.1030,.0973));
-        seed += dot(seed, seed.yzx + 33.33);
-        float blades = fract((seed.x + seed.y) * seed.z);
-        albedo *= 1.0 + .052 * meadow + .074 * step(.96, blades) - .05 * step(blades, .035);
-      }
-      if (uCabin) {
+      }`,
+    };
+
+    const FS_ALBEDO_BY_SCENE = {
+      cabin: `
         if (all(equal(vTile, vec2(1,6))) && N.y > 0.5) {
-          // 雪山木屋室内地板：世界坐标宽木拼板与柔和木纹变化，消除近景重复格纹
           float plankIdx = floor(vWPos.x * 1.05);
           float pxFrac = fract(vWPos.x * 1.05);
           float seamX = smoothstep(0.0, 0.05, pxFrac) * smoothstep(0.0, 0.05, 1.0 - pxFrac);
@@ -9766,7 +9799,6 @@ window.Farm3D = (() => {
           grain += .012*sin(pxFrac*60.0 + sin(vWPos.z*1.9+tone)*2.6);
           albedo = vec3(.49,.35,.253) * (tone + grain) * mix(.73, 1.0, seamX * seamZ);
         } else if (all(equal(vTile, vec2(0,6))) && abs(N.y) < 0.5) {
-          // 雪山木屋原木横墙：柔和圆木横缝与轻微板条色差
           float row = floor(vWPos.y * 1.45);
           float ry = fract(vWPos.y * 1.45);
           float bevel = mix(0.84, 1.05, smoothstep(0.0, 0.22, ry)) * mix(0.88, 1.0, smoothstep(0.0, 0.14, 1.0 - ry));
@@ -9779,7 +9811,6 @@ window.Farm3D = (() => {
         } else if (all(equal(vTile, vec2(8,0))) && vWPos.x>4.7 && vWPos.y<3.0) {
           albedo = vec3(.084,.064,.058) + vec3(.14,.04,.01)*max(0.,1.5-vWPos.y)*uFireStr;
         } else if (all(equal(vTile, vec2(3,6)))) {
-          // 米色毯芯和低对比度菱形织纹，外框仍使用节日配色。
           vec2 p = abs(vWPos.xz - vec2(-.10,2.80));
           float edge = min(3.74-p.x,4.14-p.y);
           float diamond = abs(fract((p.x+.48)*1.04)-.5)+abs(fract((p.y+.48)*1.04)-.5);
@@ -9794,7 +9825,6 @@ window.Farm3D = (() => {
           albedo = mix(vec3(.435,.123,.112),vec3(.79,.546,.337),braid*.81);
           if (edge<.088 || abs(edge-.55)<.035) albedo *= .64;
         } else if (all(equal(vTile, vec2(7,6)))) {
-          // 雪山木屋灰石壁炉：错缝浅灰毛石块与柔和灰缝
           float row = floor(vWPos.y * 2.15 + 0.05);
           float horiz = abs(N.x) > 0.5 ? vWPos.z : vWPos.x;
           float col = floor(horiz * 1.35 + mod(row, 2.0) * 0.5);
@@ -9808,14 +9838,11 @@ window.Farm3D = (() => {
         } else if (all(equal(vTile, vec2(10,5))) && vWPos.z < -12.2 && vWPos.y > 4.5) {
           albedo = vec3(.74,.84,.96);
         } else if (all(equal(vTile, vec2(10,5))) && N.y > 0.5 && (vWPos.z < -8.6 || vWPos.x > 11.75)) {
-          // 窗外及右墙外侧积雪地：细腻柔和起伏雪影
           float drift = sin(vWPos.x * 0.55 + vWPos.z * 0.45) * 0.032 + cos(vWPos.x * 1.15 - vWPos.z * 0.85) * 0.018;
           albedo = mix(vec3(0.87, 0.91, 0.96), vec3(0.97, 0.98, 1.0), clamp(0.62 + drift * 6.0, 0.0, 1.0));
-        }
-      }
-      if (uGarden) {
+        }`,
+      garden: `
         if ((all(equal(vTile, vec2(0,7))) || all(equal(vTile, vec2(2,7)))) && N.y > 0.5) {
-          // 按曲折小溪中心线无缝分隔左苔藓草地与右枯山水白砂，彻底消除直缝露底
           vec2 p = vWPos.xz;
           float bx = 2.0 + sin(p.y * 0.26) * 0.68;
           if (p.x < bx) {
@@ -9859,7 +9886,6 @@ window.Farm3D = (() => {
         } else if (tId == 3 && vWPos.y>3.) {
           albedo = mix(vec3(.203,.242,.299),vec3(.32,.365,.428),albedo.g);
         } else if ((tId == 17 || tId == 18) && N.y > 0.5) {
-          // 庭院翡翠池塘与曲折溪水：清透玉青水色与轻缓涟漪流丝
           vec2 p = vWPos.xz;
           float flow = tId == 18 ? uTime * 2.1 : uTime * 0.85;
           float rip = sin(p.x * 3.1 + p.y * 2.4 - flow) * 0.5 + cos(p.x * 1.9 - p.y * 3.3 + flow * 0.7) * 0.5;
@@ -9869,11 +9895,9 @@ window.Farm3D = (() => {
           albedo = mix(vec3(.078,.248,.254),vec3(.216,.439,.402),shallows);
           float ripple = sin(30.*bank-flow*1.6+2.*rip);
           albedo += vec3(.068,.092,.109)*(.5+.5*rip+.72*glint+smoothstep(.92,.999,ripple)*.55);
-        }
-      }
-      if (uStudy) {
+        }`,
+      study: `
         if (all(equal(vTile, vec2(1,6))) && N.y > 0.5) {
-          // 自习室橡木地板：沿 Z 轴纵向铺设、错缝拼接、日间右侧窗影微暖光斑
           float plankIdx = floor(vWPos.x * 1.15);
           float pxFrac = fract(vWPos.x * 1.15);
           float seamX = smoothstep(0.0, 0.055, pxFrac) * smoothstep(0.0, 0.055, 1.0 - pxFrac);
@@ -9884,11 +9908,9 @@ window.Farm3D = (() => {
           float grain = sin(pxFrac*26. + sin(vWPos.z*1.4+plankIdx)*1.66)*.021;
           albedo = vec3(.487,.353,.277) * (tone + grain) * mix(.75, 1.0, seamX * seamZ);
         } else if (all(equal(vTile, vec2(0,8)))) {
-          // 素雅奶灰绿墙面：细微哑光灰泥肌理，彻底消除小贴图平铺格纹
           float p = sin(vWPos.x * 1.3 + vWPos.z * 1.1) * cos(vWPos.y * 1.5) * 0.016;
           albedo = vec3(0.75, 0.74, 0.68) * (0.985 + p);
         } else if (all(equal(vTile, vec2(1,8))) && abs(N.y) < 0.5 && vWPos.y < 2.25) {
-          // 建筑感灰绿雕花护墙板：仅作用于腰线以下，世界坐标竖向分格与内嵌线脚
           float horiz = abs(N.x) > 0.5 ? vWPos.z : vWPos.x;
           float fx = fract(horiz * 0.86);
           float fy = clamp((vWPos.y - 0.26) / 1.82, 0.0, 1.0);
@@ -9897,23 +9919,18 @@ window.Farm3D = (() => {
           float groove = smoothstep(0.0, 0.03, fx) * smoothstep(0.0, 0.03, 1.0 - fx);
           albedo = mix(vec3(0.54, 0.59, 0.55), vec3(0.59, 0.64, 0.59), panel) * mix(0.86, 1.0, groove);
         } else if (all(equal(vTile, vec2(1,8)))) {
-          // 公告栏豆绿便签纸与右墙装饰画底色：素雅哑光豆绿
           albedo = vec3(0.67, 0.74, 0.66);
         } else if (all(equal(vTile, vec2(3,8)))) {
-          // 温润蜂蜜橡木桌面木纹
           float g = sin(vWPos.z*32.+sin(vWPos.x*1.6+vWPos.z*5.)*1.85)*.021;
           albedo = vec3(.592,.42,.278) * (.98 + g);
         } else if (all(equal(vTile, vec2(4,8)))) {
-          // 银行家台灯经典深祖母绿玻璃罩（带柔润釉面高光与夜间柔和透绿）
           float hi = clamp(N.y * 0.5 + 0.5, 0.0, 1.0);
           albedo = mix(vec3(0.05, 0.31, 0.22), vec3(0.11, 0.48, 0.34), hi * 0.78);
           albedo += vec3(0.03, 0.10, 0.04) * uWinGlow;
         } else if (all(equal(vTile, vec2(5,8)))) {
-          // 复古青绿烤漆风扇机身与底座
           float s = 0.95 + 0.09 * clamp(N.y * 0.5 + 0.5, 0.0, 1.0);
           albedo = vec3(0.27, 0.49, 0.53) * s;
         } else if (all(equal(vTile, vec2(14,3))) || all(equal(vTile, vec2(13,3)))) {
-          // 窗外远景城市建筑：柔和哑光雾蓝立面 + 细腻楼层窗格（消除粗糙贴图块）
           float fl = fract(vWPos.y * 1.45);
           float cl = fract(vWPos.x * 1.65);
           float win = step(0.26, cl) * step(cl, 0.74) * step(0.28, fl) * step(fl, 0.72) * step(abs(N.y), 0.5);
@@ -9921,11 +9938,9 @@ window.Farm3D = (() => {
           float litSeed = fract(sin(floor(vWPos.x * 1.65) * 19.7 + floor(vWPos.y * 1.45) * 43.1) * 43758.5453);
           vec3 winCol = mix(vec3(0.45, 0.56, 0.66), vec3(0.95, 0.84, 0.52), step(0.58, litSeed) * uWinGlow);
           albedo = mix(facade, winCol, win * 0.65);
-        }
-      }
-      if (uPond) {
+        }`,
+      pond: `
         if ((tId == 17 || tId == 18) && N.y > 0.5) {
-          // 夏日翡翠荷塘清波与引水渠活水：横向细密水丝微澜 + 昼夜自适应水色（夜晚沉静幽碧不发白）
           vec2 p = vWPos.xz;
           float flow = tId == 18 ? uTime * 2.5 : uTime * 0.90;
           float lane = floor(p.y * 5.2);
@@ -9947,7 +9962,6 @@ window.Farm3D = (() => {
             albedo += glintCol*.124*smoothstep(.80,1.,rings)*(1.-smoothstep(.52,2.2,wheel));
           }
         } else if (all(equal(vTile, vec2(10,8))) && N.y > 0.5) {
-          // 滨水栈道与中央木栈桥：栈道沿 X 铺长板、栈桥沿 Z 排横板，温和风化木纹
           bool isPier = vWPos.z >= 5.55;
           float idx = isPier ? floor(vWPos.z * 1.45) : floor(vWPos.z * 2.10);
           float fracA = isPier ? fract(vWPos.z * 1.45) : fract(vWPos.z * 2.10);
@@ -9959,34 +9973,27 @@ window.Farm3D = (() => {
           float grain = sin((isPier ? vWPos.x : vWPos.z) * 3.0 + idx * 1.8) * 0.024;
           albedo = vec3(.52,.348,.234) * (tone + grain) * mix(.64, 1., seamA * seamB);
         } else if (all(equal(vTile, vec2(8,8)))) {
-          // 金黄随风轻拂麦浪：世界坐标动态麦波 + 细密竖向麦穗质感
           float wave = sin(vWPos.x * 1.15 + vWPos.z * 1.65 - uTime * 2.2) * 0.5 + 0.5;
           float stalk = sin(vWPos.x * 14.0 + sin(vWPos.z * 5.0) * 1.4) * 0.5 + 0.5;
           albedo = mix(vec3(.54,.329,.094),vec3(.817,.612,.214),clamp(wave*.44+stalk*.24+vWPos.y*.38,0.,1.));
           albedo *= 1.18-.47*max(0.,dot(N,normalize(uSunDir)));
         } else if (all(equal(vTile, vec2(9,8)))) {
-          // 垂枝上层向阳，内部与近水处颜色较深。
           float dapple = sin(vWPos.x * 2.6 + vWPos.y * 2.2) * cos(vWPos.z * 2.4 - vWPos.y * 1.6);
           albedo = mix(vec3(.115,.317,.149),vec3(.577,.754,.263),clamp(.21+.057*vWPos.y+dapple*.33+N.y*.14,0.,1.));
           albedo *= 1.24-.47*max(0.,dot(N,normalize(uSunDir)));
         } else if (tId == 9) {
           albedo = vec3(.32,.444,.389);
         } else if (all(equal(vTile, vec2(11,8)))) {
-          // 荷花花瓣：柔润粉红到淡绯白渐变（彻底告别花心噪点）
           float petal = clamp((vWPos.y - 0.38) * 2.6 + N.y * 0.25, 0.0, 1.0);
           albedo = mix(vec3(0.90, 0.46, 0.62), vec3(0.99, 0.81, 0.88), petal);
         } else if (all(equal(vTile, vec2(9,7)))) {
-          // 翠绿圆形荷叶：叶脉径向明暗
           float v = sin(vWPos.x * 6.5 + vWPos.z * 5.8) * 0.04;
           albedo = vec3(0.28, 0.55, 0.34) * (0.98 + v);
         } else if (all(equal(vTile, vec2(12,8)))) {
-          // 湿润深柚木水车轮框与水斗
           float wg = sin(vWPos.y * 5.0 + vWPos.x * 3.0) * 0.03;
           albedo = vec3(0.49, 0.33, 0.21) * (0.96 + wg);
-        }
-      }
-      if (uSceneIdx == 1) {
-        // 列车车厢：防滑深青蓝点状地胶（带白昼斜窗光斑）+ 奶油绿哑光车壁 + 青蓝丝绒座垫
+        }`,
+      train: `
         if (all(equal(vTile, vec2(1,9))) && N.y > 0.5) {
           vec3 seed = fract(floor(vWPos.xzx * 11.0) * vec3(.1031,.1030,.0973));
           seed += dot(seed, seed.yzx + 33.33);
@@ -10003,9 +10010,8 @@ window.Farm3D = (() => {
           float weave = sin(vWPos.x * 9.0) * sin(vWPos.y * 9.0) * 0.03;
           float seam = abs(fract(vWPos.y*2.6)-.5);
           albedo = vec3(.131,.335,.376)*(.98+weave-.132*(1.-smoothstep(.01,.10,seam)));
-        }
-      } else if (uSceneIdx == 2) {
-        // 星际空间站：拉丝钛灰装甲舱壁与方格金属甲板
+        }`,
+      space: `
         if (all(equal(vTile, vec2(9,9))) && N.y > 0.5) {
           vec2 f = fract(vWPos.xz * 0.55);
           float seam = smoothstep(0.0, 0.03, f.x) * smoothstep(0.0, 0.03, 1.0 - f.x)
@@ -10017,9 +10023,8 @@ window.Farm3D = (() => {
           float seam = smoothstep(0.0, 0.025, fx) * smoothstep(0.0, 0.025, 1.0 - fx)
                      * smoothstep(0.0, 0.025, fy) * smoothstep(0.0, 0.025, 1.0 - fy);
           albedo = vec3(0.28, 0.33, 0.43) * mix(0.82, 1.02, seam);
-        }
-      } else if (uSceneIdx == 3) {
-        // 云海飞艇：暖木甲板 + 柔白蓬松云海 + 红白拼接飞艇气囊条纹
+        }`,
+      airship: `
         if (all(equal(vTile, vec2(1,6))) && N.y > 0.5) {
           float idx = floor(vWPos.z * 1.25);
           float fz = fract(vWPos.z * 1.25);
@@ -10031,7 +10036,6 @@ window.Farm3D = (() => {
           albedo = vec3(.499,.333,.219)*(tone+.023*grain)*mix(.58,1.,seam*ends);
           albedo *= .73+.27*smoothstep(-5.,1.9,vWPos.z);
         } else if (all(equal(vTile, vec2(0,10)))) {
-          // 缝线与布片固定在气囊上，底缘沿弧线收拢。
           vec3 q = (vFabricPos-vec3(0.,8.91,-6.65))/vec3(11.92,2.48,2.68);
           float stripe=fract(q.x*1.96+.5);
           float line=fract(atan(q.y,q.z)*3.82);
@@ -10053,9 +10057,8 @@ window.Farm3D = (() => {
         } else if (all(equal(vTile, vec2(1,10)))) {
           float fluff = sin(vWPos.x * 0.9 + vWPos.z * 0.8) * 0.04;
           albedo = mix(vec3(0.84, 0.89, 0.95), vec3(0.98, 0.99, 1.0), clamp(0.55 + N.y * 0.38 + fluff, 0.0, 1.0));
-        }
-      } else if (uSceneIdx == 4) {
-        // 深夜洗衣房：棋盘灰白地砖 + 白地铁瓷砖墙 + 灰绿瓷砖墙裙 + 窗外雾蓝都市夜楼
+        }`,
+      laundry: `
         if (all(equal(vTile, vec2(7,12))) && N.y > 0.5) {
           vec2 cell = floor(vWPos.xz * 0.85);
           vec2 f = fract(vWPos.xz * 0.85);
@@ -10091,9 +10094,8 @@ window.Farm3D = (() => {
           vec3 facade = all(equal(vTile, vec2(13,3))) ? vec3(0.42, 0.50, 0.60) : vec3(0.48, 0.56, 0.66);
           float litSeed = fract(sin(floor(vWPos.x * 1.65) * 23.1 + floor(vWPos.y * 1.45) * 41.7) * 43758.5453);
           albedo = mix(facade, mix(vec3(0.36, 0.44, 0.54), vec3(0.96, 0.84, 0.50), step(0.52, litSeed) * (0.35 + 0.65 * uWinGlow)), win * 0.68);
-        }
-      } else if (uSceneIdx == 5) {
-        // 竹林古寺：幽润苔藓庭院 + 细白砂径 + 翡翠莲池 + 古青铜大钟
+        }`,
+      bamboo: `
         if (tId==25) {
           float line=smoothstep(.05,.15,fract(vWPos.y*4.4));
           albedo=mix(vec3(.132,.155,.174),vec3(.262,.317,.334),max(0.,N.y))*(.88+.12*line);
@@ -10121,9 +10123,8 @@ window.Farm3D = (() => {
           albedo = vec3(0.62, 0.52, 0.32) * (0.94 + 0.08 * sin(vWPos.y * 5.0));
         } else if (all(equal(vTile, vec2(11,8)))) {
           albedo = mix(vec3(0.92, 0.52, 0.66), vec3(0.99, 0.84, 0.90), clamp(N.y * 0.6 + 0.4, 0.0, 1.0));
-        }
-      } else if (uSceneIdx == 6) {
-        // 沙漠风塔驿站：风吹金沙波纹 + 暖赤陶土坯墙 + 橙红条纹大篷 + 绿洲清泉
+        }`,
+      desert: `
         if (all(equal(vTile, vec2(5,5))) && N.y > 0.5) {
           float dune = sin(vWPos.x * 1.2 + vWPos.z * 2.1 + sin(vWPos.x * 0.4) * 1.4) * 0.5 + 0.5;
           albedo = mix(vec3(.754,.575,.36),vec3(.822,.672,.431),dune*.54);
@@ -10147,9 +10148,8 @@ window.Farm3D = (() => {
         } else if (tId == 17 && N.y > 0.5) {
           float rip = sin(vWPos.x * 4.0 + uTime * 1.8) * 0.5 + 0.5;
           albedo = mix(vec3(0.18, 0.52, 0.56), vec3(0.32, 0.68, 0.68), rip * 0.6);
-        }
-      } else if (uSceneIdx == 7) {
-        // 凌晨夜渡码头：湿润月色青石码头 + 深幽港湾粼粼水波
+        }`,
+      nightferry: `
         if (all(equal(vTile, vec2(${farmTiles.stone.join(',')}))) && N.y > 0.5) {
           vec2 f = fract(vWPos.xz * 0.65), c = floor(vWPos.xz * 0.65);
           float g = smoothstep(0.0, 0.04, f.x) * smoothstep(0.0, 0.04, 1.0 - f.x)
@@ -10170,9 +10170,8 @@ window.Farm3D = (() => {
           float streak = smoothstep(0.66, 0.95, rip) * smoothstep(0.45, 0.60, fract(p.y * 5.0)) * (1.0 - smoothstep(0.76, 0.90, fract(p.y * 5.0)));
           vec3 wCol = mix(vec3(0.14, 0.25, 0.34), vec3(0.08, 0.15, 0.24), uWinGlow * 0.65);
           albedo = mix(wCol, mix(vec3(0.62, 0.76, 0.86), vec3(0.45, 0.58, 0.72), uWinGlow), streak * 0.35);
-        }
-      } else if (uSceneIdx == 8) {
-        // 雨夜玻璃温室：湿润深石砖地 + 中央暖木步道 + 室外暗绿松林苔地
+        }`,
+      greenhouse: `
         if(tId==2) {
           float hi = .55+.21*N.y+.21*cos(vWPos.x*3.4+vWPos.z*2.2);
           albedo=mix(vec3(.066,.219,.166),vec3(.387,.63,.272),hi);
@@ -10193,9 +10192,8 @@ window.Farm3D = (() => {
         } else if (all(equal(vTile, vec2(3,5))) && N.y > 0.5 && vWPos.y < 0.12) {
           float m = sin(vWPos.x * .9 + vWPos.z * .7) * 0.06;
           albedo = vec3(0.22, 0.36, 0.24) * (0.96 + m);
-        }
-      } else if (uSceneIdx == 9) {
-        // 山间露天温泉：暖砂石庭院 + 乳青温泉柔波
+        }`,
+      hotspring: `
         if (tId==28) {
           float m=sin(vWPos.x*9.1+vWPos.y)*cos(vWPos.z*8.3-vWPos.y);
           albedo=mix(vec3(.199,.218,.224),vec3(.432,.445,.412),smoothstep(.0,.49,vWPos.y))*(1.+m*.062);
@@ -10219,9 +10217,8 @@ window.Farm3D = (() => {
           hot+=.013*ripple+.124*smoothstep(1.36,1.61,ripple)+.34*pow(wake,6.)*(1.-smoothstep(.11,2.3,dist));
           hot+=vec3(.34,.211,.11)*uWinGlow*exp(-.53*distance(p,vec2(4.,-2.)))*(1.+.38*ripple);
           albedo=hot*(1.-.27*uWinGlow);
-        }
-      } else if (uSceneIdx == 10) {
-        // 深海海底隧道：深蓝耐压钢甲板与舱壁
+        }`,
+      deep: `
         if (all(equal(vTile, vec2(15,10))) && N.y > 0.5) {
           vec3 sd = fract(floor(vWPos.xzx * 9.0) * vec3(.1031,.1030,.0973));
           sd += dot(sd, sd.yzx + 33.33);
@@ -10234,9 +10231,8 @@ window.Farm3D = (() => {
         } else if (tId == 17 && N.y > 0.5) {
           float r = sin(vWPos.x * 1.6 + uTime * 0.8) * 0.04;
           albedo = vec3(0.09, 0.21, 0.33) * (0.96 + r);
-        }
-      } else if (uSceneIdx == 11) {
-        // 老式印刷工坊：温润胡桃木地板 + 哑光砖木工坊墙 + 经典祖母绿台灯罩
+        }`,
+      printshop: `
         if (all(equal(vTile, vec2(1,6))) && N.y > 0.5) {
           float idx = floor(vWPos.x * 1.15), fx = fract(vWPos.x * 1.15);
           float seam = smoothstep(0.0, 0.05, fx) * smoothstep(0.0, 0.05, 1.0 - fx);
@@ -10279,9 +10275,8 @@ window.Farm3D = (() => {
           albedo = vec3(0.69, 0.62, 0.53) * mix(0.88, 1.0, g);
         } else if (all(equal(vTile, vec2(4,8)))) {
           albedo = mix(vec3(0.06, 0.32, 0.24), vec3(0.14, 0.50, 0.36), clamp(N.y * 0.5 + 0.5, 0.0, 1.0));
-        }
-      } else if (uSceneIdx == 12) {
-        // 溶洞地下河：紫褐层状灰岩 + 幽碧暗河流动微光
+        }`,
+      karst: `
         if (all(equal(vTile, vec2(3,11)))) {
           float h=vWPos.y+.226*sin(vWPos.x*1.12+vWPos.z*.49)+.13*sin(vWPos.x*2.33);
           float strata=.057*sin(h*5.9)+.031*cos(h*15.)+.026*sin(h*26.);
@@ -10297,9 +10292,8 @@ window.Farm3D = (() => {
           vec2 p=vWPos.xz;
           float patchy=sin(.86*p.x+2.6*p.y+sin(p.x*2.6))+cos(3.21*p.x-p.y)*sin(p.x-3.17*p.y);
           albedo=mix(vec3(.281,.265,.305),vec3(.37,.335,.354),smoothstep(-1.3,.83,patchy));
-        }
-      } else if (uSceneIdx == 13) {
-        // 旧戏院放映室：深红木宽地板 + 暗酒红护墙绒壁 + 丝绒观众席
+        }`,
+      projection: `
         if (all(equal(vTile, vec2(1,6))) && N.y > 0.5) {
           float idx = floor(vWPos.x * 1.1), fx = fract(vWPos.x * 1.1);
           float seam = smoothstep(0.0, 0.05, fx) * smoothstep(0.0, 0.05, 1.0 - fx);
@@ -10311,13 +10305,12 @@ window.Farm3D = (() => {
           albedo = vec3(0.30, 0.15, 0.22) * flute;
         } else if (all(equal(vTile, vec2(7,11)))) {
           albedo = mix(vec3(0.48, 0.11, 0.16), vec3(0.66, 0.18, 0.22), clamp(N.y * 0.5 + 0.5, 0.0, 1.0));
-        }
-      } else if (uSceneIdx == 14) {
+        }`,
+      weatherstation: `
         if(tId==9) {
           float y=vWPos.y+.35*sin(vWPos.x*3.2)+.182*sin(vWPos.x*7.6)+N.y;
           albedo=mix(vec3(.354,.467,.55),vec3(.875,.896,.9),smoothstep(4.85,4.94,y));
         } else if(tId==10) albedo=vec3(.26,.405,.36);
-        // 高原气象站：柔润高原草甸（带浅碎石小径）+ 橙白风向袋
         if (all(equal(vTile, vec2(10,11))) && N.y > 0.5) {
           vec2 p = vWPos.xz;
           float meadow = sin(p.x * 0.55 + sin(p.y * 0.7)) * cos(p.y * 0.52 - p.x * 0.34);
@@ -10327,9 +10320,8 @@ window.Farm3D = (() => {
         } else if (all(equal(vTile, vec2(9,11)))) {
           float ring = step(0.5, fract(vWPos.x * 1.65));
           albedo = mix(vec3(0.92, 0.36, 0.14), vec3(0.95, 0.94, 0.90), ring);
-        }
-      } else if (uSceneIdx == 15) {
-        // 河谷水磨坊：清透碧青奔流溪水 + 暖木栈桥板
+        }`,
+      watermill: `
         if ((tId == 16 || tId == 18) && N.y > 0.5) {
           vec2 p = vWPos.xz;
           float flow = tId == 18 ? p.y * 3.0 - uTime * 3.4 : p.x * 2.2 - uTime * 2.4;
@@ -10345,9 +10337,8 @@ window.Farm3D = (() => {
         } else if (all(equal(vTile, vec2(10,8))) && N.y > 0.5) {
           float fz = fract(vWPos.z * 1.6);
           albedo = vec3(0.56, 0.41, 0.27) * mix(0.84, 1.0, smoothstep(0.0, 0.06, fz) * smoothstep(0.0, 0.06, 1.0 - fz));
-        }
-      } else if (uSceneIdx == 16) {
-        // 极光冰湖：晶莹雪原 + 倒映极光的冰湖镜面 + 翡翠紫极光帷幕渐变
+        }`,
+      aurora: `
         if (all(equal(vTile, vec2(15,11))) && N.y > 0.5) {
           float drift = sin(vWPos.x * 0.48 + vWPos.z * 0.38) * 0.035 + cos(vWPos.x * 1.05 - vWPos.z * 0.72) * 0.02;
           albedo = mix(vec3(0.84, 0.90, 0.96), vec3(0.96, 0.98, 1.0), clamp(0.62 + drift * 5.5, 0.0, 1.0));
@@ -10357,9 +10348,8 @@ window.Farm3D = (() => {
           float sheen = smoothstep(-0.3, 0.9, sin(p.x * 0.24 + p.y * 0.38 + uTime * 0.4));
           vec3 ice = mix(vec3(0.09, 0.22, 0.33), vec3(0.16, 0.42, 0.46), clamp(0.45 + aura * 0.42, 0.0, 1.0));
           albedo = mix(ice, vec3(0.32, 0.74, 0.68), sheen * 0.26);
-        }
-      } else if (uSceneIdx == 17) {
-        // 巨菇灯径：荧光苔藓地毯 + 彩色斑点大蘑菇伞盖 + 荧光灵泉水波
+        }`,
+      glowgrove: `
         if (all(equal(vTile, vec2(0,7))) && N.y > 0.5) {
           vec2 p = vWPos.xz;
           float m = sin(p.x * 0.68 + sin(p.y * 0.75)) * cos(p.y * 0.58 - p.x * 0.36);
@@ -10369,19 +10359,18 @@ window.Farm3D = (() => {
         } else if (all(equal(vTile, vec2(0,12))) || all(equal(vTile, vec2(1,12))) || all(equal(vTile, vec2(2,12)))) {
           vec3 base = all(equal(vTile, vec2(0,12))) ? vec3(0.68, 0.23, 0.27)
                     : (all(equal(vTile, vec2(1,12))) ? vec3(0.45, 0.30, 0.62) : vec3(0.20, 0.50, 0.52));
-        vec2 uv=vWPos.xz*vec2(.88,.94);
-        vec2 cell=floor(uv);
-        vec2 rnd=fract(sin(vec2(dot(cell,vec2(37.,17.)),dot(cell,vec2(7.,53.))))*2318.74);
-        float spot=(1.-smoothstep(.078,.127,length(fract(uv)-.5-(rnd-.5)*.59)-.082*rnd.y))*step(.22,rnd.x);
-        spot*=smoothstep(.18,.62,N.y);
+          vec2 uv=vWPos.xz*vec2(.88,.94);
+          vec2 cell=floor(uv);
+          vec2 rnd=fract(sin(vec2(dot(cell,vec2(37.,17.)),dot(cell,vec2(7.,53.))))*2318.74);
+          float spot=(1.-smoothstep(.078,.127,length(fract(uv)-.5-(rnd-.5)*.59)-.082*rnd.y))*step(.22,rnd.x);
+          spot*=smoothstep(.18,.62,N.y);
           vec3 spCol = all(equal(vTile, vec2(0,12))) ? vec3(0.96, 0.84, 0.72) : vec3(0.84, 0.88, 0.98);
           albedo = mix(base * (0.86 + 0.22 * clamp(N.y, 0.0, 1.0)), spCol, spot * 0.75);
         } else if (tId == 17 && N.y > 0.5) {
           float r = sin(length(vWPos.xz - vec2(-0.8, 0.8)) * 10.0 - uTime * 2.2) * 0.5 + 0.5;
           albedo = mix(vec3(0.20, 0.60, 0.68), vec3(0.50, 0.88, 0.94), r * 0.55);
-        }
-      } else if (uSceneIdx == 18) {
-        // 老钟塔机芯阁：温润老橡木宽板 + 暖砂岩错缝石壁 + 复古黄铜机芯
+        }`,
+      clocktower: `
         if (all(equal(vTile, vec2(1,6))) && N.y > 0.5) {
           float idx = floor(vWPos.x * 1.1), fx = fract(vWPos.x * 1.1);
           float seam = smoothstep(0.0, 0.05, fx) * smoothstep(0.0, 0.05, 1.0 - fx);
@@ -10397,9 +10386,8 @@ window.Farm3D = (() => {
           albedo = mix(vec3(0.68, 0.52, 0.22), vec3(0.88, 0.72, 0.36), clamp(N.y * 0.5 + 0.5, 0.0, 1.0));
         } else if (all(equal(vTile, vec2(4,12)))) {
           albedo = vec3(0.94, 0.90, 0.79);
-        }
-      } else if (uSceneIdx == 19) {
-        // 彩窗光廊：光洁大理石棋盘格地面 + 哥特灰白石墙
+        }`,
+      glasshall: `
         if (all(equal(vTile, vec2(7,12))) && N.y > 0.5) {
           vec2 c = floor(vWPos.xz * 0.55), f = fract(vWPos.xz * 0.55);
           float chk = mod(c.x + c.y, 2.0);
@@ -10413,9 +10401,8 @@ window.Farm3D = (() => {
           float g = smoothstep(0.0, 0.03, fx) * smoothstep(0.0, 0.03, 1.0 - fx)
                   * smoothstep(0.0, 0.05, fy) * smoothstep(0.0, 0.05, 1.0 - fy);
           albedo = vec3(0.79, 0.82, 0.86) * mix(0.90, 1.0, g);
-        }
-      } else if (uSceneIdx == 20) {
-        // 盛夏风筝台：暖米石砖天台 + 暖陶砖女儿墙 + 粉白条纹凉棚
+        }`,
+      kiteroof: `
         if (all(equal(vTile, vec2(12,12))) && N.y > 0.5) {
           vec2 f = fract(vWPos.xz * 0.55), c = floor(vWPos.xz * 0.55);
           float g = smoothstep(0.0, 0.035, f.x) * smoothstep(0.0, 0.035, 1.0 - f.x)
@@ -10430,122 +10417,91 @@ window.Farm3D = (() => {
           albedo = vec3(0.75, 0.56, 0.44) * mix(0.86, 1.0, g);
         } else if (all(equal(vTile, vec2(15,12)))) {
           albedo = vec3(.857,.382,.316);
-        }
-      }
-      if (uCamp && tId == 16 && N.y > .5) {
-        vec2 p = vWPos.xz;
-        float shore = 6.19+.38*sin(p.x*1.13)+.1*sin(p.x*2.68);
-        float depth = p.y-shore;
-        float lane = floor(p.y*6.);
-        float ripple = sin(p.x*2.75+lane*4.27-uTime*1.23)+sin(p.x*1.1+lane*1.47-uTime*.52);
-        albedo = mix(vec3(.263,.476,.44),vec3(.116,.292,.328),smoothstep(.23,3.7,depth));
-        albedo += .016*ripple+.019*sin(p.x*1.33+p.y*2.4);
-        albedo += vec3(.29,.36,.33)*smoothstep(1.53,1.96,ripple)*step(.64,fract(p.y*6.));
-      } else if (tId == 16 && N.y > 0.5 && uSceneIdx != 9 && uSceneIdx != 12 && uSceneIdx != 15) {
-        // 顺着河道 X 轴水平滑行的纤细像素流丝
-        float lane = floor(vWPos.z * 2.1 + 0.5);
-        float laneBand = 1.0 - smoothstep(0.08, 0.22, abs(fract(vWPos.z * 2.1) - 0.5));
-        float dash = step(0.68, sin(vWPos.x * 0.95 - uTime * 2.6 + lane * 2.37) * 0.5 + 0.5);
-        albedo = mix(albedo, vec3(0.86, 0.96, 1.0), laneBand * dash * 0.42);
-      } else if (uCoast && tId == 17 && N.y > .5) {
-        // 浪峰沿弯曲岸线推进，退潮后的湿沙保留一层偏冷的反光。
-        vec2 p=vWPos.xz;
-        float shore=-1.66+.34*sin(.49*p.x)+.18*sin(1.09*p.x-.4);
-        float t=uTime*.81;
-        float sea=shore-p.y;
-        float front=sea+.24*sin(t*1.7+.51*p.x)+.063*sin(p.x*3.6-t);
-        vec3 seed=fract(floor(p.xyx*12.)*vec3(.1031,.1030,.0973));
-        seed+=dot(seed,seed.yzx+33.33);
-        float grain=fract((seed.x+seed.y)*seed.z);
-        if (front<0.) {
-          float wet=smoothstep(-.78,-.14,sea);
-          vec3 sand=mix(vec3(.736,.602,.406),vec3(.595,.485,.312),wet);
-          float dune=sin(p.x*1.51+p.y*.6)*cos(p.y*2.18);
-          albedo=sand*(.98+.038*dune+.034*grain-.105*step(.951,grain));
-        } else {
-          float lane=floor(p.y*7.);
-          float ripple=sin(p.x*2.6+t+lane*3.3)+sin(p.x*1.5-t*1.2+lane*.8);
-          float depth=smoothstep(-.4,4.6,sea+.21*ripple);
-          vec3 water=mix(vec3(.36,.609,.597),vec3(.118,.453,.554),depth);
-          water=mix(water,vec3(.105,.263,.425),smoothstep(3.,12.,sea));
-          float wave=sea*3.33+2.5*t+.61*sin(p.x*1.36+t)+.19*ripple;
-          float foam=1.-smoothstep(.021,.184,front-.039*ripple);
-          foam=max(foam,.63*smoothstep(.916,1.,sin(wave))*(1.-smoothstep(.5,3.5,sea))*(.64+.17*ripple));
-          water+=.014*ripple+.026*sin(wave*.68)+.236*smoothstep(1.68,2.,ripple)*step(.58,fract(p.y*7.));
-          albedo=mix(water,vec3(.762,.839,.829),foam);
-        }
-      } else if (tId == 17 && N.y > 0.5 && !uGarden && !uPond && uSceneIdx != 5 && uSceneIdx != 6 && uSceneIdx != 7 && uSceneIdx != 9 && uSceneIdx != 10 && uSceneIdx != 12 && uSceneIdx != 17) {
-        // 柔和向岸推进的水平海浪浪脊与稀疏星点波光
-        float waveBand = smoothstep(0.78, 0.96, sin(vWPos.z * 1.45 - uTime * 2.2 + sin(vWPos.x * 0.45) * 0.65));
-        float waveBreak = smoothstep(-0.2, 0.5, sin(vWPos.x * 1.1 + floor(vWPos.z * 0.8) * 2.1 + uTime * 0.6));
-        float sparkle = step(0.92, sin(vWPos.x * 2.9 + uTime * 1.8) * cos(vWPos.z * 2.5 - uTime * 1.3));
-        albedo = mix(albedo, vec3(0.90, 0.97, 1.0), clamp(waveBand * waveBreak * 0.34 + sparkle * 0.24, 0.0, 0.48));
-      } else if (tId == 18 && N.y > 0.5 && !uGarden && !uPond && uSceneIdx != 15) {
-        // 顺着竖向溪道 +Z 方向流动的纤细像素水丝
-        float lane = floor(vWPos.x * 2.3 + 0.5);
-        float laneBand = 1.0 - smoothstep(0.08, 0.24, abs(fract(vWPos.x * 2.3) - 0.5));
-        float dash = step(0.66, sin(vWPos.z * 1.05 - uTime * 2.8 + lane * 2.19) * 0.5 + 0.5);
-        albedo = mix(albedo, vec3(0.86, 0.96, 1.0), laneBand * dash * 0.45);
-      }
-
-      float ao = 1.0;
-      {
-        bool isDetail = vAO > 1.5;
-        ao = isDetail ? 1.0 : vAO;
-        if (!isDetail) {
-          if (N.y > 0.5 && vWPos.y > -0.02 && (vWPos.y < 0.06 || all(equal(vTile, vec2(1,3))))) {
-            ao *= texture(uGroundAO, (vWPos.xz - uBoard.xy) / uBoard.zw).r;
+        }`,
+      camp: `
+        if (tId == 16 && N.y > .5) {
+          vec2 p = vWPos.xz;
+          float shore = 6.19+.38*sin(p.x*1.13)+.1*sin(p.x*2.68);
+          float depth = p.y-shore;
+          float lane = floor(p.y*6.);
+          float ripple = sin(p.x*2.75+lane*4.27-uTime*1.23)+sin(p.x*1.1+lane*1.47-uTime*.52);
+          albedo = mix(vec3(.263,.476,.44),vec3(.116,.292,.328),smoothstep(.23,3.7,depth));
+          albedo += .016*ripple+.019*sin(p.x*1.33+p.y*2.4);
+          albedo += vec3(.29,.36,.33)*smoothstep(1.53,1.96,ripple)*step(.64,fract(p.y*6.));
+        }`,
+      sea: `
+        if (tId == 17 && N.y > .5) {
+          vec2 p=vWPos.xz;
+          float shore=-1.66+.34*sin(.49*p.x)+.18*sin(1.09*p.x-.4);
+          float t=uTime*.81;
+          float sea=shore-p.y;
+          float front=sea+.24*sin(t*1.7+.51*p.x)+.063*sin(p.x*3.6-t);
+          vec3 seed=fract(floor(p.xyx*12.)*vec3(.1031,.1030,.0973));
+          seed+=dot(seed,seed.yzx+33.33);
+          float grain=fract((seed.x+seed.y)*seed.z);
+          if (front<0.) {
+            float wet=smoothstep(-.78,-.14,sea);
+            vec3 sand=mix(vec3(.736,.602,.406),vec3(.595,.485,.312),wet);
+            float dune=sin(p.x*1.51+p.y*.6)*cos(p.y*2.18);
+            albedo=sand*(.98+.038*dune+.034*grain-.105*step(.951,grain));
+          } else {
+            float lane=floor(p.y*7.);
+            float ripple=sin(p.x*2.6+t+lane*3.3)+sin(p.x*1.5-t*1.2+lane*.8);
+            float depth=smoothstep(-.4,4.6,sea+.21*ripple);
+            vec3 water=mix(vec3(.36,.609,.597),vec3(.118,.453,.554),depth);
+            water=mix(water,vec3(.105,.263,.425),smoothstep(3.,12.,sea));
+            float wave=sea*3.33+2.5*t+.61*sin(p.x*1.36+t)+.19*ripple;
+            float foam=1.-smoothstep(.021,.184,front-.039*ripple);
+            foam=max(foam,.63*smoothstep(.916,1.,sin(wave))*(1.-smoothstep(.5,3.5,sea))*(.64+.17*ripple));
+            water+=.014*ripple+.026*sin(wave*.68)+.236*smoothstep(1.68,2.,ripple)*step(.58,fract(p.y*7.));
+            albedo=mix(water,vec3(.762,.839,.829),foam);
           }
-          if (abs(N.y) < 0.5 && vWPos.y > -0.05) ao *= mix(0.74, 1.0, smoothstep(0.0, 0.65, vWPos.y));
-        }
-      }
+        }`,
+    };
 
-      vec3 col = shadeWorld(albedo, vWPos, N, ao, vTag, vFabricPos);
-      if(uSceneIdx==16) {
-        if(tId==9) {
-          float snow=smoothstep(3.6,3.72,vWPos.y+.29*sin(vWPos.x*3.7)+.14*sin(vWPos.x*8.2)+N.y);
-          col=mix(vec3(.156,.213,.332),vec3(.51,.648,.814),snow)*(.77+.26*N.x)*uBright;
-        } else if(all(equal(vTile,vec2(15,11)))) col=col*vec3(.58,.56,.51)+vec3(.124,.132,.19);
-        else if(all(equal(vTile,vec2(13,11)))) {
-          vec2 p=vec2(vWPos.x/26.+.5,(2.2-vWPos.z)*.069);
-          p.x+=.007*sin(vWPos.z*27.+sin(vWPos.x*1.7));
-          vec4 veil=polarVeil(p);
-          col=mix(col*.79,veil.rgb,veil.a*.36)+.073*smoothstep(.84,.995,sin(vWPos.z*37.+sin(vWPos.x*2.2)));
-        }
+    const FS_POST_BY_SCENE = {
+      aurora: `
+      if(tId==9) {
+        float snow=smoothstep(3.6,3.72,vWPos.y+.29*sin(vWPos.x*3.7)+.14*sin(vWPos.x*8.2)+N.y);
+        col=mix(vec3(.156,.213,.332),vec3(.51,.648,.814),snow)*(.77+.26*N.x)*uBright;
+      } else if(all(equal(vTile,vec2(15,11)))) col=col*vec3(.58,.56,.51)+vec3(.124,.132,.19);
+      else if(all(equal(vTile,vec2(13,11)))) {
+        vec2 p=vec2(vWPos.x/26.+.5,(2.2-vWPos.z)*.069);
+        p.x+=.007*sin(vWPos.z*27.+sin(vWPos.x*1.7));
+        vec4 veil=polarVeil(p);
+        col=mix(col*.79,veil.rgb,veil.a*.36)+.073*smoothstep(.84,.995,sin(vWPos.z*37.+sin(vWPos.x*2.2)));
+      }`,
+      kiteroof: `
+      if(tId==45) col=mix(col,albedo,.47);
+      if(tId==3) col*=vec3(.78,.821,.79);
+      if(vWPos.z>-4. && tId!=45) col/=(1.+.39*max(vec3(0.),col-.57));
+      if(vWPos.z<-5.9 && vWPos.y<6.) {
+        float haze=.12+.38*(1.-smoothstep(-14.,-6.,vWPos.z));
+        col=mix(col,vec3(.712,.757,.792)*uBright,haze*(1.-uWinGlow*.83));
+      }`,
+      glowgrove: `
+      float depth=1.-smoothstep(-13.,-5.,vWPos.z);
+      if(tId==43) col=mix(col,albedo*.84,.36);
+      if(tId==0 && vWPos.y<.14) {
+        float path=abs(vWPos.x-vWPos.z*.85-1.53+.73*sin(vWPos.z*.54));
+        col=mix(col,vec3(.314,.23,.225)*uBright,(1.-smoothstep(.85,1.85,path))*.65);
       }
-      if(uSceneIdx==20) {
-        if(tId==45) col=mix(col,albedo,.47);
-        if(tId==3) col*=vec3(.78,.821,.79);
-        if(vWPos.z>-4. && tId!=45) col/=(1.+.39*max(vec3(0.),col-.57));
-        if(vWPos.z<-5.9 && vWPos.y<6.) {
-          float haze=.12+.38*(1.-smoothstep(-14.,-6.,vWPos.z));
-          col=mix(col,vec3(.712,.757,.792)*uBright,haze*(1.-uWinGlow*.83));
-        }
+      if(tId==44) {
+        float ribs=.5+.5*cos(vLocalUv.y*12.566);
+        col=mix(vec3(1.,.646,.362),vec3(1.,.887,.664),ribs)*uBright;
       }
-      if(uSceneIdx==17) {
-        float depth=1.-smoothstep(-13.,-5.,vWPos.z);
-        if(tId==43) col=mix(col,albedo*.84,.36);
-        if(tId==0 && vWPos.y<.14) {
-          float path=abs(vWPos.x-vWPos.z*.85-1.53+.73*sin(vWPos.z*.54));
-          col=mix(col,vec3(.314,.23,.225)*uBright,(1.-smoothstep(.85,1.85,path))*.65);
-        }
-        if(tId==44) {
-          float ribs=.5+.5*cos(vLocalUv.y*12.566);
-          col=mix(vec3(1.,.646,.362),vec3(1.,.887,.664),ribs)*uBright;
-        }
-        col=mix(col,vec3(.149,.192,.307)*uBright,depth*.53);
-      }
-      if(uSceneIdx==19) {
-        col=col/(1.+.49*max(vec3(0.),col-.38));
-        if(all(equal(vTile,vec2(7,12))) && N.y>.5) {
-          float x=vWPos.x-.124*(vWPos.z+8.);
-          bool side=abs(x)>4.;
-          vec2 p=vec2(side?(abs(x)-7.6)/2.54:x/3.45,(vWPos.z+7.4)*.066);
-          float mask=smoothstep(.0,.21,min(1.-abs(p.x),min(p.y,lancet(p.x)-p.y)));
-          col=mix(col,rosePane(p,side)*.86+.18,mask*(.32-.16*uWinGlow));
-        }
-      }
-      if (uSceneIdx == 4 && vWPos.z > -8.55 && vWPos.y >= 0. && vWPos.x < 11.8) {
+      col=mix(col,vec3(.149,.192,.307)*uBright,depth*.53);`,
+      glasshall: `
+      col=col/(1.+.49*max(vec3(0.),col-.38));
+      if(all(equal(vTile,vec2(7,12))) && N.y>.5) {
+        float x=vWPos.x-.124*(vWPos.z+8.);
+        bool side=abs(x)>4.;
+        vec2 p=vec2(side?(abs(x)-7.6)/2.54:x/3.45,(vWPos.z+7.4)*.066);
+        float mask=smoothstep(.0,.21,min(1.-abs(p.x),min(p.y,lancet(p.x)-p.y)));
+        col=mix(col,rosePane(p,side)*.86+.18,mask*(.32-.16*uWinGlow));
+      }`,
+      laundry: `
+      if (vWPos.z > -8.55 && vWPos.y >= 0. && vWPos.x < 11.8) {
         float lamp = min(abs(vWPos.x+7.),min(abs(vWPos.x-.5),abs(vWPos.x-7.6)));
         float pool = (1.-smoothstep(1.5,4.5,lamp))*(1.-smoothstep(-6.,5.,vWPos.z));
         col += albedo*vec3(.26,.224,.165)*(.35+.65*pool)*uWinGlow*uBright;
@@ -10553,32 +10509,7 @@ window.Farm3D = (() => {
         float excess = max(0.,peak-.72);
         col *= (min(peak,.72)+excess/(1.+excess*3.5))/max(.001,peak);
       }
-      if(uSceneIdx==12) {
-        float depth=smoothstep(-15.,-5.4,vWPos.z);
-        if(tId==40) {
-          float d=length(vec2(vWPos.x-.48,vWPos.y)*vec2(.38,.41));
-          col=mix(vec3(.013,.023,.043),vec3(.053,.075,.093),smoothstep(.31,1.1,d));
-        } else if(tId==38 || tId==39) {
-          float pool=exp(-.57*max(vWPos.y,0.));
-          col+=albedo*(vec3(.079,.372,.392)*pool+vec3(.268,.167,.146)*(.54+.46*N.z));
-          if(tId==39) col+=vec3(.109,.086,.066)*(.53+.45*N.z);
-          col*=.321+.679*depth;
-        } else if(tId==16 || tId==17) {
-          col=mix(col,albedo*vec3(.69,.82,.803),.72)*(.22+.78*depth);
-        }
-      }
-      if(uSceneIdx==7 && tId==35) col=vec3(.99,.764,.426)*(.37+.62*uWinGlow);
-      if(uSceneIdx==7 && tId==17 && N.y>.5) {
-        vec2 p=vWPos.xz;
-        float z=floor(p.y*7.);
-        float streak=sin(2.3*p.x+z*2.31+uTime*1.07)+.46*cos(p.x*4.8-z-uTime*.63)+.33*sin(z*5.37+p.x*3.);
-        float lamp=min(abs(p.x+1.5),abs(p.x-7.2));
-        float reflection=exp(-lamp*1.89)*exp(-.19*abs(p.y+1.))+.29*exp(-abs(p.y+5.1)*.7)*exp(-.144*abs(p.x-6.2));
-        reflection+=.57*exp(-.9*abs(p.y+11.68))*pow(max(0.,cos(p.x*6.18)),4.);
-        col+=vec3(.126,.181,.242)*smoothstep(1.12,1.69,streak);
-        col+=vec3(.92,.547,.216)*reflection*smoothstep(.31,1.17,streak)*(.25+.75*uWinGlow);
-      }
-      if (uSceneIdx == 4 && tId == 24) {
+      if (tId == 24) {
         vec2 p = vec2(mod(vWPos.x+.125,3.35)-1.675,vWPos.y-1.78);
         float r = length(p);
         col = mix(col,vec3(.075,.167,.217),.37);
@@ -10590,13 +10521,38 @@ window.Farm3D = (() => {
         float glint = abs(p.x-.42*p.y+.52);
         col += vec3(.33,.44,.49)*(1.-smoothstep(.03,.124,glint))*smoothstep(-.1,.56,p.y);
         col += vec3(.13,.20,.24)*smoothstep(.56,.82,r);
-      }
-      if (uGarden && all(equal(vTile,vec2(3,7)))) {
-        // 花瓣透光，保留背阴面的淡粉色。
+      }`,
+      karst: `
+      float depth=smoothstep(-15.,-5.4,vWPos.z);
+      if(tId==40) {
+        float d=length(vec2(vWPos.x-.48,vWPos.y)*vec2(.38,.41));
+        col=mix(vec3(.013,.023,.043),vec3(.053,.075,.093),smoothstep(.31,1.1,d));
+      } else if(tId==38 || tId==39) {
+        float pool=exp(-.57*max(vWPos.y,0.));
+        col+=albedo*(vec3(.079,.372,.392)*pool+vec3(.268,.167,.146)*(.54+.46*N.z));
+        if(tId==39) col+=vec3(.109,.086,.066)*(.53+.45*N.z);
+        col*=.321+.679*depth;
+      } else if(tId==16 || tId==17) {
+        col=mix(col,albedo*vec3(.69,.82,.803),.72)*(.22+.78*depth);
+      }`,
+      nightferry: `
+      if(tId==35) col=vec3(.99,.764,.426)*(.37+.62*uWinGlow);
+      if(tId==17 && N.y>.5) {
+        vec2 p=vWPos.xz;
+        float z=floor(p.y*7.);
+        float streak=sin(2.3*p.x+z*2.31+uTime*1.07)+.46*cos(p.x*4.8-z-uTime*.63)+.33*sin(z*5.37+p.x*3.);
+        float lamp=min(abs(p.x+1.5),abs(p.x-7.2));
+        float reflection=exp(-lamp*1.89)*exp(-.19*abs(p.y+1.))+.29*exp(-abs(p.y+5.1)*.7)*exp(-.144*abs(p.x-6.2));
+        reflection+=.57*exp(-.9*abs(p.y+11.68))*pow(max(0.,cos(p.x*6.18)),4.);
+        col+=vec3(.126,.181,.242)*smoothstep(1.12,1.69,streak);
+        col+=vec3(.92,.547,.216)*reflection*smoothstep(.31,1.17,streak)*(.25+.75*uWinGlow);
+      }`,
+      garden: `
+      if (all(equal(vTile,vec2(3,7)))) {
         col += albedo*vec3(.077,.094,.12)*uBright;
-      }
-      if (uStudy && vWPos.z > -8.55 && vWPos.x < 11.8 && vWPos.y >= 0.) {
-        // 窗框和半卷百叶的投影跨过右桌，落到地板上。
+      }`,
+      study: `
+      if (vWPos.z > -8.55 && vWPos.x < 11.8 && vWPos.y >= 0.) {
         vec2 p = vWPos.xz;
         float h = p.y+8.6;
         vec2 q = vec2(p.x-6.+.31*h,vWPos.y+.46*h-5.);
@@ -10621,9 +10577,9 @@ window.Farm3D = (() => {
         float peak = max(col.r,max(col.g,col.b));
         float excess = max(0.,peak-.73);
         col *= (min(.73,peak)+excess/(1.+3.7*excess))/max(.001,peak);
-      }
-      if (uCabin && vWPos.z > -8.63 && vWPos.x < 11.84 && vWPos.y >= 0. && tId != 6 && tId != 7) {
-        // 窗棂的投影落在木板和毯面上。夜里保留冷色窗光与炉火的漫反射。
+      }`,
+      cabin: `
+      if (vWPos.z > -8.63 && vWPos.x < 11.84 && vWPos.y >= 0. && tId != 6 && tId != 7) {
         vec2 p = vWPos.xz;
         float light = 1.0 - uWinGlow;
         float fire = min(1.,uFireStr);
@@ -10644,15 +10600,115 @@ window.Farm3D = (() => {
           float basket = length((p-vec2(9.14,-.58))*vec2(.94,1.16));
           col *= .52+.48*smoothstep(.2,1.27,min(min(chair,table),min(coffee,basket)));
         }
-        // 柔化炉石与地毯的高光，让火焰始终是视觉中心。
         float peak = max(col.r,max(col.g,col.b));
         float shoulder = max(0.,peak-.68);
         col *= (min(peak,.68)+shoulder/(1.+shoulder*3.4))/max(.001,peak);
+      }`,
+    };
+
+    const NO_GEN_W16 = new Set(['camp', 'hotspring', 'karst', 'watermill']);
+    const NO_GEN_W17 = new Set(['sea', 'garden', 'pond', 'bamboo', 'desert', 'nightferry', 'hotspring', 'deep', 'karst', 'glowgrove']);
+    const NO_GEN_W18 = new Set(['garden', 'pond', 'watermill']);
+
+    function buildCuboidFSForScene(sid) {
+      const k = (FS_HELPER_BY_SCENE[sid] || FS_PRE_BY_SCENE[sid] || FS_ALBEDO_BY_SCENE[sid] || FS_POST_BY_SCENE[sid]) ? sid : 'default';
+      const wParts = [];
+      if (!NO_GEN_W16.has(k)) {
+        wParts.push(`if (tId == 16 && N.y > 0.5) {
+        float lane = floor(vWPos.z * 2.1 + 0.5);
+        float laneBand = 1.0 - smoothstep(0.08, 0.22, abs(fract(vWPos.z * 2.1) - 0.5));
+        float dash = step(0.68, sin(vWPos.x * 0.95 - uTime * 2.6 + lane * 2.37) * 0.5 + 0.5);
+        albedo = mix(albedo, vec3(0.86, 0.96, 1.0), laneBand * dash * 0.42);
+      }`);
       }
+      if (!NO_GEN_W17.has(k)) {
+        wParts.push(`if (tId == 17 && N.y > 0.5) {
+        float waveBand = smoothstep(0.78, 0.96, sin(vWPos.z * 1.45 - uTime * 2.2 + sin(vWPos.x * 0.45) * 0.65));
+        float waveBreak = smoothstep(-0.2, 0.5, sin(vWPos.x * 1.1 + floor(vWPos.z * 0.8) * 2.1 + uTime * 0.6));
+        float sparkle = step(0.92, sin(vWPos.x * 2.9 + uTime * 1.8) * cos(vWPos.z * 2.5 - uTime * 1.3));
+        albedo = mix(albedo, vec3(0.90, 0.97, 1.0), clamp(waveBand * waveBreak * 0.34 + sparkle * 0.24, 0.0, 0.48));
+      }`);
+      }
+      if (!NO_GEN_W18.has(k)) {
+        wParts.push(`if (tId == 18 && N.y > 0.5) {
+        float lane = floor(vWPos.x * 2.3 + 0.5);
+        float laneBand = 1.0 - smoothstep(0.08, 0.24, abs(fract(vWPos.x * 2.3) - 0.5));
+        float dash = step(0.66, sin(vWPos.z * 1.05 - uTime * 2.8 + lane * 2.19) * 0.5 + 0.5);
+        albedo = mix(albedo, vec3(0.86, 0.96, 1.0), laneBand * dash * 0.45);
+      }`);
+      }
+      return `#version 300 es
+    precision highp float;
+    precision highp int;
+    in vec3 vWPos;
+    in vec3 vFabricPos;
+    in vec3 vWNrm;
+    in vec3 vVNrm;
+    in vec2 vLocalUv;
+    flat in vec2 vTile;
+    flat in float vTag;
+    in float vViewZ;
+    in float vAO;
+
+    uniform sampler2D uAtlas;
+    uniform float uTime;
+    uniform sampler2D uGroundAO;
+    uniform vec4 uBoard;
+    ${COMMON_LIGHT_GLSL}
+
+    layout(location=0) out vec4 outColor;
+    layout(location=1) out vec4 outMeta;
+    ${FS_HELPER_BY_SCENE[k] || ''}
+
+    void main() {
+      int tId = int(vTag + 0.5);
+      if ((tId == 13 || tId == 19) && abs(vWPos.x) > 12.92) discard;
+      vec3 N = normalize(vWNrm);
+      ${FS_PRE_BY_SCENE[k] || ''}
+      vec2 uvIn = vLocalUv;
+      if (tId == 16) {
+        uvIn += vec2(-uTime * 0.48, sin(vWPos.x * 0.7 + uTime * 1.5) * 0.04);
+      } else if (tId == 17) {
+        uvIn += vec2(sin(vWPos.z * 0.85 + uTime * 1.1) * 0.06, -uTime * 0.24);
+      } else if (tId == 18) {
+        uvIn += vec2(sin(vWPos.z * 0.9 + uTime * 1.4) * 0.04, -uTime * 0.52);
+      }
+      vec2 fuv = fract(uvIn);
+      vec2 atlasUv = (vTile * 16.0 + clamp(fuv * 16.0, 0.25, 15.75)) / 256.0;
+      vec3 albedo = texture(uAtlas, atlasUv).rgb;
+      if (all(equal(vTile, vec2(0,3))) && tId == 11 && N.y > .5) {
+        vec3 seed = fract(floor(vWPos.xzx * 10.) * vec3(.1031,.1030,.0973));
+        seed += dot(seed, seed.yzx + 33.33);
+        albedo *= .984 + fract((seed.x + seed.y) * seed.z)*.032;
+      }
+      if (all(equal(vTile, vec2(${farmTiles.grassTop.join(',')}))) && N.y > 0.5) {
+        vec2 p = floor(vWPos.xz * 8.0) / 8.0;
+        float meadow = sin(p.x * .75 + sin(p.y * 1.2)) * cos(p.y * .65 - p.x * .37);
+        vec3 seed = fract(floor(p.xyx * vec3(4.,8.,4.)) * vec3(.1031,.1030,.0973));
+        seed += dot(seed, seed.yzx + 33.33);
+        float blades = fract((seed.x + seed.y) * seed.z);
+        albedo *= 1.0 + .052 * meadow + .074 * step(.96, blades) - .05 * step(blades, .035);
+      }
+      ${FS_ALBEDO_BY_SCENE[k] || ''}
+      ${wParts.join(' else ')}
+      float ao = 1.0;
+      {
+        bool isDetail = vAO > 1.5;
+        ao = isDetail ? 1.0 : vAO;
+        if (!isDetail) {
+          if (N.y > 0.5 && vWPos.y > -0.02 && (vWPos.y < 0.06 || all(equal(vTile, vec2(1,3))))) {
+            ao *= texture(uGroundAO, (vWPos.xz - uBoard.xy) / uBoard.zw).r;
+          }
+          if (abs(N.y) < 0.5 && vWPos.y > -0.05) ao *= mix(0.74, 1.0, smoothstep(0.0, 0.65, vWPos.y));
+        }
+      }
+      vec3 col = shadeWorld(albedo, vWPos, N, ao, vTag, vFabricPos);
+      ${FS_POST_BY_SCENE[k] || ''}
       float alpha = int(vTag + 0.5) == 7 ? 0.82 : 1.0;
       outColor = vec4(col, alpha);
       outMeta = vec4(normalize(vVNrm) * 0.5 + 0.5, clamp(vViewZ / 86.0, 0.0, 1.0));
     }`;
+    }
 
     const splatVS = `#version 300 es
     layout(location=0) in vec3 aPos;
@@ -11110,7 +11166,6 @@ window.Farm3D = (() => {
       fragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
     }`;
 
-    cuboidProg = link(cuboidVS, cuboidFS);
     // 烘焙光影风格用：把同一批构件沿太阳方向压到地表，形成平面投影阴影
     const castShadowVS = cuboidVS
       .replace('uniform mat4 uVP;', 'uniform mat4 uVP;\n    uniform vec3 uSunDir;\n    uniform float uFloorY;')
@@ -11137,32 +11192,62 @@ window.Farm3D = (() => {
       outColor = vec4(0.09, 0.13, 0.25, uShadowA);
       outMeta = vec4(0.0);
     }`;
-    castShadowProg = link(castShadowVS, castShadowFS);
-    splatProg = link(splatVS, splatFS);
-    petProg = link(petVS, petFS);
-    shadowProg = link(shadowVS, shadowFS);
-    weatherProg = link(weatherVS, weatherFS);
-    beamProg = link(beamVS, beamFS);
-    postProg = link(postVS, postFS);
+
+    shaderSrcs = { buildCuboidFSForScene, splatVS, splatFS, weatherVS, weatherFS, beamVS, beamFS };
+    cuboidVSObj = compileRaw(gl.VERTEX_SHADER, cuboidVS);
+    const initKey = (FS_HELPER_BY_SCENE[currentSceneId] || FS_PRE_BY_SCENE[currentSceneId] || FS_ALBEDO_BY_SCENE[currentSceneId] || FS_POST_BY_SCENE[currentSceneId]) ? currentSceneId : 'default';
+    cuboidProg = linkDeferred(cuboidVSObj, buildCuboidFSForScene(currentSceneId));
+    cuboidProgCache.set(initKey, cuboidProg);
+    // 并行提交首批 5 个核心着色器链接（splat/weather/beam 延后至真正用到时再按需编译！）
+    castShadowProg = linkDeferred(castShadowVS, castShadowFS);
+    petProg = linkDeferred(petVS, petFS);
+    shadowProg = linkDeferred(shadowVS, shadowFS);
+    postProg = linkDeferred(postVS, postFS);
     emptyVao = gl.createVertexArray();
-    // 构建灯塔双交叉面体积光束（水平扇面 + 竖直扇面，任意 3D 视角都立体可见）
-    const L = 14.8, W = 3.8, H = 2.6, drop = -1.8;
-    const beamVerts = new Float32Array([
-      // 水平扇面
-      0, 0, -0.25, 0, -0.2,   0, 0,  0.25, 0,  0.2,   L, drop,  W, 1,  1,
-      0, 0, -0.25, 0, -0.2,   L, drop,  W, 1,  1,     L, drop, -W, 1, -1,
-      // 竖直扇面
-      0, -0.22, 0, 0, -0.2,   0,  0.22, 0, 0,  0.2,   L, drop + H, 0, 1,  1,
-      0, -0.22, 0, 0, -0.2,   L, drop + H, 0, 1,  1,  L, drop - H, 0, 1, -1,
-    ]);
-    beamVao = gl.createVertexArray();
-    gl.bindVertexArray(beamVao);
-    const bvbo = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, bvbo);
-    gl.bufferData(gl.ARRAY_BUFFER, beamVerts, gl.STATIC_DRAW);
-    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 20, 0);
-    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 20, 12);
-    gl.bindVertexArray(null);
+  }
+
+  function prefetchCuboidProg(sid) {
+    if (!shaderSrcs) return;
+    const k = (sid === 'farm' || sid === 'town') ? 'default' : sid;
+    if (!cuboidProgCache.has(k)) {
+      cuboidProgCache.set(k, linkDeferred(cuboidVSObj, shaderSrcs.buildCuboidFSForScene(sid)));
+    }
+    return cuboidProgCache.get(k);
+  }
+  function getCuboidProg(sid) {
+    return verifyProg(prefetchCuboidProg(sid));
+  }
+  function ensureSplatProg(defer = false) {
+    if (!splatProg) splatProg = linkDeferred(shaderSrcs.splatVS, shaderSrcs.splatFS);
+    return defer ? splatProg : verifyProg(splatProg);
+  }
+  function ensureWeatherProg(defer = false) {
+    if (!weatherProg) {
+      buildWeatherParticles();
+      weatherProg = linkDeferred(shaderSrcs.weatherVS, shaderSrcs.weatherFS);
+    }
+    return defer ? weatherProg : verifyProg(weatherProg);
+  }
+  function ensureBeamProg(defer = false) {
+    if (!beamProg) {
+      beamProg = linkDeferred(shaderSrcs.beamVS, shaderSrcs.beamFS);
+      const L = 14.8, W = 3.8, H = 2.6, drop = -1.8;
+      const beamVerts = new Float32Array([
+        0, 0, -0.25, 0, -0.2,   0, 0,  0.25, 0,  0.2,   L, drop,  W, 1,  1,
+        0, 0, -0.25, 0, -0.2,   L, drop,  W, 1,  1,     L, drop, -W, 1, -1,
+        0, -0.22, 0, 0, -0.2,   0,  0.22, 0, 0,  0.2,   L, drop + H, 0, 1,  1,
+        0, -0.22, 0, 0, -0.2,   L, drop + H, 0, 1,  1,  L, drop - H, 0, 1, -1,
+      ]);
+      beamVao = gl.createVertexArray();
+      gl.bindVertexArray(beamVao);
+      const bvbo = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, bvbo);
+      gl.bufferData(gl.ARRAY_BUFFER, beamVerts, gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 20, 0);
+      gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 20, 12);
+      gl.bindVertexArray(null);
+    }
+    return defer ? beamProg : verifyProg(beamProg);
   }
 
   /* ==================== 低分辨率 MRT FBO ==================== */
@@ -11641,12 +11726,13 @@ window.Farm3D = (() => {
 
     // 1) 画地面柔影与点击波纹（启用混合、只读深度不写深度）
     if (shadowData.length) {
+      verifyProg(shadowProg);
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
       gl.depthMask(false);
       gl.disable(gl.CULL_FACE);
       gl.useProgram(shadowProg);
-      gl.uniformMatrix4fv(gl.getUniformLocation(shadowProg, 'uVP'), false, VP);
+      gl.uniformMatrix4fv(uLoc(shadowProg, 'uVP'), false, VP);
       gl.bindVertexArray(shadowVao);
       gl.bindBuffer(gl.ARRAY_BUFFER, shadowVbo);
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, new Float32Array(shadowData));
@@ -11657,24 +11743,25 @@ window.Farm3D = (() => {
 
     // 2) 画 3D 挤出像素宠物（真实深度测试与建筑前后遮挡！）
     if (petData.length) {
+      verifyProg(petProg);
       gl.disable(gl.CULL_FACE);
       gl.useProgram(petProg);
-      gl.uniformMatrix4fv(gl.getUniformLocation(petProg, 'uVP'), false, VP);
-      gl.uniformMatrix4fv(gl.getUniformLocation(petProg, 'uV'), false, V);
-      gl.uniform3fv(gl.getUniformLocation(petProg, 'uSunCol'), L.sunCol);
-      gl.uniform3fv(gl.getUniformLocation(petProg, 'uSkyCol'), L.skyCol);
-      gl.uniform3fv(gl.getUniformLocation(petProg, 'uGroundCol'), L.groundCol);
-      gl.uniform3fv(gl.getUniformLocation(petProg, 'uFirePos'), firePos);
-      gl.uniform1f(gl.getUniformLocation(petProg, 'uFireStr'), fireStr);
-      gl.uniform3fv(gl.getUniformLocation(petProg, 'uLanternPos'), lanternPos);
-      gl.uniform1f(gl.getUniformLocation(petProg, 'uLanternStr'), lanternStr);
-      gl.uniform1i(gl.getUniformLocation(petProg, 'uExtraLightCount'), extraLightCount);
-      gl.uniform4fv(gl.getUniformLocation(petProg, 'uExtraLightPos[0]'), extraLightPosBuf);
-      gl.uniform4fv(gl.getUniformLocation(petProg, 'uExtraLightCol[0]'), extraLightColBuf);
-      gl.uniform1f(gl.getUniformLocation(petProg, 'uBright'), cfg.bright);
+      gl.uniformMatrix4fv(uLoc(petProg, 'uVP'), false, VP);
+      gl.uniformMatrix4fv(uLoc(petProg, 'uV'), false, V);
+      gl.uniform3fv(uLoc(petProg, 'uSunCol'), L.sunCol);
+      gl.uniform3fv(uLoc(petProg, 'uSkyCol'), L.skyCol);
+      gl.uniform3fv(uLoc(petProg, 'uGroundCol'), L.groundCol);
+      gl.uniform3fv(uLoc(petProg, 'uFirePos'), firePos);
+      gl.uniform1f(uLoc(petProg, 'uFireStr'), fireStr);
+      gl.uniform3fv(uLoc(petProg, 'uLanternPos'), lanternPos);
+      gl.uniform1f(uLoc(petProg, 'uLanternStr'), lanternStr);
+      gl.uniform1i(uLoc(petProg, 'uExtraLightCount'), extraLightCount);
+      gl.uniform4fv(uLoc(petProg, 'uExtraLightPos[0]'), extraLightPosBuf);
+      gl.uniform4fv(uLoc(petProg, 'uExtraLightCol[0]'), extraLightColBuf);
+      gl.uniform1f(uLoc(petProg, 'uBright'), cfg.bright);
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, getActivePetAtlasTex());
-      gl.uniform1i(gl.getUniformLocation(petProg, 'uPetAtlas'), 0);
+      gl.uniform1i(uLoc(petProg, 'uPetAtlas'), 0);
       gl.bindVertexArray(petVao);
       gl.bindBuffer(gl.ARRAY_BUFFER, petVbo);
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, new Float32Array(petData));
@@ -11683,9 +11770,9 @@ window.Farm3D = (() => {
   }
 
   /* ==================== 渲染主帧 ==================== */
-  function resizeCanvas() {
+  function resizeCanvas(preview) {
     if (!canvas) return;
-    const r = canvas.getBoundingClientRect();
+    const r = (preview && canvas.parentElement ? canvas.parentElement : canvas).getBoundingClientRect();
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const w = Math.max(1, Math.floor(r.width * dpr));
     const h = Math.max(1, Math.floor(r.height * dpr));
@@ -11696,19 +11783,19 @@ window.Farm3D = (() => {
   }
 
   let targetFps = 60;
-  function renderFrame(now) {
+  function renderFrame(now, preview = false) {
     rafId = 0;
-    if (!enabled || paused || !gl) return;
-    if (now - lastT < 1000 / targetFps - 0.5) {
+    if ((!preview && (!enabled || paused)) || !gl) return;
+    if (!preview && now - lastT < 1000 / targetFps - 0.5) {
       rafId = requestAnimationFrame(renderFrame);
       return;
     }
-    const dt = Math.min(0.05, (now - lastT) / 1000);
+    const dt = preview ? 0 : Math.min(0.05, (now - lastT) / 1000);
     lastT = now;
     animTime += dt;
     if (cfg.spin) cfg.yaw += dt * 0.30;
 
-    resizeCanvas();
+    resizeCanvas(preview);
     const asp = canvas.width / Math.max(1, canvas.height);
     const lh = cfg.res === 0 ? canvas.height : cfg.res;
     const lw = cfg.res === 0 ? canvas.width : Math.max(160, Math.round(lh * asp));
@@ -11909,39 +11996,39 @@ window.Farm3D = (() => {
     const festivalColors = currentSceneId === 'farm' ? null : festivalDioramaColors[live.festival];
     const festivalPattern = festivalColors ? FESTIVAL_DEFS.findIndex(fest => fest.id === live.festival) + 1 : 0;
     const applyCommon = prog => {
-      gl.uniformMatrix4fv(gl.getUniformLocation(prog, 'uVP'), false, VP);
-      gl.uniformMatrix4fv(gl.getUniformLocation(prog, 'uV'), false, V);
-      gl.uniform3fv(gl.getUniformLocation(prog, 'uSunDir'), L.sunDir);
-      gl.uniform3fv(gl.getUniformLocation(prog, 'uSunCol'), L.sunCol);
-      gl.uniform3fv(gl.getUniformLocation(prog, 'uSkyCol'), L.skyCol);
-      gl.uniform3fv(gl.getUniformLocation(prog, 'uGroundCol'), L.groundCol);
-      gl.uniform3fv(gl.getUniformLocation(prog, 'uFirePos'), firePos);
-      gl.uniform1f(gl.getUniformLocation(prog, 'uFireStr'), fireStr);
-      gl.uniform3fv(gl.getUniformLocation(prog, 'uLanternPos'), lanternPos);
-      gl.uniform1f(gl.getUniformLocation(prog, 'uLanternStr'), lanternStr);
-      gl.uniform1i(gl.getUniformLocation(prog, 'uExtraLightCount'), extraLightCount);
-      gl.uniform4fv(gl.getUniformLocation(prog, 'uExtraLightPos[0]'), extraLightPosBuf);
-      gl.uniform4fv(gl.getUniformLocation(prog, 'uExtraLightCol[0]'), extraLightColBuf);
-      gl.uniform1f(gl.getUniformLocation(prog, 'uWinGlow'), L.winGlow);
-      gl.uniform3fv(gl.getUniformLocation(prog, 'uGrassTint'), S.grassTint);
-      gl.uniform3fv(gl.getUniformLocation(prog, 'uLeafTint'), S.leafTint);
-      gl.uniform3fv(gl.getUniformLocation(prog, 'uMtnFarTint'), S.mtnFarTint);
-      gl.uniform3fv(gl.getUniformLocation(prog, 'uMtnMidTint'), S.mtnMidTint);
-      gl.uniform1f(gl.getUniformLocation(prog, 'uSnowMix'), S.snowMix);
-      gl.uniform1f(gl.getUniformLocation(prog, 'uFireOn'), live.fireOn ? 1.0 : 0.0);
-      gl.uniform1f(gl.getUniformLocation(prog, 'uRainOn'), live.rainOn ? 1.0 : 0.0);
-      gl.uniform1f(gl.getUniformLocation(prog, 'uBright'), cfg.bright);
-      gl.uniform1i(gl.getUniformLocation(prog, 'uCamp'), currentSceneId === 'camp' ? 1 : 0);
-      gl.uniform1i(gl.getUniformLocation(prog, 'uCoast'), currentSceneId === 'sea' ? 1 : 0);
-      gl.uniform1i(gl.getUniformLocation(prog, 'uCabin'), currentSceneId === 'cabin' ? 1 : 0);
-      gl.uniform1i(gl.getUniformLocation(prog, 'uGarden'), currentSceneId === 'garden' ? 1 : 0);
-      gl.uniform1i(gl.getUniformLocation(prog, 'uStudy'), currentSceneId === 'study' ? 1 : 0);
-      gl.uniform1i(gl.getUniformLocation(prog, 'uPond'), currentSceneId === 'pond' ? 1 : 0);
-      gl.uniform1i(gl.getUniformLocation(prog, 'uSceneIdx'), SCENE_IDX[currentSceneId] || 0);
-      gl.uniform1f(gl.getUniformLocation(prog, 'uFestivalPattern'), festivalPattern);
+      gl.uniformMatrix4fv(uLoc(prog, 'uVP'), false, VP);
+      gl.uniformMatrix4fv(uLoc(prog, 'uV'), false, V);
+      gl.uniform3fv(uLoc(prog, 'uSunDir'), L.sunDir);
+      gl.uniform3fv(uLoc(prog, 'uSunCol'), L.sunCol);
+      gl.uniform3fv(uLoc(prog, 'uSkyCol'), L.skyCol);
+      gl.uniform3fv(uLoc(prog, 'uGroundCol'), L.groundCol);
+      gl.uniform3fv(uLoc(prog, 'uFirePos'), firePos);
+      gl.uniform1f(uLoc(prog, 'uFireStr'), fireStr);
+      gl.uniform3fv(uLoc(prog, 'uLanternPos'), lanternPos);
+      gl.uniform1f(uLoc(prog, 'uLanternStr'), lanternStr);
+      gl.uniform1i(uLoc(prog, 'uExtraLightCount'), extraLightCount);
+      gl.uniform4fv(uLoc(prog, 'uExtraLightPos[0]'), extraLightPosBuf);
+      gl.uniform4fv(uLoc(prog, 'uExtraLightCol[0]'), extraLightColBuf);
+      gl.uniform1f(uLoc(prog, 'uWinGlow'), L.winGlow);
+      gl.uniform3fv(uLoc(prog, 'uGrassTint'), S.grassTint);
+      gl.uniform3fv(uLoc(prog, 'uLeafTint'), S.leafTint);
+      gl.uniform3fv(uLoc(prog, 'uMtnFarTint'), S.mtnFarTint);
+      gl.uniform3fv(uLoc(prog, 'uMtnMidTint'), S.mtnMidTint);
+      gl.uniform1f(uLoc(prog, 'uSnowMix'), S.snowMix);
+      gl.uniform1f(uLoc(prog, 'uFireOn'), live.fireOn ? 1.0 : 0.0);
+      gl.uniform1f(uLoc(prog, 'uRainOn'), live.rainOn ? 1.0 : 0.0);
+      gl.uniform1f(uLoc(prog, 'uBright'), cfg.bright);
+      gl.uniform1i(uLoc(prog, 'uCamp'), currentSceneId === 'camp' ? 1 : 0);
+      gl.uniform1i(uLoc(prog, 'uCoast'), currentSceneId === 'sea' ? 1 : 0);
+      gl.uniform1i(uLoc(prog, 'uCabin'), currentSceneId === 'cabin' ? 1 : 0);
+      gl.uniform1i(uLoc(prog, 'uGarden'), currentSceneId === 'garden' ? 1 : 0);
+      gl.uniform1i(uLoc(prog, 'uStudy'), currentSceneId === 'study' ? 1 : 0);
+      gl.uniform1i(uLoc(prog, 'uPond'), currentSceneId === 'pond' ? 1 : 0);
+      gl.uniform1i(uLoc(prog, 'uSceneIdx'), SCENE_IDX[currentSceneId] || 0);
+      gl.uniform1f(uLoc(prog, 'uFestivalPattern'), festivalPattern);
       if (festivalColors) {
-        gl.uniform3f(gl.getUniformLocation(prog, 'uFestivalBase'), festivalColors[0], festivalColors[1], festivalColors[2]);
-        gl.uniform3f(gl.getUniformLocation(prog, 'uFestivalHighlight'), festivalColors[3], festivalColors[4], festivalColors[5]);
+        gl.uniform3f(uLoc(prog, 'uFestivalBase'), festivalColors[0], festivalColors[1], festivalColors[2]);
+        gl.uniform3f(uLoc(prog, 'uFestivalHighlight'), festivalColors[3], festivalColors[4], festivalColors[5]);
       }
     };
 
@@ -11950,22 +12037,23 @@ window.Farm3D = (() => {
     const scrollX = currentSceneId === 'train' ? live.trainScroll : (currentSceneId === 'airship' ? live.airshipScroll : 0.0);
 
     if (cfg.mode === 'cuboid') {
+      cuboidProg = getCuboidProg(currentSceneId);
       gl.enable(gl.CULL_FACE);
       gl.useProgram(cuboidProg);
       applyCommon(cuboidProg);
-      gl.uniform1f(gl.getUniformLocation(cuboidProg, 'uTime'), animTime);
-      gl.uniform1f(gl.getUniformLocation(cuboidProg, 'uTrainX'), trainX);
-      gl.uniform1f(gl.getUniformLocation(cuboidProg, 'uClockHour'), live.clock);
-      gl.uniform1f(gl.getUniformLocation(cuboidProg, 'uScrollX'), scrollX);
-      gl.uniform1f(gl.getUniformLocation(cuboidProg, 'uFanOn'), live.fanOn ? 1.0 : 0.0);
-      gl.uniform1f(gl.getUniformLocation(cuboidProg, 'uClockOn'), live.clockOn ? 1.0 : 0.0);
-      gl.uniform4f(gl.getUniformLocation(cuboidProg, 'uBoard'), BOARD_MIN_X, BOARD_MIN_Z, BOARD_SIZE, BOARD_SIZE);
+      gl.uniform1f(uLoc(cuboidProg, 'uTime'), animTime);
+      gl.uniform1f(uLoc(cuboidProg, 'uTrainX'), trainX);
+      gl.uniform1f(uLoc(cuboidProg, 'uClockHour'), live.clock);
+      gl.uniform1f(uLoc(cuboidProg, 'uScrollX'), scrollX);
+      gl.uniform1f(uLoc(cuboidProg, 'uFanOn'), live.fanOn ? 1.0 : 0.0);
+      gl.uniform1f(uLoc(cuboidProg, 'uClockOn'), live.clockOn ? 1.0 : 0.0);
+      gl.uniform4f(uLoc(cuboidProg, 'uBoard'), BOARD_MIN_X, BOARD_MIN_Z, BOARD_SIZE, BOARD_SIZE);
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, atlasTex);
-      gl.uniform1i(gl.getUniformLocation(cuboidProg, 'uAtlas'), 0);
+      gl.uniform1i(uLoc(cuboidProg, 'uAtlas'), 0);
       gl.activeTexture(gl.TEXTURE2);
       gl.bindTexture(gl.TEXTURE_2D, cuboidBatch.groundAoTex);
-      gl.uniform1i(gl.getUniformLocation(cuboidProg, 'uGroundAO'), 2);
+      gl.uniform1i(uLoc(cuboidProg, 'uGroundAO'), 2);
       gl.bindVertexArray(cuboidBatch.vao);
       gl.drawArrays(gl.TRIANGLES, 0, cuboidBatch.count);
       if (cuboidBatch.sheetCount) {
@@ -11982,35 +12070,37 @@ window.Farm3D = (() => {
       }
     } else {
       ensureSplatBatch();
+      const sp = ensureSplatProg();
       gl.disable(gl.CULL_FACE);
-      gl.useProgram(splatProg);
-      applyCommon(splatProg);
+      gl.useProgram(sp);
+      applyCommon(sp);
       const ptScale = isOrtho ? (lh / (halfH * 2.0)) * 1.20 : (lh * 1.66);
-      gl.uniform1f(gl.getUniformLocation(splatProg, 'uPointScale'), ptScale);
-      gl.uniform1i(gl.getUniformLocation(splatProg, 'uIsOrtho'), isOrtho ? 1 : 0);
+      gl.uniform1f(uLoc(sp, 'uPointScale'), ptScale);
+      gl.uniform1i(uLoc(sp, 'uIsOrtho'), isOrtho ? 1 : 0);
       gl.bindVertexArray(splatBatch.vao);
       gl.drawArrays(gl.POINTS, 0, splatBatch.count);
     }
 
     // 把全部构件沿太阳方向压到地表，叠一层不重复压暗的平面投影阴影
     if (L.sunDir[1] > 0.12 && cuboidBatch) {
+      verifyProg(castShadowProg);
       const sunLum = L.sunCol[0] * 0.30 + L.sunCol[1] * 0.50 + L.sunCol[2] * 0.20;
       const shA = (room ? .13 : .36) * Math.min(1.0, Math.max(0.35, sunLum));
       gl.useProgram(castShadowProg);
-      gl.uniformMatrix4fv(gl.getUniformLocation(castShadowProg, 'uVP'), false, VP);
-      gl.uniformMatrix4fv(gl.getUniformLocation(castShadowProg, 'uV'), false, V);
-      gl.uniform3fv(gl.getUniformLocation(castShadowProg, 'uSunDir'), L.sunDir);
-      gl.uniform1f(gl.getUniformLocation(castShadowProg, 'uTime'), animTime);
-      gl.uniform1f(gl.getUniformLocation(castShadowProg, 'uFireOn'), live.fireOn ? 1.0 : 0.0);
-      gl.uniform1f(gl.getUniformLocation(castShadowProg, 'uRainOn'), live.rainOn ? 1.0 : 0.0);
-      gl.uniform1f(gl.getUniformLocation(castShadowProg, 'uTrainX'), trainX);
-      gl.uniform1f(gl.getUniformLocation(castShadowProg, 'uClockHour'), live.clock);
-      gl.uniform1f(gl.getUniformLocation(castShadowProg, 'uScrollX'), scrollX);
-      gl.uniform1f(gl.getUniformLocation(castShadowProg, 'uFanOn'), live.fanOn ? 1.0 : 0.0);
-      gl.uniform1f(gl.getUniformLocation(castShadowProg, 'uClockOn'), live.clockOn ? 1.0 : 0.0);
-      gl.uniform4f(gl.getUniformLocation(castShadowProg, 'uBoard'), BOARD_MIN_X, BOARD_MIN_Z, BOARD_SIZE, BOARD_SIZE);
-      gl.uniform1f(gl.getUniformLocation(castShadowProg, 'uShadowA'), shA);
-      const floorY = gl.getUniformLocation(castShadowProg, 'uFloorY');
+      gl.uniformMatrix4fv(uLoc(castShadowProg, 'uVP'), false, VP);
+      gl.uniformMatrix4fv(uLoc(castShadowProg, 'uV'), false, V);
+      gl.uniform3fv(uLoc(castShadowProg, 'uSunDir'), L.sunDir);
+      gl.uniform1f(uLoc(castShadowProg, 'uTime'), animTime);
+      gl.uniform1f(uLoc(castShadowProg, 'uFireOn'), live.fireOn ? 1.0 : 0.0);
+      gl.uniform1f(uLoc(castShadowProg, 'uRainOn'), live.rainOn ? 1.0 : 0.0);
+      gl.uniform1f(uLoc(castShadowProg, 'uTrainX'), trainX);
+      gl.uniform1f(uLoc(castShadowProg, 'uClockHour'), live.clock);
+      gl.uniform1f(uLoc(castShadowProg, 'uScrollX'), scrollX);
+      gl.uniform1f(uLoc(castShadowProg, 'uFanOn'), live.fanOn ? 1.0 : 0.0);
+      gl.uniform1f(uLoc(castShadowProg, 'uClockOn'), live.clockOn ? 1.0 : 0.0);
+      gl.uniform4f(uLoc(castShadowProg, 'uBoard'), BOARD_MIN_X, BOARD_MIN_Z, BOARD_SIZE, BOARD_SIZE);
+      gl.uniform1f(uLoc(castShadowProg, 'uShadowA'), shA);
+      const floorY = uLoc(castShadowProg, 'uFloorY');
       gl.uniform1f(floorY, 0);
       gl.enable(gl.BLEND);
       gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
@@ -12025,9 +12115,9 @@ window.Farm3D = (() => {
       if (isTown) {
         // 街边桌椅和树木的投影要落在抬高的人行道上，不能被铺砖遮掉。
         gl.uniform1f(floorY, TOWN_WALK_HEIGHT);
-        gl.uniform4f(gl.getUniformLocation(castShadowProg, 'uBoard'),
+        gl.uniform4f(uLoc(castShadowProg, 'uBoard'),
           BOARD_MIN_X, TOWN_WALK_BACK, BOARD_SIZE, mapZ(112) - TOWN_WALK_BACK);
-        gl.uniform1f(gl.getUniformLocation(castShadowProg, 'uShadowA'), shA*.8);
+        gl.uniform1f(uLoc(castShadowProg, 'uShadowA'), shA*.8);
         gl.drawArrays(gl.TRIANGLES, 0, cuboidBatch.count);
       }
       gl.disable(gl.POLYGON_OFFSET_FILL);
@@ -12041,19 +12131,20 @@ window.Farm3D = (() => {
 
     // 海边灯塔 3D 旋转探照光束（双侧对称扫过海面与沙滩，日夜皆清晰可见！）
     if (currentSceneId === 'sea' && live.beaconOn) {
+      const bp = ensureBeamProg();
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
       gl.depthMask(false);
       gl.disable(gl.CULL_FACE);
-      gl.useProgram(beamProg);
-      gl.uniformMatrix4fv(gl.getUniformLocation(beamProg, 'uVP'), false, VP);
-      gl.uniform3fv(gl.getUniformLocation(beamProg, 'uOrigin'), [mapX(266), 7.25, mapZ(118)]);
-      gl.uniform1f(gl.getUniformLocation(beamProg, 'uStrength'), 0.10 + L.winGlow * 0.59);
+      gl.useProgram(bp);
+      gl.uniformMatrix4fv(uLoc(bp, 'uVP'), false, VP);
+      gl.uniform3fv(uLoc(bp, 'uOrigin'), [mapX(266), 7.25, mapZ(118)]);
+      gl.uniform1f(uLoc(bp, 'uStrength'), 0.10 + L.winGlow * 0.59);
       gl.bindVertexArray(beamVao);
       const baseAng = animTime * 0.55 + 2.85;
-      gl.uniform1f(gl.getUniformLocation(beamProg, 'uAngle'), baseAng);
+      gl.uniform1f(uLoc(bp, 'uAngle'), baseAng);
       gl.drawArrays(gl.TRIANGLES, 0, 12);
-      gl.uniform1f(gl.getUniformLocation(beamProg, 'uAngle'), baseAng + Math.PI);
+      gl.uniform1f(uLoc(bp, 'uAngle'), baseAng + Math.PI);
       gl.drawArrays(gl.TRIANGLES, 0, 12);
       gl.depthMask(true);
       gl.disable(gl.BLEND);
@@ -12070,16 +12161,17 @@ window.Farm3D = (() => {
     const showSnow = !noWeatherScenes && (S.snowMix > 0.55 || (currentSceneId === 'cabin' && live.snowOn));
     const showRain = !noWeatherScenes && live.rainOn && !showSnow;
     if (showRain || showSnow) {
+      const wp = ensureWeatherProg();
       const isSnow = showSnow;
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
       gl.depthMask(false);
-      gl.useProgram(weatherProg);
-      gl.uniformMatrix4fv(gl.getUniformLocation(weatherProg, 'uVP'), false, VP);
-      gl.uniform1f(gl.getUniformLocation(weatherProg, 'uTime'), animTime);
-      gl.uniform1i(gl.getUniformLocation(weatherProg, 'uWeatherMode'), isSnow ? 1 : 0);
-      gl.uniform1f(gl.getUniformLocation(weatherProg, 'uMinZ'), -14.8);
-      gl.uniform1f(gl.getUniformLocation(weatherProg, 'uMaxZ'), windowedIndoor ? -8.65 : 10.8);
+      gl.useProgram(wp);
+      gl.uniformMatrix4fv(uLoc(wp, 'uVP'), false, VP);
+      gl.uniform1f(uLoc(wp, 'uTime'), animTime);
+      gl.uniform1i(uLoc(wp, 'uWeatherMode'), isSnow ? 1 : 0);
+      gl.uniform1f(uLoc(wp, 'uMinZ'), -14.8);
+      gl.uniform1f(uLoc(wp, 'uMaxZ'), windowedIndoor ? -8.65 : 10.8);
       gl.bindVertexArray(isSnow ? weatherVao : rainVao);
       gl.drawArrays(isSnow ? gl.POINTS : gl.LINES, 0, isSnow ? weatherCount : weatherCount * 2);
       gl.depthMask(true);
@@ -12087,15 +12179,16 @@ window.Farm3D = (() => {
     }
     // 樱花庭院：3D 樱花花瓣漫天轻舞飘落（对应 2D 飘瓣特效！）
     if (currentSceneId === 'garden' && !showSnow) {
+      const wp = ensureWeatherProg();
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
       gl.depthMask(false);
-      gl.useProgram(weatherProg);
-      gl.uniformMatrix4fv(gl.getUniformLocation(weatherProg, 'uVP'), false, VP);
-      gl.uniform1f(gl.getUniformLocation(weatherProg, 'uTime'), animTime);
-      gl.uniform1i(gl.getUniformLocation(weatherProg, 'uWeatherMode'), 2);
-      gl.uniform1f(gl.getUniformLocation(weatherProg, 'uMinZ'), -11.5);
-      gl.uniform1f(gl.getUniformLocation(weatherProg, 'uMaxZ'), 10.5);
+      gl.useProgram(wp);
+      gl.uniformMatrix4fv(uLoc(wp, 'uVP'), false, VP);
+      gl.uniform1f(uLoc(wp, 'uTime'), animTime);
+      gl.uniform1i(uLoc(wp, 'uWeatherMode'), 2);
+      gl.uniform1f(uLoc(wp, 'uMinZ'), -11.5);
+      gl.uniform1f(uLoc(wp, 'uMaxZ'), 10.5);
       gl.bindVertexArray(weatherVao);
       gl.drawArrays(gl.POINTS, 0, Math.floor(weatherCount * 0.65));
       gl.depthMask(true);
@@ -12103,6 +12196,7 @@ window.Farm3D = (() => {
     }
 
     /* --- Pass 2: 描边 + Bayer 抖动 + NEAREST 上屏 --- */
+    verifyProg(postProg);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, canvas.width, canvas.height);
     gl.disable(gl.DEPTH_TEST);
@@ -12111,34 +12205,37 @@ window.Farm3D = (() => {
 
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, colorTex);
-    gl.uniform1i(gl.getUniformLocation(postProg, 'uColorTex'), 0);
+    gl.uniform1i(uLoc(postProg, 'uColorTex'), 0);
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, metaTex);
-    gl.uniform1i(gl.getUniformLocation(postProg, 'uMetaTex'), 1);
+    gl.uniform1i(uLoc(postProg, 'uMetaTex'), 1);
 
-    gl.uniform2f(gl.getUniformLocation(postProg, 'uTexSize'), lw, lh);
-    gl.uniform1i(gl.getUniformLocation(postProg, 'uOutline'), cfg.outline ? 1 : 0);
-    gl.uniform1i(gl.getUniformLocation(postProg, 'uDither'), cfg.dither ? 1 : 0);
-    gl.uniform3fv(gl.getUniformLocation(postProg, 'uSkyTop'), L.skyTop);
-    gl.uniform3fv(gl.getUniformLocation(postProg, 'uSkyBot'), L.skyBot);
-    gl.uniform2fv(gl.getUniformLocation(postProg, 'uFireScreen'), projectUv(VP, firePos));
-    gl.uniform1f(gl.getUniformLocation(postProg, 'uFireGlow'), fireStr * 0.72);
-    gl.uniform2fv(gl.getUniformLocation(postProg, 'uLanternScreen'), projectUv(VP, lanternPos));
-    gl.uniform1f(gl.getUniformLocation(postProg, 'uLanternGlow'), clamp01(lanternStr * 0.52));
-    gl.uniform1i(gl.getUniformLocation(postProg, 'uGlowCount'), glowCount);
-    gl.uniform4fv(gl.getUniformLocation(postProg, 'uGlowScreen[0]'), glowScreenBuf);
-    gl.uniform4fv(gl.getUniformLocation(postProg, 'uGlowCol[0]'), glowColBuf);
-    gl.uniform1f(gl.getUniformLocation(postProg, 'uStarVis'), L.starVis);
-    gl.uniform1i(gl.getUniformLocation(postProg, 'uPolarSky'), currentSceneId==='aurora'?1:0);
-    gl.uniform1f(gl.getUniformLocation(postProg, 'uSkyClarity'), live.rainOn ? .48 : live.snowOn ? .65 : 1);
-    gl.uniform2f(gl.getUniformLocation(postProg, 'uViewportSize'), canvas.width, canvas.height);
-    gl.uniform1f(gl.getUniformLocation(postProg, 'uTime'), animTime);
-    gl.uniform1f(gl.getUniformLocation(postProg, 'uBright'), cfg.bright);
+    gl.uniform2f(uLoc(postProg, 'uTexSize'), lw, lh);
+    gl.uniform1i(uLoc(postProg, 'uOutline'), cfg.outline ? 1 : 0);
+    gl.uniform1i(uLoc(postProg, 'uDither'), cfg.dither ? 1 : 0);
+    gl.uniform3fv(uLoc(postProg, 'uSkyTop'), L.skyTop);
+    gl.uniform3fv(uLoc(postProg, 'uSkyBot'), L.skyBot);
+    gl.uniform2fv(uLoc(postProg, 'uFireScreen'), projectUv(VP, firePos));
+    gl.uniform1f(uLoc(postProg, 'uFireGlow'), fireStr * 0.72);
+    gl.uniform2fv(uLoc(postProg, 'uLanternScreen'), projectUv(VP, lanternPos));
+    gl.uniform1f(uLoc(postProg, 'uLanternGlow'), clamp01(lanternStr * 0.52));
+    gl.uniform1i(uLoc(postProg, 'uGlowCount'), glowCount);
+    gl.uniform4fv(uLoc(postProg, 'uGlowScreen[0]'), glowScreenBuf);
+    gl.uniform4fv(uLoc(postProg, 'uGlowCol[0]'), glowColBuf);
+    gl.uniform1f(uLoc(postProg, 'uStarVis'), L.starVis);
+    gl.uniform1i(uLoc(postProg, 'uPolarSky'), currentSceneId==='aurora'?1:0);
+    gl.uniform1f(uLoc(postProg, 'uSkyClarity'), live.rainOn ? .48 : live.snowOn ? .65 : 1);
+    gl.uniform2f(uLoc(postProg, 'uViewportSize'), canvas.width, canvas.height);
+    gl.uniform1f(uLoc(postProg, 'uTime'), animTime);
+    gl.uniform1f(uLoc(postProg, 'uBright'), cfg.bright);
 
     gl.bindVertexArray(emptyVao);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
-    rafId = requestAnimationFrame(renderFrame);
+    if (!preview) {
+      preparedKey = currentSceneCacheKey();
+      rafId = requestAnimationFrame(renderFrame);
+    }
   }
 
   function notifyStats() {
@@ -12177,17 +12274,79 @@ window.Farm3D = (() => {
     return { wx, wz, px: unmapX(wx), py: unmapY(wz) };
   }
 
-  function initGL() {
-    if (initialized) return true;
+  let preparing = null, preparedKey = null, parallelCompile = null;
+  function startGL() {
+    if (shaderSrcs) return true;
     gl = canvas.getContext('webgl2', { antialias: false, alpha: false, preserveDrawingBuffer: true });
     if (!gl) return false;
-    buildAtlas();
+    parallelCompile = gl.getExtension('KHR_parallel_shader_compile');
+    initShaders();
+    gl.flush();
+    return true;
+  }
+  function* initializeResources() {
+    if (!atlasTex) buildAtlas();
+    yield;
     buildPetSpriteAtlas();
     buildPetDynamicBuffers();
-    buildWeatherParticles();
-    initShaders();
+    yield;
+    yield* sceneSetup(currentSceneId);
     initialized = true;
-    activateScene(currentSceneId);
+  }
+  function initGL() {
+    if (initialized) return true;
+    if (!startGL()) return false;
+    const steps = initializeResources();
+    while (!steps.next().done) { /* 兼容直接调用 setEnabled 的入口 */ }
+    return true;
+  }
+
+  const nextFrame = () => new Promise(resolve => requestAnimationFrame(resolve));
+  async function waitForGpu() {
+    const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    if (!fence) throw new Error('无法创建 WebGL 同步对象');
+    gl.flush();
+    try {
+      let status;
+      do {
+        await nextFrame();
+        status = gl.clientWaitSync(fence, 0, 0);
+      } while (status === gl.TIMEOUT_EXPIRED);
+      if (status === gl.WAIT_FAILED) throw new Error('WebGL 同步失败');
+    } finally {
+      gl.deleteSync(fence);
+    }
+  }
+
+  // 复用真实画布和完整画质。2D 仍在显示时只画一帧，不开第二条动画循环。
+  async function prepareFrame() {
+    await nextFrame();
+    if (enabled) return true;
+    if (!startGL()) return false;
+    preparedKey = null;
+    const programs = [prefetchCuboidProg(currentSceneId),castShadowProg,petProg,shadowProg,postProg];
+    if (currentSceneId === 'sea' && live.beaconOn) programs.push(ensureBeamProg(true));
+    if (cfg.mode === 'splat') programs.push(ensureSplatProg(true));
+    if (live.rainOn || live.snowOn || currentSceneId === 'garden' ||
+        (SEASONAL_SCENES.has(currentSceneId) && evalSeason().snowMix > .55)) {
+      programs.push(ensureWeatherProg(true));
+    }
+    gl.flush();
+    const steps = initialized ? sceneSetup(currentSceneId) : initializeResources();
+    do { await nextFrame(); } while (!steps.next().done);
+    if (parallelCompile) {
+      const pending = p => !p._checked && !gl.getProgramParameter(p, parallelCompile.COMPLETION_STATUS_KHR);
+      while (programs.some(pending)) {
+        if (gl.isContextLost()) throw new Error('WebGL 上下文丢失');
+        await nextFrame();
+      }
+    } else await waitForGpu();
+    programs.forEach(verifyProg);
+    if (enabled) return true;
+    const key = currentSceneCacheKey();
+    renderFrame(performance.now(), true);
+    await waitForGpu();
+    preparedKey = key;
     return true;
   }
 
@@ -12239,6 +12398,11 @@ window.Farm3D = (() => {
       onGroundClickCallback = onGroundClick || null;
       bindPointerControls(canvas);
     },
+    prepare() {
+      if (!preparing) preparing = prepareFrame().finally(() => { preparing = null; });
+      return preparing;
+    },
+    isPrepared(id) { return !preparing && preparedKey === currentSceneCacheKey(id); },
     setEnabled(on) {
       if (on === enabled) return true;
       if (on) {
@@ -12257,6 +12421,7 @@ window.Farm3D = (() => {
       return true;
     },
     isEnabled() { return enabled; },
+    isInitialized() { return initialized; },
     setPaused(value) {
       paused = value;
       if (rafId) cancelAnimationFrame(rafId);
@@ -12269,6 +12434,8 @@ window.Farm3D = (() => {
     },
     renderOnce() {
       if (!enabled || !gl) return;
+      // 手动首帧接管下一次绘制，避免与 setEnabled 同时启动两条动画循环。
+      if (rafId) cancelAnimationFrame(rafId);
       const wasPaused = paused;
       paused = false;
       lastT = performance.now() - 1000 / Math.max(15, targetFps);
@@ -12295,11 +12462,11 @@ window.Farm3D = (() => {
     },
     getConfig() { return { ...cfg }; },
     supportsScene(id) { return SUPPORTED_SCENES.has(id); },
-    setScene(id) {
+    setScene(id, deferBuild = false) {
       if (!SUPPORTED_SCENES.has(id)) return false;
       currentSceneId = id;
       syncQualityDefaults();
-      if (initialized) activateScene(id);
+      if (initialized && !deferBuild) activateScene(id);
       return true;
     },
     syncFromApp(appState) {
@@ -12319,7 +12486,7 @@ window.Farm3D = (() => {
       if (appState.decors !== undefined) live.decors = appState.decors;
       if (appState.festival !== undefined && appState.festival !== live.festival) {
         live.festival = appState.festival;
-        if (initialized && currentSceneId === 'farm') activateScene('farm');
+        if (initialized && enabled && currentSceneId === 'farm') activateScene('farm');
       }
     },
   };
