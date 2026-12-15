@@ -3758,6 +3758,7 @@ function syncFarm3dLive(preview = false) {
     season: state.season,
     fireOn: Boolean(itemById.fire?.on || itemById.bonfire?.on || itemById.hearth?.on || itemById.stove?.on || itemById.boiler?.on || itemById.bbq?.on || scene?.id === 'airship'),
     rainOn: Boolean((weather?.on && (scene?.rain || scene?.weather === 'rain')) || itemById.rain?.on),
+    rainStrength: fx?.rainI ?? .65,
     snowOn: Boolean(itemById.snow?.on),
     chimeOn: !!itemById.chime?.on,
     beaconOn: !!itemById.foghorn?.on,
