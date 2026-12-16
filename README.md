@@ -12,6 +12,23 @@ python build.py
 
 双击打开生成的 `dist/whitenoise-demo.html` 即可体验。
 
+## 乡间小院的 3D 风格
+
+进入乡间小院，打开「3D像素」→「3D参数」→「场景风格」。可选方块贴图、像素点云、游戏美术和照片写实。后两种只在乡间小院显示。照片写实使用独立镜头，默认和游戏美术一样显示已开启的宠物，沿用自由走动设置，点击地面即可唤宠。可在「实景显示」中临时隐藏像素宠物。隐藏只影响画面与点击唤宠，宠物和声音设置保持原样。原版的节日建筑装饰保留在两种像素风格中。
+
+桌面版首次选择时读取相应的本地模型。单文件版内嵌相同的压缩数据。日常构建无需 Blender。模型和材质来源见[小院素材说明](src/models/README.md)。
+
+如需重新生成，用 Blender 5.3.1 在项目根目录执行
+
+```sh
+blender -b -t 6 --factory-startup --python-exit-code 1 -P tools/build_blender_farm.py
+blender -b -t 6 --factory-startup --python-exit-code 1 -P tools/build_blender_farm.py -- --photo
+python tools/build_desktop.py
+python tools/test_blender_farm.py
+```
+
+两个命令分别重建游戏美术和照片写实网格，同时写入 `tools/out/farm/乡间小院.blend` 和 `tools/out/photo/林间小院.blend`。手工编辑前请另存副本。
+
 ## 目录
 
 - `src/`：页面、样式、场景代码及运行所需的音频和缩略图。

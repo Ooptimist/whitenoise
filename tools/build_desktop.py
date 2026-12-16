@@ -299,8 +299,16 @@ for path in sorted((SRC / "thumbnails").glob("*.webp")):
 all_js = sorted((ROOT / "src").glob("*.js"))
 core_parts = []
 lazy_sizes = {}
+shutil.copyfile(SRC / 'models/courtyard.mesh.gz', destination / 'courtyard.bin')
+shutil.copyfile(SRC / 'models/photo.mesh.gz', destination / 'photo.bin')
+shutil.copyfile(SRC / 'models/photo.materials', destination / 'photo.materials')
+yard_scripts = ('58_blender_farm.js', '58_photo_farm.js')
 for p in all_js:
+    if p.name in yard_scripts:
+        continue
     raw = p.read_text(encoding="utf-8")
+    if p.name == "58_farm3d.js":
+        raw = "\n".join((SRC / name).read_text(encoding="utf-8") for name in yard_scripts) + "\n" + raw
     if p.name in LAZY_MODULES:
         out_name = LAZY_MODULES[p.name]
         compacted = compact_js(raw)

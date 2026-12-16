@@ -3776,6 +3776,17 @@ function syncFarm3dLive(preview = false) {
 function syncView3dControls() {
   if (!window.Farm3D) return;
   const c = window.Farm3D.getConfig();
+  const photo = c.mode === 'photo';
+  for (const btn of view3dPanel.querySelectorAll('[data-val="blender"],[data-val="photo"]')) {
+    btn.hidden = scene?.id !== 'farm';
+  }
+  const photoPets = document.getElementById('v3dPhotoPets');
+  photoPets.hidden = !photo;
+  photoPets.setAttribute('aria-pressed', String(c.photoPets));
+  photoPets.parentElement.style.gridTemplateColumns = photo ? 'repeat(2,1fr)' : '';
+  v3dOutlineBtn.hidden = v3dDitherBtn.hidden = photo;
+  document.getElementById('v3dEffectLabel').textContent = photo ? '实景显示' : '像素风格后处理';
+  document.getElementById('v3dHelp').textContent = photo && !c.photoPets ? '拖拽旋转 · 滚轮缩放' : '拖拽旋转 · 点击地面唤宠';
   view3dPanel?.querySelectorAll('.v3d-seg[data-v3d-group]').forEach(seg => {
     const g = seg.dataset.v3dGroup;
     const cur = String(c[g]);
@@ -3791,7 +3802,7 @@ function syncView3dControls() {
     v3dBrightInput.style.setProperty('--pos', ((pct - lo) / (hi - lo) * 100).toFixed(2) + '%');
     if (v3dBrightInfo) v3dBrightInfo.textContent = pct + '%';
   }
-  if (v3dModeBadge) v3dModeBadge.textContent = c.mode === 'cuboid' ? 'Blockbench' : 'Pixel Splats';
+  if (v3dModeBadge) v3dModeBadge.textContent = photo ? '实景 · PBR' : c.mode === 'blender' ? 'Blender' : c.mode === 'cuboid' ? 'Blockbench' : 'Pixel Splats';
 }
 
 function setView3dPanelVisible(open) {
@@ -3821,7 +3832,7 @@ function mountFarm3dIfNeeded() {
   window.Farm3D.mount(view3dCanvas, st => {
     if (v3dResInfo && st.w && st.h) v3dResInfo.textContent = `${st.w}×${st.h}`;
     if (v3dStat) {
-      v3dStat.textContent = st.mode === 'cuboid'
+      v3dStat.textContent = ['blender','photo'].includes(st.mode) ? `三角面：${st.triangles.toLocaleString()}` : st.mode === 'cuboid'
         ? `方块构件：${st.cuboidCount}`
         : `点云：${st.splatCount.toLocaleString()}`;
     }
@@ -3867,6 +3878,7 @@ function ensureFarm3dLoaded() {
 
 let farm3dPreparation = null;
 let farm3dRequest = 0;
+let styleRequest = 0;
 function prepareCurrent3d() {
   if (farm3dPreparation) return farm3dPreparation;
   farm3dPreparation = ensureFarm3dLoaded().then(async engine => {
@@ -3921,6 +3933,7 @@ function setView3dEnabled(on, silent = false, prepared = false) {
     window.Farm3D.setEnabled(false);
   }
   const active = window.Farm3D.isEnabled();
+  if (!active) styleRequest++;
   view3dToggle.setAttribute('aria-pressed', String(active));
   if (view3dLabel) view3dLabel.textContent = active ? '返回2D' : '3D像素';
   if (view3dPanelToggle) {
@@ -3941,7 +3954,7 @@ function setView3dEnabled(on, silent = false, prepared = false) {
     }
     // 用当前宠物位置、时间和天气刷新预热画面，不等下一次限帧回调。
     window.Farm3D.renderOnce();
-    if (!silent) showToast(`已切换到${scene?.name || '当前场景'} 3D 像素箱庭（拖拽可 360° 观察）`);
+    if (!silent) showToast(`已切换到${scene?.name || '当前场景'} 3D 场景（拖拽可 360° 观察）`);
   } else if (!silent && can3d) {
     renderStaticFrameIfAudioOnly();
     showToast('已切换回原版 2D 像素风');
@@ -3949,6 +3962,7 @@ function setView3dEnabled(on, silent = false, prepared = false) {
 }
 
 function syncView3dForScene(id) {
+  styleRequest++;
   const can3d = sceneSupports3d(id);
   if (view3dToggle) view3dToggle.hidden = !can3d;
   if (can3d && window.Farm3D?.isEnabled()) {
@@ -3982,13 +3996,39 @@ if (view3dCanvas) {
   });
   view3dPanel?.querySelectorAll('.v3d-seg[data-v3d-group]').forEach(seg => {
     const g = seg.dataset.v3dGroup;
-    seg.addEventListener('click', e => {
+    seg.addEventListener('click', async e => {
       const btn = e.target.closest('button');
       if (!btn || !window.Farm3D) return;
       const v = g === 'res' ? Number(btn.dataset.val) : btn.dataset.val;
+      if (g === 'mode') {
+        const request = ++styleRequest;
+        if (v === 'blender' || v === 'photo') {
+          const label = btn.textContent;
+          btn.disabled = true;
+          btn.textContent = '加载中…';
+          try {
+            await window.Farm3D.loadCourtyard(v);
+          } catch (err) {
+            console.warn('小院模型加载失败', err);
+            if (request === styleRequest) showToast('写实小院加载失败，已保留当前风格');
+            return;
+          } finally {
+            btn.disabled = false;
+            btn.textContent = label;
+          }
+          if (request !== styleRequest || scene.id !== 'farm' || !window.Farm3D.isEnabled()) return;
+        }
+      }
       window.Farm3D.setConfig({ [g]: v });
+      if (g === 'mode') window.Farm3D.renderOnce();
       syncView3dControls();
     });
+  });
+  document.getElementById('v3dPhotoPets')?.addEventListener('click', () => {
+    const engine = window.Farm3D;
+    engine.setConfig({ photoPets: !engine.getConfig().photoPets });
+    syncView3dControls();
+    engine.renderOnce();
   });
   v3dOutlineBtn?.addEventListener('click', () => {
     if (!window.Farm3D) return;

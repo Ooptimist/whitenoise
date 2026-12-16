@@ -211,6 +211,7 @@ window.Farm3D = (() => {
   /* ==================== 状态 ==================== */
   const cfg = {
     mode: 'cuboid',   // 'cuboid' | 'splat'
+    photoPets: true,
     cam: 'iso',       // 'iso' | 'persp' | 'front'
     tod: 'sync',      // 'sync' | 'day' | 'sunset' | 'night'
     res: 0,           // 180 | 240 | 360 | 0（原生）
@@ -232,10 +233,20 @@ window.Farm3D = (() => {
     projection: 13, weatherstation: 14, watermill: 15, aurora: 16,
     glowgrove: 17, clocktower: 18, glasshall: 19, kiteroof: 20,
   };
+  const farmModels = new Map(), farmLoads = new Map();
+  let farmStyle = null;
+  function isCourtyard() { return currentSceneId === 'farm' && farmModels.has(farmStyle); }
+  function renderMode() { return isCourtyard() ? farmStyle : cfg.mode; }
+  const photoCamera = { cam: 'persp', yaw: -.38, pitch: .36, zoom: 1.05 };
+  function camera() { return renderMode()==='photo' ? photoCamera : cfg; }
+  function cameraYaw() {
+    const pose = camera();
+    return pose.yaw + (isCourtyard() && pose.cam !== 'front' ? .21 : 0);
+  }
   // 仅在用户尚未手选画质时，为精细模型开启原生精度。
   const qualityOverrides = {};
   function syncQualityDefaults() {
-    const fine = detailedScenes.has(currentSceneId) && cfg.mode === 'cuboid';
+    const fine = detailedScenes.has(currentSceneId) && renderMode() !== 'splat';
     Object.assign(cfg, { res: fine ? 0 : 240, outline: !fine, dither: !fine }, qualityOverrides);
   }
 
@@ -9630,7 +9641,7 @@ window.Farm3D = (() => {
       cuboidBatch = entry.cuboidBatch;
       splatBatch = entry.splatBatch;
     }
-    if (cfg.mode === 'splat' && !splatBatch) ensureSplatBatch();
+    if (renderMode() === 'splat' && !splatBatch) ensureSplatBatch();
     notifyStats();
   }
 
@@ -11651,6 +11662,9 @@ window.Farm3D = (() => {
     uniform sampler2D uColorTex;
     uniform sampler2D uMetaTex;
     uniform vec2 uTexSize;
+    uniform bool uYard;
+    uniform float uFocus;
+    uniform vec4 uChimney;
     uniform int uOutline;
     uniform int uDither;
     uniform vec3 uSkyTop;
@@ -11740,6 +11754,29 @@ window.Farm3D = (() => {
 
       vec4 base = texture(uColorTex, uv);
       vec4 meta = texture(uMetaTex, uv);
+      if(uFocus>0. && base.a>.5) {
+        // Circle of confusion based on actual view-space depth. Keep the yard in focus.
+        float depth=meta.a*86.;
+        float blur=smoothstep(5.,14.,abs(depth-uFocus))*min(2.6,uTexSize.y*.003);
+        if(blur>.3) {
+          vec3 acc=base.rgb;
+          for(int i=0;i<8;i++) {
+            float angle=float(i)*2.4;
+            vec2 offset=texel*vec2(cos(angle),sin(angle))*blur*sqrt(float(i+1)*.125);
+            acc+=texture(uColorTex,uv+offset).rgb;
+          }
+          base.rgb=acc/9.;
+        }
+      }
+      if(uYard && base.a>.5) {
+        // Filter subpixel foliage and glints, leaving the original pixel modes untouched.
+        vec3 a = textureOffset(uColorTex,uv,ivec2(-1,0)).rgb;
+        vec3 b = textureOffset(uColorTex,uv,ivec2(1,0)).rgb;
+        vec3 c = textureOffset(uColorTex,uv,ivec2(0,-1)).rgb;
+        vec3 d = textureOffset(uColorTex,uv,ivec2(0,1)).rgb;
+        vec3 mean = (a+b+c+d)*.25;
+        base.rgb = mix(base.rgb,mean,.31+.27*smoothstep(.11,.54,length(base.rgb-mean)));
+      }
       bool isBg = base.a < 0.5;
 
       vec3 sky = mix(uSkyBot, uSkyTop, clamp(uv.y * 1.08, 0.0, 1.0));
@@ -11809,6 +11846,16 @@ window.Farm3D = (() => {
         haloAcc += gc.rgb * (outer * 0.16 + core * 0.14) * gs.w * (0.28 + 0.72 * occ);
       }
       col += haloAcc / (vec3(1.0) + haloAcc * 1.15);
+      if (uChimney.w>0. && uv.y>uChimney.y && meta.a>uChimney.z-.006) {
+        vec2 q = (uv-uChimney.xy)*asp/uChimney.w;
+        if(q.y<3.5 && abs(q.x)<2.7) {
+          q.x -= .18*q.y + .15*q.y*sin(1.6*q.y-uTime*.64);
+          float plume = skyNoise(q*vec2(2.7,1.8)-vec2(0.,uTime*1.4));
+          float r = (.18+.29*q.y)*(.65+.74*plume);
+          float vapour = exp(-q.x*q.x/(r*r))*plume*(1.-smoothstep(.0,3.5,q.y));
+          col = mix(col, mix(vec3(.78,.8,.82),uSkyBot,.5)*uBright, vapour*.34);
+        }
+      }
 
       if (uDither == 1 && night < 1.0) {
         float b = bayer4(pxCoord);
@@ -11819,6 +11866,12 @@ window.Farm3D = (() => {
         col = clamp(col, 0.0, 1.0);
       }
 
+      if(uFocus>0.) {
+        float lum=dot(col,vec3(.25,.65,.10));
+        col=mix(vec3(lum),col,.75);
+        col=col*.96+vec3(.024,.028,.032);
+        col*=1.-.26*dot(uv-.5,uv-.5);
+      }
       fragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
     }`;
 
@@ -12240,6 +12293,13 @@ window.Farm3D = (() => {
     }
 
     // 2) 加入当前 3D 场景自动采集的建筑窗户外泄光、额外路灯与荧光体
+    if (isCourtyard()) {
+      for (const x of [-9.08, -4.2, -7.83, -5.45]) {
+        const p = [x, 1.96, x === -7.83 || x === -5.45 ? -2.9 : -4.05];
+        pushLight(p, 3.8, [1,.61,.27], L.winGlow, p, 15, .74*L.winGlow, [0,0,1]);
+      }
+      return { lightCount, glowCount };
+    }
     const builtIn = festivalBatch?.combinedLights || cuboidBatch?.lights;
     if (builtIn && builtIn.length) {
       for (let i = 0; i < builtIn.length; i++) {
@@ -12276,8 +12336,8 @@ window.Farm3D = (() => {
     const petData = [];
 
     // 相机水平右向量与前向量（让 3D 挤出立牌永远端正面向观察者，旋转 360° 始终清晰立体！）
-    const rightX = Math.cos(cfg.yaw), rightZ = -Math.sin(cfg.yaw);
-    const fwdX = Math.sin(cfg.yaw), fwdZ = Math.cos(cfg.yaw);
+    const rightX = Math.cos(cameraYaw()), rightZ = -Math.sin(cameraYaw());
+    const fwdX = Math.sin(cameraYaw()), fwdZ = Math.cos(cameraYaw());
 
     const pushShadowQuad = (wx, wz, rx, rz, kind) => {
       const y = groundYAt(wx, wz) + 0.016;
@@ -12452,7 +12512,8 @@ window.Farm3D = (() => {
     lastT = now;
     syncFestivalBatch();
     animTime += dt;
-    if (cfg.spin) cfg.yaw += dt * 0.30;
+    const pose = camera();
+    if (cfg.spin) pose.yaw += dt * 0.30;
 
     resizeCanvas(preview);
     const asp = canvas.width / Math.max(1, canvas.height);
@@ -12462,27 +12523,32 @@ window.Farm3D = (() => {
 
     const room = currentSceneId === 'cabin' || currentSceneId === 'study' || currentSceneId === 'train' || currentSceneId === 'space' || currentSceneId === 'laundry' || currentSceneId === 'deep' || currentSceneId === 'printshop';
     const airship = currentSceneId === 'airship';
-    const front = cfg.cam === 'front';
+    const front = pose.cam === 'front';
     const targetY = currentSceneId === 'karst' ? (front ? 4.08 : 3.35)
       : currentSceneId === 'aurora' ? (front ? 4.76 : 4.07)
       : ['projection','clocktower','glasshall','weatherstation','glowgrove','kiteroof'].includes(currentSceneId) ? (front ? 4.5 : 3.45)
       : currentSceneId === 'bamboo' ? (front ? 4.51 : 3.93)
       : currentSceneId === 'greenhouse' ? (front ? 4.35 : 3.41)
       : airship ? (front ? 5.2 : 3.48) : room ? (front ? 4.0 : 2.68) : 2.0;
-    const target = [0.0, targetY, -1.6];
-    const dist = 40.0 / cfg.zoom;
-    const cp = Math.cos(cfg.pitch), sp = Math.sin(cfg.pitch);
+    const yard = isCourtyard();
+    const photo = renderMode() === 'photo';
+    const target = photo ? [-1.23, front ? 2.36 : 2.08, -1.54] : yard ? [-.78, front ? 2.64 : 1.92, -1.48] : [0.0, targetY, -1.6];
+    const dist = (photo ? Math.max(20.4,32.8/asp) : yard ? Math.max(27,43/asp) : 40.0) / pose.zoom;
+    const pitch = photo ? Math.max(.035,pose.pitch - (front ? .09 : pose.cam==='persp' ? .237 : .15))
+      : yard && !front ? pose.pitch * .78 : pose.pitch;
+    const cp = Math.cos(pitch), sp = Math.sin(pitch);
     const eye = [
-      target[0] + Math.sin(cfg.yaw) * cp * dist,
+      target[0] + Math.sin(cameraYaw()) * cp * dist,
       target[1] + sp * dist,
-      target[2] + Math.cos(cfg.yaw) * cp * dist,
+      target[2] + Math.cos(cameraYaw()) * cp * dist,
     ];
     const V = Mat4.lookAt(eye, target, [0, 1, 0]);
-    const isOrtho = cfg.cam !== 'persp';
-    const halfH = (front ? 9.0 : currentSceneId==='aurora' ? 13.35 : airship || currentSceneId==='bamboo' ? 12.8 : 12.0) / cfg.zoom;
+    const isOrtho = pose.cam !== 'persp' && !(yard && front);
+    const halfH = (yard ? Math.max(7.64,12.75/asp) : front ? 9.0 : currentSceneId==='aurora' ? 13.35 : airship || currentSceneId==='bamboo' ? 12.8 : 12.0) / pose.zoom;
+    const fov = (photo ? 41 : 34)*Math.PI/180;
     const P = isOrtho
       ? Mat4.ortho(-halfH * asp, halfH * asp, -halfH, halfH, 0.5, 115.0)
-      : Mat4.persp(34 * Math.PI / 180, asp, 0.5, 130.0);
+      : Mat4.persp(fov, asp, 0.5, 130.0);
     const VP = Mat4.mul(P, V);
     lastVP = VP;
 
@@ -12695,7 +12761,10 @@ window.Farm3D = (() => {
     if (currentSceneId === 'airship') live.airshipScroll += dt * 1.15;
     const scrollX = currentSceneId === 'train' ? live.trainScroll : (currentSceneId === 'airship' ? live.airshipScroll : 0.0);
 
-    if (cfg.mode === 'cuboid' || festivalBatch) {
+    if (yard) {
+      const scale = isOrtho ? halfH / dist : Math.tan(fov/2);
+      farmModels.get(farmStyle).render(L, animTime, live.chimeOn, applyCommon, fbo, lw, lh, eye, [scale*asp,scale]);
+    } else if (cfg.mode === 'cuboid' || festivalBatch) {
       cuboidProg = getCuboidProg(currentSceneId);
       gl.enable(gl.CULL_FACE);
       gl.useProgram(cuboidProg);
@@ -12734,7 +12803,7 @@ window.Farm3D = (() => {
         gl.drawBuffers([gl.COLOR_ATTACHMENT0,gl.COLOR_ATTACHMENT1]);
       }
     }
-    if (cfg.mode !== 'cuboid') {
+    if (renderMode() === 'splat') {
       ensureSplatBatch();
       const sp = ensureSplatProg();
       gl.disable(gl.CULL_FACE);
@@ -12748,7 +12817,7 @@ window.Farm3D = (() => {
     }
 
     // 把全部构件沿太阳方向压到地表，叠一层不重复压暗的平面投影阴影
-    if (L.sunDir[1] > 0.12 && cuboidBatch) {
+    if (!yard && L.sunDir[1] > 0.12 && cuboidBatch) {
       verifyProg(castShadowProg);
       const sunLum = L.sunCol[0] * 0.30 + L.sunCol[1] * 0.50 + L.sunCol[2] * 0.20;
       const shA = (room ? .13 : .36) * Math.min(1.0, Math.max(0.35, sunLum)) * (live.rainOn ? .42 : 1);
@@ -12800,7 +12869,7 @@ window.Farm3D = (() => {
     }
 
     // 渲染实时在 3D 庭院行走的全部宠物（含接地柔影与真实 3D 遮挡！）
-    renderLivePets(VP, V, L, firePos, fireStr, lanternPos, lanternStr, extraLightCount, dt);
+    if (!photo || cfg.photoPets) renderLivePets(VP, V, L, firePos, fireStr, lanternPos, lanternStr, extraLightCount, dt);
 
     // 海边灯塔 3D 旋转探照光束（双侧对称扫过海面与沙滩，日夜皆清晰可见！）
     if (currentSceneId === 'sea' && live.beaconOn) {
@@ -12897,8 +12966,17 @@ window.Farm3D = (() => {
     gl.uniform1i(uLoc(postProg, 'uMetaTex'), 1);
 
     gl.uniform2f(uLoc(postProg, 'uTexSize'), lw, lh);
-    gl.uniform1i(uLoc(postProg, 'uOutline'), cfg.outline ? 1 : 0);
-    gl.uniform1i(uLoc(postProg, 'uDither'), cfg.dither ? 1 : 0);
+    gl.uniform1f(uLoc(postProg,'uFocus'), photo ? dist : 0);
+    gl.uniform1i(uLoc(postProg, 'uYard'), yard && !cfg.res ? 1 : 0);
+    if (yard) {
+      const flue = projectUvDepth(VP, V, [-9.78,7.69,-7.25]);
+      const top = projectUv(VP, [-9.78,8.69,-7.25]);
+      gl.uniform4f(uLoc(postProg,'uChimney'), ...flue, Math.max(0, top[1]-flue[1]));
+    } else {
+      gl.uniform4f(uLoc(postProg,'uChimney'), 0,0,0,0);
+    }
+    gl.uniform1i(uLoc(postProg, 'uOutline'), cfg.outline && !photo ? 1 : 0);
+    gl.uniform1i(uLoc(postProg, 'uDither'), cfg.dither && !photo ? 1 : 0);
     gl.uniform3fv(uLoc(postProg, 'uSkyTop'), L.skyTop);
     gl.uniform3fv(uLoc(postProg, 'uSkyBot'), L.skyBot);
     gl.uniform2fv(uLoc(postProg, 'uFireScreen'), projectUv(VP, firePos));
@@ -12930,7 +13008,7 @@ window.Farm3D = (() => {
       w: fbW, h: fbH,
       cuboidCount: cuboids.length,
       splatCount: splatBatch ? splatBatch.count : 0,
-      mode: cfg.mode,
+      mode: renderMode(), triangles: farmModels.get(farmStyle)?.triangles,
     });
   }
 
@@ -13012,7 +13090,7 @@ window.Farm3D = (() => {
     preparedKey = null;
     const programs = [prefetchCuboidProg(currentSceneId),castShadowProg,petProg,shadowProg,postProg];
     if (currentSceneId === 'sea' && live.beaconOn) programs.push(ensureBeamProg(true));
-    if (cfg.mode === 'splat') programs.push(ensureSplatProg(true));
+    if (renderMode() === 'splat') programs.push(ensureSplatProg(true));
     if (live.rainOn || live.snowOn || currentSceneId === 'garden' ||
         (SEASONAL_SCENES.has(currentSceneId) && evalSeason().snowMix > .55)) {
       programs.push(ensureWeatherProg(true));
@@ -13050,14 +13128,14 @@ window.Farm3D = (() => {
       if (Math.hypot(e.clientX - sx, e.clientY - sy) > 5) moved = true;
       lx = e.clientX; ly = e.clientY;
       if (moved) {
-        cfg.yaw -= dx * 0.008;
-        cfg.pitch = Math.max(0.04, Math.min(1.26, cfg.pitch + dy * 0.008));
+        camera().yaw -= dx * 0.008;
+        camera().pitch = Math.max(0.04, Math.min(1.26, camera().pitch + dy * 0.008));
       }
     });
     el.addEventListener('pointerup', e => {
       if (!dragging) return;
       dragging = false;
-      if (!moved && onGroundClickCallback) {
+      if (!moved && onGroundClickCallback && (renderMode() !== 'photo' || cfg.photoPets)) {
         const hit = raycastGround(e.clientX, e.clientY);
         if (hit) {
           live.clickRing = { wx: hit.wx, wz: hit.wz, t: 0 };
@@ -13068,12 +13146,16 @@ window.Farm3D = (() => {
     el.addEventListener('pointercancel', () => { dragging = false; });
     el.addEventListener('wheel', e => {
       e.preventDefault();
-      cfg.zoom = Math.max(0.62, Math.min(2.6, cfg.zoom * (e.deltaY > 0 ? 0.92 : 1.08)));
+      camera().zoom = Math.max(0.62, Math.min(2.6, camera().zoom * (e.deltaY > 0 ? 0.92 : 1.08)));
     }, { passive: false });
     el.addEventListener('dblclick', () => {
-      cfg.yaw = cfg.cam === 'front' ? 0.0 : -0.46;
-      cfg.pitch = cfg.cam === 'front' ? 0.14 : 0.48;
-      cfg.zoom = 1.0;
+      if (camera() === photoCamera && camera().cam === 'persp') {
+        Object.assign(photoCamera, { yaw: -.38, pitch: .36, zoom: 1.05 });
+        return;
+      }
+      camera().yaw = camera().cam === 'front' ? 0.0 : -0.46;
+      camera().pitch = camera().cam === 'front' ? 0.14 : 0.48;
+      camera().zoom = 1.0;
     });
   }
 
@@ -13096,7 +13178,7 @@ window.Farm3D = (() => {
         enabled = true;
         canvas.hidden = false;
         lastT = performance.now();
-        if (cfg.mode === 'splat') ensureSplatBatch();
+        if (renderMode() === 'splat') ensureSplatBatch();
         notifyStats();
         if (!paused) rafId = requestAnimationFrame(renderFrame);
       } else {
@@ -13131,22 +13213,54 @@ window.Farm3D = (() => {
         if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
       }
     },
+    async loadCourtyard(style='blender') {
+      if (farmModels.has(style)) return;
+      if (!farmLoads.has(style)) {
+        const photo = style === 'photo';
+        const build = async () => {
+          const mesh = await loadCourtyardMesh(photo);
+          const api = {linkDeferred, verifyProg, uLoc, Mat4};
+          const images = photo ? await loadFarmMaterials() : [];
+          try {
+            const materials = photo ? createFarmMaterials(gl, images, api) : null;
+            farmModels.set(style, createCourtyard(gl, mesh, api, materials));
+          } finally {
+            images.forEach(image => image.close());
+          }
+        };
+        farmLoads.set(style, build().finally(() => farmLoads.delete(style)));
+      }
+      await farmLoads.get(style);
+    },
     setConfig(patch) {
+      // Farm-specific modes never replace the fallback used on the other maps.
+      if (patch.mode === 'blender' || patch.mode === 'photo') {
+        if (currentSceneId === 'farm' && farmModels.has(patch.mode)) farmStyle = patch.mode;
+        patch = { ...patch, mode: cfg.mode };
+      } else if (patch.mode && currentSceneId === 'farm') farmStyle = null;
+      const cameraChanged = patch.cam;
+      if (camera() === photoCamera) {
+        patch = { ...patch };
+        for (const key of Object.keys(photoCamera)) {
+          if (key in patch) { photoCamera[key] = patch[key]; delete patch[key]; }
+        }
+      }
       Object.assign(cfg, patch);
       for (const key of ['res', 'outline', 'dither']) {
         if (key in patch) qualityOverrides[key] = patch[key];
       }
       syncQualityDefaults();
       cfg.bright = Math.min(1.2, Math.max(0.3, Number(cfg.bright) || 1.0));
-      if (patch.cam) {
-        if (patch.cam === 'front') { cfg.yaw = 0.0; cfg.pitch = 0.14; cfg.zoom = 1.06; }
-        else if (patch.cam === 'iso') { cfg.yaw = -0.46; cfg.pitch = 0.48; cfg.zoom = 1.0; }
-        else { cfg.yaw = -0.38; cfg.pitch = 0.36; cfg.zoom = 1.05; }
+      if (cameraChanged) {
+        const pose = camera();
+        if (pose.cam === 'front') Object.assign(pose, {yaw:0, pitch:.14, zoom:1.06});
+        else if (pose.cam === 'iso') Object.assign(pose, {yaw:-.46, pitch:.48, zoom:1});
+        else Object.assign(pose, {yaw:-.38, pitch:.36, zoom:1.05});
       }
-      if (cfg.mode === 'splat' && initialized) ensureSplatBatch();
+      if (renderMode() === 'splat' && initialized) ensureSplatBatch();
       notifyStats();
     },
-    getConfig() { return { ...cfg }; },
+    getConfig() { return { ...cfg, ...camera(), mode: renderMode() }; },
     supportsScene(id) { return SUPPORTED_SCENES.has(id); },
     setScene(id, deferBuild = false) {
       if (!SUPPORTED_SCENES.has(id)) return false;

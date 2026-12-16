@@ -26,6 +26,10 @@ def build():
     html = (SRC / "index.html").read_text(encoding="utf-8")
     css = (SRC / "style.css").read_text(encoding="utf-8")
     scripts = "\n".join(p.read_text(encoding="utf-8") for p in sorted(SRC.glob("*.js")))
+    model = base64.b64encode((SRC / "models/courtyard.mesh.gz").read_bytes()).decode("ascii")
+    photo = base64.b64encode((SRC / "models/photo.mesh.gz").read_bytes()).decode("ascii")
+    textures = base64.b64encode((SRC / "models/photo.materials").read_bytes()).decode("ascii")
+    scripts = (f'const courtyardData="{model}",photoData="{photo}",photoTextures="{textures}";\n' + scripts)
     thumbnails = {
         p.stem: "data:image/webp;base64," + base64.b64encode(p.read_bytes()).decode("ascii")
         for p in sorted((SRC / "thumbnails").glob("*.webp"))
