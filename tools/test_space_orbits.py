@@ -10,18 +10,31 @@ def check(page):
     errors = []
     page.on('pageerror',lambda e: errors.append(str(e)))
     page.add_init_script("""{
-        const gl=WebGL2RenderingContext.prototype, lookup=gl.getUniformLocation, write=gl.uniform1i;
-        const names=new WeakMap();
+        // Unchanged uniforms are cached, so a draw need not issue uniform1i.
+        // Read the active program at draw time, including after a style switch.
+        const gl=WebGL2RenderingContext.prototype, lookup=gl.getUniformLocation;
+        const locations=new WeakMap();
         window.orbitTrace={};
         gl.getUniformLocation=function(program,name){
             const loc=lookup.call(this,program,name);
-            if(loc&&['uOrbit','uMapped','uPixelOrbit'].includes(name)) names.set(loc,name);
+            if(loc&&['uOrbit','uMapped','uPixelOrbit'].includes(name)){
+                if(!locations.has(program))locations.set(program,new Map());
+                locations.get(program).set(name,loc);
+            }
             return loc;
         };
-        gl.uniform1i=function(loc,val){
-            if(names.has(loc)) orbitTrace[names.get(loc)]=val;
-            return write.call(this,loc,val);
-        };
+        let active=null;
+        const use=gl.useProgram;
+        gl.useProgram=function(program){active=program;return use.call(this,program)};
+        for(const method of ['drawArrays','drawArraysInstanced','drawElements']){
+            const draw=gl[method];
+            gl[method]=function(...args){
+                const uniforms=locations.get(active);
+                if(uniforms)for(const [name,loc] of uniforms)
+                    orbitTrace[name]=this.getUniform(active,loc);
+                return draw.apply(this,args);
+            };
+        }
     }""")
     page.goto((ROOT/'dist/whitenoise-demo.html').as_uri())
     page.locator('#enter').click()
