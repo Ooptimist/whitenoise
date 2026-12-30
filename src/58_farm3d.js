@@ -47,6 +47,13 @@ window.Farm3D = (() => {
     const [y0, span, zSpan, zOff] = Z_MAPS[currentSceneId] || Z_MAPS.farm;
     return ((py - y0) / span) * zSpan + zOff;
   }
+  const polarTracks=new Float32Array(32*4);
+  function polarFoot(px,py){
+    const x=mapX(px), edge=live.polar?.edge?.(px)??(146-.00083*(px-160)**2);
+    const bank=2.32-.016*x*x+.193*Math.sin(.65*x)+.104*Math.sin(1.47*x);
+    const dz=(py-edge)*(py<edge?.285:.157);
+    return [x,.015-.16*clamp01(1-dz/.4),bank+dz];
+  }
   function unmapX(wx) {
     let sx = 10.6;
     if (currentSceneId === 'farm') sx = 10.0;
@@ -58,12 +65,51 @@ window.Farm3D = (() => {
     const [y0, span, zSpan, zOff] = Z_MAPS[currentSceneId] || Z_MAPS.farm;
     return ((wz - zOff) / zSpan) * span + y0;
   }
+  // The hinoki bench projects further into the walking lane than the 2D
+  // obstacle. Compress that lane around its front and undo it for picking.
+  function bathPathZ(x,z,inverse=false) {
+    const start=mapZ(158), end=mapZ(175), back=mapZ(152);
+    const clear=start+1.24*clamp01((x-4.38)/1.13);
+    const a=inverse ? clear : start, b=inverse ? start : clear;
+    if(z<=back || z>=end)return z;
+    if(z<a)return back+(z-back)*(b-back)/(a-back);
+    return b+(z-a)*(end-b)/(end-a);
+  }
+  // Warp the short lane behind the luggage to the front step of the shelter.
+  // The inverse keeps the 2D drag target and the 3D pet at the same spot.
+  function harborPathZ(x,z,inverse=false){
+    const w=clamp01((-x-3.1)/.83);
+    const lo=mapZ(143),hi=mapZ(153),front=mapZ(161),end=mapZ(174);
+    const a=lerp(lo,4.58,w),b=lerp(hi,5.31,w),c=lerp(front,6.76,w);
+    if(!inverse){
+      if(z<hi)return lerp(a,b,(z-lo)/(hi-lo));
+      if(z<front)return lerp(b,c,(z-hi)/(front-hi));
+      return lerp(c,end,(z-front)/(end-front));
+    }
+    if(z<b)return lerp(lo,hi,(z-a)/(b-a));
+    if(z<c)return lerp(hi,front,(z-b)/(c-b));
+    return lerp(front,end,(z-c)/(end-c));
+  }
   const TOWN_WALK_HEIGHT = .16, TOWN_WALK_BACK = -9.35;
   function groundYAt(wx, wz) {
+    if(currentSceneId==='nightferry' && isCourtyard())
+      return Math.abs(wx+7.276)<3.73 && wz>-.1 && wz<4.4 ? .318 : .06;
     if (currentSceneId === 'town') return wz <= -1.8 ? TOWN_WALK_HEIGHT + .02 : .02;
     if (currentSceneId === 'cabin') {
       if (wx > 3.3 && wx < 8.6 && wz > -6.9 && wz < -4.4) return 0.22;
       return (wx > -4.6 && wx < 4.4 && wz > -2.1 && wz < 7.7) ? 0.06 : 0.02;
+    }
+    if (currentSceneId==='bamboo' && isCourtyard()) {
+      // Match base() in bamboo.py, including the two different stair rises.
+      const hall=Math.abs(wx-6.6), tower=Math.abs(wx+6.8);
+      if(hall<4.86 && wz>=-6.79 && wz<.073)return 1.087;
+      if(tower<3.42 && wz>=-5.02 && wz<.614)return .69;
+      if(hall<2.57 && wz>=.073 && wz<1.879)
+        return (4-Math.floor((wz+.005)/.469))*.2174+(hall>2.27?.166:0.);
+      if(tower<1.69 && wz>=.614 && wz<1.478)
+        return (2-Math.floor((wz-.54)/.469))*.23+(tower>1.395?.166:0.);
+      if(((wx+8.04)/3.86)**2+((wz-5.666)/3.14)**2<1)return .134;
+      return .055;
     }
     if (currentSceneId === 'pond') {
       if (wz >= 5.5) return 0.30;
@@ -225,7 +271,7 @@ window.Farm3D = (() => {
   };
 
   const detailedScenes = new Set(['farm', 'town', 'camp', 'sea', 'cabin', 'garden', 'study', 'pond', 'train', 'space', 'airship', 'laundry', 'bamboo', 'desert', 'nightferry', 'greenhouse', 'hotspring', 'deep', 'printshop', 'karst', 'projection', 'weatherstation', 'watermill', 'aurora', 'glowgrove', 'clocktower', 'glasshall', 'kiteroof']);
-  const SEASONAL_SCENES = new Set(['farm', 'town', 'camp', 'sea', 'garden', 'pond', 'bamboo', 'watermill', 'kiteroof']);
+  const SEASONAL_SCENES = new Set(['farm', 'town', 'camp', 'sea', 'garden', 'pond', 'bamboo', 'watermill', 'glowgrove', 'kiteroof']);
   const SCENE_IDX = {
     train: 1, space: 2, airship: 3, laundry: 4,
     bamboo: 5, desert: 6, nightferry: 7, greenhouse: 8,
@@ -234,14 +280,194 @@ window.Farm3D = (() => {
     glowgrove: 17, clocktower: 18, glasshall: 19, kiteroof: 20,
   };
   const farmModels = new Map(), farmLoads = new Map();
-  let farmStyle = null;
-  function isCourtyard() { return currentSceneId === 'farm' && farmModels.has(farmStyle); }
-  function renderMode() { return isCourtyard() ? farmStyle : cfg.mode; }
+  // One selected style for the session. Meshes and cameras stay map-specific.
+  let modelStyle = null;
+  let sharedScans, fullScans, sakuraTexture, dioramaSun;
+  function fullMaterials() {
+    if (!sharedScans) {
+      const pending = sharedScans = loadFarmMaterials(gl);
+      pending.then(scans=>{
+        if (sharedScans === pending) fullScans = scans;
+      },()=>{
+        if (sharedScans === pending) sharedScans = null;
+      });
+    }
+    return sharedScans;
+  }
+  function releaseFullMaterials() {
+    sharedScans?.then(({layers,pano})=>{
+      gl.deleteTexture(layers);
+      if (pano) gl.deleteTexture(pano);
+    },()=>{});
+    sharedScans = fullScans = null;
+  }
+  let suspendedView = null, reclaimTimer = 0, lowMemory = false;
+  const dioramaMeshes = new Map();
+  // Blender and photo may alias one mesh. Evict by owner, never by style key.
+  const recentModels = new Set();
+  // Driver compilation can take seconds even on a second visit. Keep a
+  // separate, short history of linked programs without the VAOs or maps.
+  const retiredPrograms = new Map();
+  function touchModel(model) {
+    if (!model) return;
+    recentModels.delete(model);
+    recentModels.add(model);
+  }
+  function trimModels(keepProgram = enabled && !lowMemory) {
+    // Keep both styles of the active map. Backtracking only requires a
+    // linked program, not the previous map's textures and vertex buffers.
+    for (const model of recentModels) {
+      if (model.scene === currentSceneId ||
+          farmLoads.has(styleKey('photo',model.scene)) ||
+          farmLoads.has(styleKey('blender',model.scene))) continue;
+      for (const [key, item] of farmModels) if (item === model) farmModels.delete(key);
+      if (model.diorama) {
+        dioramaMeshes.delete(model.scene);
+        if (keepProgram) {
+          retiredPrograms.set(model.scene,model.program);
+          model.program = null;
+        }
+      }
+      recentModels.delete(model);
+      model.dispose();
+    }
+    if (!farmLoads.size) {
+      if (sharedScans && !festivalDioramaColors[live.festival] &&
+          ![...recentModels].some(m=>m.usesFullScans)) releaseFullMaterials();
+      if (dioramaSun && !dioramaMeshes.size) {
+        dioramaSun.dispose();
+        dioramaSun = null;
+      }
+      if (sakuraTexture && currentSceneId !== 'garden') {
+        sakuraTexture.then(tex=>gl.deleteTexture(tex),()=>{});
+        sakuraTexture=null;
+      }
+    }
+    // Match the former desktop backtracking window (one recent complete
+    // model plus three programs). Wallpaper/idle retain no inactive links.
+    const programLimit = keepProgram ? 4 : 0;
+    while (retiredPrograms.size > programLimit) {
+      const [scene,program] = retiredPrograms.entries().next().value;
+      retiredPrograms.delete(scene);
+      gl.deleteProgram(program);
+    }
+  }
+  const dioramaCameras = new Map();
+  function dioramaView(id) {
+    const [yaw,pitch,zoom] = {
+      study:[-0.048,0.203,1.109], pond:[.081,.298,.966], train:[-.146,.112,1.334], space:[0,.111,1.169],
+      airship:[-.246,.151,.556], laundry:[-0.051,0.184,1.247], bamboo:[.086,.183,.815],
+      desert:[-.117,.169,.876], nightferry:[-.047,.168,.844], greenhouse:[-.039,.135,1.063],
+      hotspring:[-.128,.253,.872], deep:[.026,.134,.987], printshop:[-.034,.175,.975],
+      karst:[-.044,.219,.948], projection:[-.249,.186,.951], weatherstation:[-.124,.159,.964],
+      watermill:[.154,.214,.978], aurora:[.035,.055,.891], glowgrove:[.029,.084,.956],
+      clocktower:[-.016,.134,1.086], glasshall:[-.009,.129,.974], kiteroof:[-.006,.157,.975],
+    }[id];
+    return {yaw,pitch,zoom};
+  }
+  function styleKey(style, scene=currentSceneId) { return scene+'/'+style; }
+  function currentModel() {
+    if (!modelStyle) return null;
+    const key = styleKey(modelStyle);
+    return farmModels.get(key) || (suspendedView?.key === key ? suspendedView : null);
+  }
+
+  // Keep the composited last frame and camera, not the offscreen render
+  // targets. Let a quick alt-tab return without a mesh upload.
+  function scheduleReclaim() {
+    clearTimeout(reclaimTimer);
+    if (initialized && (paused || !enabled)) reclaimTimer = setTimeout(parkScene, 8000);
+  }
+  function parkScene() {
+    if (enabled && !paused || !initialized || gl.isContextLost()) return;
+    if (preparing || farmLoads.size) return scheduleReclaim();
+    const selected = currentModel();
+    if (selected && selected !== suspendedView) {
+      suspendedView = { key:styleKey(modelStyle), scene:currentSceneId,
+        diorama:selected.diorama, triangles:selected.triangles, cloudSea:!!selected.cloudSea };
+    }
+    for (const model of recentModels) {
+      if (model === selected && model.diorama) {
+        // Retain just this linked shader to avoid a driver compile on wake.
+        retiredPrograms.set(model.scene,model.program);
+        model.program = null;
+      }
+      model.dispose();
+    }
+    farmModels.clear();
+    recentModels.clear();
+    dioramaMeshes.clear();
+    releaseFullMaterials();
+    dioramaSun?.dispose();
+    dioramaSun=null;
+    sakuraTexture?.then(tex=>gl.deleteTexture(tex),()=>{});
+    sakuraTexture=null;
+    if (fbo) {
+      gl.deleteFramebuffer(fbo);
+      gl.deleteTexture(colorTex);
+      gl.deleteTexture(metaTex);
+      gl.deleteRenderbuffer(depthRb);
+      fbo=colorTex=metaTex=depthRb=null;
+    }
+    for (const [key,entry] of Object.entries(sceneCache)) {
+      if (entry.cuboidBatch === cuboidBatch) continue;
+      releaseSceneBatch(entry);
+      delete sceneCache[key];
+    }
+    for (const tex of petAtlasFestCache.values()) gl.deleteTexture(tex);
+    petAtlasFestCache.clear();
+    gl.flush();
+  }
+
+  function wakeScene(view) {
+    if (view.loading) return;
+    view.loading = true;
+    window.Farm3D.loadCourtyard(modelStyle).catch(error=>{
+      console.warn('恢复场景模型失败',error);
+    }).finally(()=>{
+      if (suspendedView !== view) return;
+      suspendedView = null;
+      if (enabled && view.key === styleKey(modelStyle)) {
+        notifyStats();
+        if (paused && !document.hidden) renderFrame(performance.now());
+      }
+      if (paused || !enabled) scheduleReclaim();
+    });
+  }
+  function isCourtyard() { return !!currentModel(); }
+  function renderMode() { return isCourtyard() ? modelStyle : cfg.mode; }
   const photoCamera = { cam: 'persp', yaw: -.38, pitch: .36, zoom: 1.05 };
-  function camera() { return renderMode()==='photo' ? photoCamera : cfg; }
+  const streetView = { yaw:-.348, pitch:.354, zoom:.99 };
+  const gardenView = {yaw:-.064,pitch:.607,zoom:.971};
+  const gardenCamera = {cam:'persp',...gardenView};
+  const cabinView = {yaw:-.26,pitch:.416,zoom:.998};
+  const cabinCamera = {cam:'persp',...cabinView};
+  const seaView = {yaw:-.258,pitch:.426,zoom:.971};
+  const seaCamera = {cam:'persp',...seaView};
+  const campView = {yaw:-.279,pitch:.467,zoom:1.01};
+  const campCamera = {cam:'persp',...campView};
+  const townCamera = { cam:'persp', ...streetView };
+  function camera() {
+    if (currentModel()?.diorama) {
+      if (!dioramaCameras.has(currentSceneId))
+        dioramaCameras.set(currentSceneId,{cam:'persp',...dioramaView(currentSceneId)});
+      return dioramaCameras.get(currentSceneId);
+    }
+    if (currentSceneId==='town' && isCourtyard()) return townCamera;
+    if (currentSceneId==='garden' && isCourtyard()) return gardenCamera;
+    if (currentSceneId==='cabin' && isCourtyard()) return cabinCamera;
+    if (currentSceneId==='sea' && isCourtyard()) return seaCamera;
+    if (currentSceneId==='camp' && isCourtyard()) return campCamera;
+    return renderMode()==='photo' ? photoCamera : cfg;
+  }
+  function releaseBackgrounds(except) {
+    for (const model of farmModels.values()) if (model!==except) model.releaseBackdrop();
+  }
+  // The rear wall and its props share a culling pivot at z=-16 m.
+  function cabinBackVisible() { return -16*Math.cos(cameraYaw())<=10.5; }
   function cameraYaw() {
     const pose = camera();
-    return pose.yaw + (isCourtyard() && pose.cam !== 'front' ? .21 : 0);
+    return pose.yaw + (isCourtyard() && !currentModel().diorama && pose.cam !== 'front' ? .21 : 0);
   }
   // 仅在用户尚未手选画质时，为精细模型开启原生精度。
   const qualityOverrides = {};
@@ -258,10 +484,12 @@ window.Farm3D = (() => {
     rainStrength: .65,
     snowOn: false,
     chimeOn: true,
-    beaconOn: true,
+    beaconOn: true, shore:null, cabin:null, garden:null,
+    armOn: true, armPhase: 0, orbit: 2, orbitStart: 0,
     trainOn: true,
     fanOn: true,
     clockOn: true,
+    roof:null, hall:null, loft:null, glade:null, polar:null, mill:null, alpine:null, cinema:null, grotto:null, letterpress:null, abyss:null, wharf:null, onsen:null, caravan:null, windTime:0,
     trainT: 0,
     trainScroll: 0,
     airshipScroll: 0,
@@ -277,7 +505,6 @@ window.Farm3D = (() => {
   let initialized = false;
   let canvas = null;
   let gl = null;
-  let rafId = 0;
   let paused = document.hidden || window.__desktopMinimized === true;
   let lastT = 0;
   let animTime = 0;
@@ -1498,9 +1725,20 @@ window.Farm3D = (() => {
     // 为每只宠物顶部预留 4px（放圣诞帽/巫师帽/星发卡）、左右各预留 2px（放围巾飘尾），3D 绝不裁切！
     const padX = 2, padTop = 4;
     let cx = 2, cy = 2, rowH = 0;
-    for (const key of Object.keys(SPR)) {
-      if (!key.startsWith('pet') && key !== 'owl' && key !== 'gull') continue;
-      const frames = key === 'owl' ? [campOwlSprite(false),campOwlSprite(true)] : SPR[key];
+    const extras={owl:[campOwlSprite(false),campOwlSprite(true)],gull:SPR.gull};
+    // Desktop loads the renderer separately from the main script.
+    if (typeof gardenBirdWings!=='undefined') {
+      for (const bird of ['gardenBlueBird','gardenAmberBird'])
+        extras[bird]=[...SPR[bird].slice(0,3),...gardenBirdWings[bird]];
+      extras.gardenChameleon=chameleonFrames.flat();
+      extras.gardenFrog=[...SPR.frog.slice(0,3),gardenFrogLeap,gardenFrogWater];
+    }
+    if (typeof cabinCatCurl!=='undefined') {
+      extras.cabinCat=[SPR.cat[0],SPR.cat[1],cabinCatCurl,cabinCatStretch,cabinCatAwake];
+      extras.cabinPenguin=penguinFrames;
+    }
+    for (const key of [...Object.keys(SPR).filter(k=>k.startsWith('pet')), ...Object.keys(extras)]) {
+      const frames = extras[key] || SPR[key];
       if (!Array.isArray(frames)) continue;
       frames.forEach((img, fi) => {
         if (!img || !img.width || !img.height) return;
@@ -1591,6 +1829,11 @@ window.Farm3D = (() => {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    if (petAtlasFestCache.size >= 2) {
+      const oldest = petAtlasFestCache.keys().next().value;
+      gl.deleteTexture(petAtlasFestCache.get(oldest));
+      petAtlasFestCache.delete(oldest);
+    }
     petAtlasFestCache.set(fest, tex);
     return tex;
   }
@@ -5777,6 +6020,18 @@ window.Farm3D = (() => {
     /* 2. 舱外深空：自转 3D 蔚蓝地球（tag: 20）+ 精雕人造卫星 + 环形山月球（tag: 21） */
     const eX = -2.04, eY = 3.46, eZ = -10.16;
     addSceneSphere(eX, eY, eZ, 1.68, 1.68, 1.68, 30, 48, T.earthSurface, 20, 2, [eX, eY, eZ]);
+    // Use annuli with depth in both the tile and point-cloud views.
+    for(const [tag,inner,outer,roll,tilt] of [[43,1.91,3.55,-.26,.4],[44,1.91,2.06,1.372,.436]]){
+      const point=(j,r)=>{
+        const a=j*Math.PI/36,x=r*Math.cos(a),z=r*Math.sin(a);
+        return [eX+x*Math.cos(roll)+z*Math.sin(tilt)*Math.sin(roll),
+                eY+x*Math.sin(roll)-z*Math.sin(tilt)*Math.cos(roll),eZ+z*Math.cos(tilt)];
+      };
+      for(let j=0;j<72;j++){
+        const a=point(j,inner),b=point(j,outer),c=point(j+1,outer),d=point(j+1,inner);
+        for(const [x,y,z] of [[a,b,c],[a,c,d],[c,b,a],[d,c,a]])pushSceneTri(x,y,z,T.earthSurface,tag,null);
+      }
+    }
     const satX = .85, satY = 4.64, satZ = -9.12, satP = [satX, satY, satZ];
     rod([satX, satY - .22, satZ], [satX, satY + .22, satZ], .22, .22, T.plaster, T.brass, 8, 0, 2, satP);
     rod([satX, satY + .22, satZ], [satX, satY + .52, satZ], .035, .028, T.metal, T.metal, 6, 0, 2, satP);
@@ -8973,7 +9228,7 @@ window.Farm3D = (() => {
     id, [...hexToRgb(base), ...hexToRgb(highlight)],
   ]));
 
-  function* buildCuboidBatch(ornaments = false) {
+  function* buildSceneVertices(ornaments = false) {
     const unit = buildUnitCubeGeo();
     const stride = 16;
     const totalVerts = cuboids.length * unit.count + customTris.length * 3;
@@ -9062,7 +9317,11 @@ window.Farm3D = (() => {
       });
     }
     yield;
+    return {data, stride, totalVerts, boxes, sheetCount:sheets.length*3};
+  }
 
+  function* buildCuboidBatch(ornaments = false) {
+    const {data, stride, totalVerts, boxes, sheetCount} = yield* buildSceneVertices(ornaments);
     const vao = gl.createVertexArray();
     gl.bindVertexArray(vao);
     const vbo = gl.createBuffer();
@@ -9074,7 +9333,6 @@ window.Farm3D = (() => {
       gl.vertexAttribPointer(loc, sz, gl.FLOAT, false, stride * B, off * B);
     }
     gl.bindVertexArray(null);
-    const sheetCount = sheets.length*3;
     return { vao, vbo, count: totalVerts-sheetCount, sheetCount,
       groundAoTex: ornaments ? null : buildGroundAoTexture(boxes),
       lights: harvestSceneLights(boxes, ornaments) };
@@ -9204,7 +9462,7 @@ window.Farm3D = (() => {
     gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, S, 6 * B);
     gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 3, gl.FLOAT, false, S, 9 * B);
     gl.bindVertexArray(null);
-    splatBatch = { vao, count };
+    splatBatch = { vao, vbo, count };
     const cKey = currentSceneCacheKey();
     if (sceneCache[cKey]) sceneCache[cKey].splatBatch = splatBatch;
   }
@@ -9266,7 +9524,7 @@ window.Farm3D = (() => {
       hero:[-1.76,.02,5.28], table:[3.64,.02,5.98], kite:[3.5,8.26,3.53] },
   };
 
-  function buildFestivalProps(layout, fest) {
+  function buildFestivalProps(layout, fest, modeledCitrus=false) {
     const T = festivalTiles;
     const { addBox: box, rod } = miniatureParts(T);
     const { addFestivalLantern: lamp, festivalKite, addFestivalFlowerPot: pot, pumpkin, rabbit, bell } = festivalParts(T);
@@ -9444,6 +9702,7 @@ window.Farm3D = (() => {
       switch(fest) {
         case 'newyear': bell(0,0); break;
         case 'spring':
+          if (modeledCitrus) break;
           disk(0,.03,0,.34,.5,T.roof,.473);
           disk(0,.41,0,.505,.079,T.brass);
           disk(0,.45,0,.103,.646,T.darkWood);
@@ -9575,9 +9834,40 @@ window.Farm3D = (() => {
   // 仅保留当前节日的增量几何。切换时释放这对 VAO/VBO，底图和 AO 缓存保持原样。
   function syncFestivalBatch() {
     const id=currentSceneId, fest=live.festival;
-    const layout=festivalLayouts3D[id];
+    const railRack=id==='train'&&isCourtyard();
+    const station=id==='space'&&isCourtyard();
+    const monastery=id==='bamboo'&&isCourtyard();
+    const atelier=id==='printshop'&&isCourtyard();
+    const grotto=id==='karst'&&isCourtyard();
+    const cinema=id==='projection'&&isCourtyard();
+    const alpine=id==='weatherstation'&&isCourtyard();
+    const mill=id==='watermill'&&isCourtyard();
+    const polar=id==='aurora'&&isCourtyard();
+    const glade=id==='glowgrove'&&isCourtyard();
+    const loft=id==='clocktower'&&isCourtyard();
+    const gallery=id==='glasshall'&&isCourtyard();
+    const roof=id==='kiteroof'&&isCourtyard();
+    const layout=roof ? {beams:[[-10.338,-4.338,4.05,1.465,4]],hero:[3.41,.018,-2.182],table:[-3.181,.018,2.437],jar:true}
+      : gallery ? {hooks:[-11.53,-4.115,4.115,11.53].map(x=>[x,7.77,-7.22]),
+      hero:[-3.258,.012,-1.481],table:[3.71,.014,1.94],jar:true}
+      : loft ? {beams:[[-7.93,-1.54,9.23,-7.14,3],[.26,10.18,9.2,-7.13,4]],
+      hero:[-5.518,.014,1.021],table:[4.939,.013,2.833],jar:true}
+      : glade ? {hooks:[[-9.21,6.09,-.1],[-6.05,6.04,-.21],[5.65,6.41,.08],[9.19,6.55,-.26]],
+      hero:[-5.69,.015,3.136],table:[4.67,.012,4.38],jar:true,kite:[.54,7.15,-3.41]}
+      : polar ? {beams:[[3.529,6.724,1.687,3.74,3]],hero:[-5.193,.011,4.86],table:[2.732,.008,4.56],jar:true,kite:[1.42,6.19,-6.28]}
+      : mill ? {beams:[[-8.76,-1.74,3.824,-.58,5]],doors:[[-5.25,2.02,-1.053,.923]],
+      hero:[5.627,.008,3.571],table:[-9.225,.007,4.31],jar:true,kite:[4.74,7.937,-3.34]}
+      : alpine ? {beams:[[-9.34,-1.72,3.38,-1.09,5]],doors:[[-5.53,1.65,-1.31,.74]],
+      hero:[-3.64,.014,.284],table:[-2.91,.012,1.027],jar:true,kite:[.079,7.81,-2.87]}
+      : cinema ? {beams:[[-10.53,4.08,9.19,-6.8,6]],hero:[-10.77,.013,-1.6],table:[-10.05,.013,-.3],jar:true}
+      : grotto ? {...festivalLayouts3D.karst,hero:[-6.539,.016,5.496],table:[3.419,.011,5.263],onDesk:false,
+      water:[[-4.018,-.542,.872],[3.441,-.542,.216]],boat:[.52,-.548,.5]}
+      : atelier ? {beams:[[-10.48,-2.44,8.435,-8.365,4]],hero:[-10.24,.012,.961],table:[-8.76,.012,1.1],jar:true}
+      : monastery ? {...festivalLayouts3D.bamboo,beams:[[-9.36,-4.24,4.34,.174,2],[2.82,10.38,4.84,-.107,2]]}
+      : station ? {beams:[[-7.02,7.02,9.58,-7.83,9]],hero:[2.53,.02,.346],table:[-2.214,.02,1.56],jar:true} : railRack ? {...festivalLayouts3D.train,beams:[[-10.47,8.905,7.157,-6.113,6]]} : festivalLayouts3D[id];
     const active=layout && festivalDioramaColors[fest];
-    if (festivalBatch && festivalBatch.id===id && festivalBatch.fest===fest) return;
+    const modeledCitrus = (id==='study'||id==='pond'||id==='train'||id==='space') && fest==='spring' && isCourtyard();
+    if (festivalBatch && festivalBatch.id===id && festivalBatch.fest===fest && festivalBatch.modeledCitrus===modeledCitrus && festivalBatch.railRack===railRack && festivalBatch.station===station && festivalBatch.monastery===monastery && festivalBatch.atelier===atelier && festivalBatch.grotto===grotto && festivalBatch.cinema===cinema && festivalBatch.alpine===alpine && festivalBatch.mill===mill && festivalBatch.polar===polar && festivalBatch.glade===glade && festivalBatch.loft===loft && festivalBatch.gallery===gallery && festivalBatch.roof===roof) return;
     if (festivalBatch) {
       gl.deleteVertexArray(festivalBatch.vao);
       gl.deleteBuffer(festivalBatch.vbo);
@@ -9587,13 +9877,13 @@ window.Farm3D = (() => {
     const sceneBoxes=cuboids, sceneTris=customTris;
     try {
       cuboids=[]; customTris=[];
-      buildFestivalProps(layout,fest);
+      buildFestivalProps(layout,fest,modeledCitrus);
       // 只在这里同步遍历本次小批次，不让临时数组跨帧存活。
       const steps=buildCuboidBatch(true);
       let result=steps.next();
       while (!result.done) result=steps.next();
       const batch=result.value;
-      festivalBatch={ ...batch, id, fest, combinedLights: batch.lights.concat(cuboidBatch.lights) };
+      festivalBatch={ ...batch, id, fest, modeledCitrus, railRack, station, monastery, atelier, grotto, cinema, alpine, mill, polar, glade, loft, gallery, roof, combinedLights: batch.lights.concat(cuboidBatch.lights) };
     } finally {
       cuboids=sceneBoxes;
       customTris=sceneTris;
@@ -9622,10 +9912,26 @@ window.Farm3D = (() => {
     const steps = sceneSetup(id);
     while (!steps.next().done) { /* 已在 3D 中切换场景，保持同步接口 */ }
   }
+  function releaseSceneBatch(entry) {
+    for (const batch of [entry.cuboidBatch,entry.splatBatch]) if (batch) {
+      gl.deleteVertexArray(batch.vao);
+      gl.deleteBuffer(batch.vbo);
+      if (batch.groundAoTex) gl.deleteTexture(batch.groundAoTex);
+    }
+  }
+  function trimSceneBatches() {
+    const keys = Object.keys(sceneCache);
+    const limit = lowMemory || modelStyle ? 1 : 3;
+    for (const key of keys.slice(0,Math.max(0,keys.length-limit))) {
+      if (sceneCache[key].cuboidBatch === cuboidBatch) continue;
+      releaseSceneBatch(sceneCache[key]);
+      delete sceneCache[key];
+    }
+  }
   function* sceneSetup(id) {
     const targetId = SUPPORTED_SCENES.has(id) ? id : 'farm';
     currentSceneId = targetId;
-    prefetchCuboidProg(targetId);
+    if (!modelStyle) prefetchCuboidProg(targetId);
     const cacheKey = currentSceneCacheKey(targetId);
     let entry = sceneCache[cacheKey];
     if (!entry) {
@@ -9633,7 +9939,6 @@ window.Farm3D = (() => {
       yield;
       cuboidBatch = yield* buildCuboidBatch();
       entry = { cuboids, customTris, cuboidBatch, splatBatch: null };
-      sceneCache[cacheKey] = entry;
       splatBatch = null;
     } else {
       cuboids = entry.cuboids;
@@ -9641,36 +9946,44 @@ window.Farm3D = (() => {
       cuboidBatch = entry.cuboidBatch;
       splatBatch = entry.splatBatch;
     }
+    delete sceneCache[cacheKey];
+    sceneCache[cacheKey] = entry;
+    trimSceneBatches();
+    touchModel(currentModel());
     if (renderMode() === 'splat' && !splatBatch) ensureSplatBatch();
     notifyStats();
   }
 
   /* ==================== 动态宠物 3D 挤出切片 + 地面影子缓冲 ==================== */
+  // One unit quad shared by all pets, decor, ground shadows and click rings.
+  // The CPU only writes rectangle endpoints, UV bounds and two attributes.
+  const petInstances=new Float32Array(48*3*12);
+  const shadowInstances=new Float32Array(52*6);
   function buildPetDynamicBuffers() {
-    petVao = gl.createVertexArray();
-    gl.bindVertexArray(petVao);
-    petVbo = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, petVbo);
-    // 每只宠物/小摆件 3 层立体切片 × 6 顶点 × 7 floats (pos3, uv2, shade1, depthBias1)
-    gl.bufferData(gl.ARRAY_BUFFER, 48 * 3 * 6 * 7 * 4, gl.DYNAMIC_DRAW);
-    const B = 4, S = 7 * B;
-    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, S, 0);
-    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 2, gl.FLOAT, false, S, 3 * B);
-    gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 1, gl.FLOAT, false, S, 5 * B);
-    gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 1, gl.FLOAT, false, S, 6 * B);
-    gl.bindVertexArray(null);
-
-    shadowVao = gl.createVertexArray();
-    gl.bindVertexArray(shadowVao);
-    shadowVbo = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, shadowVbo);
-    // 每只影子 6 顶点 × 6 floats (pos3, localUv2, kind1: 0=影子 1=点击波纹)
-    gl.bufferData(gl.ARRAY_BUFFER, 52 * 6 * 6 * 4, gl.DYNAMIC_DRAW);
-    const SS = 6 * B;
-    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, SS, 0);
-    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 2, gl.FLOAT, false, SS, 3 * B);
-    gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 1, gl.FLOAT, false, SS, 5 * B);
-    gl.bindVertexArray(null);
+    const corners=gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER,corners);
+    gl.bufferData(gl.ARRAY_BUFFER,new Uint8Array([0,0,1,0,1,1,0,0,1,1,0,1]),gl.STATIC_DRAW);
+    function batch(data,fields) {
+      const vao=gl.createVertexArray(),vbo=gl.createBuffer();
+      gl.bindVertexArray(vao);
+      gl.bindBuffer(gl.ARRAY_BUFFER,corners);
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0,2,gl.UNSIGNED_BYTE,false,2,0);
+      gl.bindBuffer(gl.ARRAY_BUFFER,vbo);
+      gl.bufferData(gl.ARRAY_BUFFER,data.byteLength,gl.DYNAMIC_DRAW);
+      const stride=fields.reduce((a,b)=>a+b)*4;
+      let offset=0;
+      fields.forEach((size,i)=>{
+        gl.enableVertexAttribArray(i+1);
+        gl.vertexAttribPointer(i+1,size,gl.FLOAT,false,stride,offset);
+        gl.vertexAttribDivisor(i+1,1);
+        offset+=size*4;
+      });
+      gl.bindVertexArray(null);
+      return [vao,vbo];
+    }
+    [petVao,petVbo]=batch(petInstances,[4,4,4]);
+    [shadowVao,shadowVbo]=batch(shadowInstances,[4,2]);
   }
 
   /* 雨滴用实例化面片，雪花和花瓣沿用原来的点精灵。 */
@@ -9743,6 +10056,8 @@ window.Farm3D = (() => {
       throw new Error([vLog, fLog, pLog].filter(Boolean).join('\n'));
     }
     p._checked = true;
+    gl.detachShader(p,p._vs);
+    gl.detachShader(p,p._fs);
     if (p._ownVs && p._vs) { gl.deleteShader(p._vs); p._vs = null; }
     if (p._ownFs && p._fs) { gl.deleteShader(p._fs); p._fs = null; }
     return p;
@@ -9822,7 +10137,7 @@ window.Farm3D = (() => {
     return c;
   }
 
-  vec3 shadeWorld(vec3 albedo, vec3 W, vec3 N, float ao, float tag, vec3 fabricPos) {
+  vec3 shadeWorld(vec3 albedo, vec3 W, vec3 N, float ao, float tag, vec3 fabricPos, float sun) {
     int t = int(tag + 0.5);
     if (t == 6) {
       if (uFireStr < 0.05) return vec3(0.24, 0.12, 0.10);
@@ -9873,7 +10188,7 @@ window.Farm3D = (() => {
     }
     float ndl = max(dot(N, normalize(uSunDir)), 0.0);
     vec3 hemi = mix(uGroundCol, uSkyCol, N.y * 0.5 + 0.5);
-    vec3 col = c * (hemi * ao + uSunCol * ndl * (0.45 + 0.55 * ao));
+    vec3 col = c * (hemi * ao + uSunCol * ndl * (0.45 + 0.55 * ao) * sun);
 
     if (t == 9) col = mix(col, uSkyCol * 1.18, 0.16);
     else if (t == 10) col = mix(col, uSkyCol * 1.12, 0.07);
@@ -9970,9 +10285,41 @@ window.Farm3D = (() => {
     return col;
   }`;
 
+  // A uniform location belongs to one linked program. Cache only locations
+  // with a single writer. Mirrors, other passes and mutable arrays stay direct.
+  function set1i(loc,x) {
+    if(loc && loc.last!==x) { gl.uniform1i(loc,x); loc.last=x; }
+  }
+  function set1f(loc,x) {
+    if(loc && loc.last!==x) { gl.uniform1f(loc,x); loc.last=x; }
+  }
+  function set3fv(loc,v) {
+    if(loc && (loc.x!==v[0] || loc.y!==v[1] || loc.z!==v[2])) {
+      gl.uniform3f(loc,v[0],v[1],v[2]);
+      loc.x=v[0]; loc.y=v[1]; loc.z=v[2];
+    }
+  }
+
   function initShaders() {
-    const cuboidVS = `#version 300 es
-    layout(location=0) in vec3 aPos;
+    const makeSceneVS = (detailed,scene) => `#version 300 es
+    layout(location=0) in vec3 rawPos;
+    uniform bool uOrnament;
+    ${detailed && scene==='desert' ? 'uniform vec4 uCaravan;' : ''}
+    ${detailed && scene==='karst' ? 'uniform vec4 uRiver; uniform vec3 uSurvey;' : ''}
+    ${detailed && scene==='weatherstation' ? 'uniform vec4 uMet;' : ''}
+    ${detailed && scene==='kiteroof' ? 'uniform vec4 uRoof;uniform vec3 uCamera;' : ''}
+    ${detailed && scene==='glasshall' ? 'uniform vec4 uHall,uHallLight;uniform vec3 uCamera;' : ''}
+    ${detailed && scene==='clocktower' ? 'uniform vec4 uLoft;uniform vec3 uCamera;' : ''}
+    ${detailed && scene==='glowgrove' ? 'uniform vec4 uMyco;uniform vec3 uCamera;uniform float uBurst;' : ''}
+    ${detailed && scene==='aurora' ? 'uniform vec4 uBoreal;uniform vec3 uCamera;uniform vec4 uTracks[32];' : ''}
+    ${detailed && scene==='watermill' ? 'uniform vec4 uMill; uniform vec3 uCamera;' : ''}
+    ${detailed && scene==='projection' ? 'uniform vec3 uCamera; uniform vec4 uCinema; uniform vec2 uHouse;' : ''}
+    ${detailed && scene==='printshop' ? 'uniform vec3 uCamera; uniform vec4 uPress;' : ''}
+    ${detailed && scene==='deep' ? 'uniform vec3 uCamera; uniform vec4 uAbyss,uDive; ' : ''}
+    ${detailed && scene==='nightferry' ? 'uniform vec4 uVessel,uHarbor;uniform bool uPondPass;' : ''}
+    ${detailed && scene==='hotspring' ? 'uniform vec4 uBath;' : ''}
+    ${detailed && (scene==='greenhouse'||scene==='desert'||scene==='hotspring') ? 'uniform vec3 uCamera;' : ''}
+    uniform bool uModelSpring;
     layout(location=1) in vec3 aNrm;
     layout(location=2) in vec2 aLocalUv;
     layout(location=3) in vec2 aTile;
@@ -9990,10 +10337,12 @@ window.Farm3D = (() => {
     uniform float uClockHour;
     uniform float uScrollX;
     uniform float uFanOn;
+    uniform float uArmPhase;
     uniform float uClockOn;
 
     out vec3 vWPos;
     out vec3 vFabricPos;
+    ${detailed ? 'flat out vec3 vPaint;' : ''}
     out vec3 vWNrm;
     out vec3 vVNrm;
     out vec2 vLocalUv;
@@ -10006,7 +10355,8 @@ window.Farm3D = (() => {
     vec3 rotY(vec3 p, float a) { float c = cos(a), s = sin(a); return vec3(p.x*c + p.z*s, p.y, -p.x*s + p.z*c); }
 
     void main() {
-      if (int(aTag + 0.5) == 8 && uRainOn < 0.5) {
+      vec3 aPos=${detailed ? 'uOrnament ? rawPos : rawPos/1024.' : 'rawPos'};
+      if ((int(aTag + 0.5) == 8 && uRainOn < 0.5) || (aTag >= 128. && !uModelSpring)) {
         gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
         return;
       }
@@ -10044,6 +10394,9 @@ window.Farm3D = (() => {
         p.y += abs(sin(uTime * 3.2 + aPivot.x * 2.0)) * 0.035;
       } else if (pid == 10) {
         p.x += uTrainX;
+      } else if (pid==34 && aTag==94.) {
+        float t=uTime*.77+aPos.z*2.1;
+        p+=vec3(.26*sin(t),.136*cos(1.5*t),.16*sin(.57*t));
       } else if (pid==32 || pid==33) {
         p.y+=.024*sin(1.77*uTime+aPivot.x);
         p.x+=(pid==33 ? .56 : .063)*sin(.72*uTime+aPivot.z);
@@ -10094,6 +10447,26 @@ window.Farm3D = (() => {
         vec3 d = rotZ(p - aPivot, spin);
         vec3 dn = rotZ(n, spin);
         p = aPivot + rotY(d, yaw); n = rotY(dn, yaw);
+      } else if (pid==35 || pid==36) {
+        // Keep each object rigid across the 56-unit loop. All seam crossings
+        // are beyond the end windows and the terrain continues below them.
+        float offset=uScrollX*(pid==35?1.:.428);
+        p.x+=mod(aPivot.x-offset+28.,56.)-28.-aPivot.x;
+      } else if (pid==37) {
+        float swing=.058*sin(uScrollX*.718+.074*aPivot.x);
+        p=aPivot+rotZ(p-aPivot,swing);
+        n=rotZ(n,swing);
+      } else if(pid==39){
+        float side=sign(aPos.z-2.4);
+        vec2 axle=vec2(.36,2.4+side*5.73);
+        float a=side*uTime*1.9;
+        mat2 spin=mat2(cos(a),sin(a),-sin(a),cos(a));
+        p.yz=axle+spin*(p.yz-axle);
+        n.yz=spin*n.yz;
+      } else if(pid==38){
+        float bend=.219*sin(uArmPhase);
+        p=aPivot+rotZ(p-aPivot,bend);
+        n=rotZ(n,bend);
       } else if (pid == 19) {
         // 列车/飞艇近景外景无缝循环水平滚动（以 aPivot.x 为物体中心刚体平移）
         float baseX = aPivot.x;
@@ -10137,17 +10510,583 @@ window.Farm3D = (() => {
         // Keep the plume broad when viewed from the side.
         p.xz=aPivot.xz+(aPos.x-aPivot.x)*normalize(vec2(uV[0][0],uV[2][0]));
       }
+      vTile = aTile;
+      ${detailed && landscapeMaps.has(scene) ? 'if(!uOrnament && aTile.y==11. && aTag>=110.)p*=16.;' : ''}
+      ${detailed && scene==='karst' ? `
+      if(!uOrnament && aTag>=64.){
+        vec2 view=normalize(vec2(uV[0][2],uV[2][2]));
+        if(aTile.y==8. && dot(view,vec2(aTile.x==0.?-.8:.8,-.6))>.793){
+          gl_Position=vec4(2.,2.,2.,1.);return;
+        }
+        if(aTile.y<8.){
+          float a=(aTile.x+16.*aTile.y)*.09817477;
+          float front=dot(view,vec2(sin(a),-cos(a)));
+          if(front>.223 || (aTile.y>=4. && uV[1][2]>.437 && front>-.57)){
+            gl_Position=vec4(2.,2.,2.,1.);return;
+          }
+        }
+        if(pid>=50 && pid<=52){
+          float j=aPart-50.;
+          float phase=fract(uTime*(.34+.039*j)+j*.37);
+          if(uRiver.y<.01 || phase>.7){gl_Position=vec4(2.,2.,2.,1.);return;}
+          float fall=clamp((phase-.17)/.53,0.,1.);
+          p.y-=fall*fall*(pid==50?6.224:pid==51?6.89:6.278);
+        }else if(pid==53){
+          float a=uSurvey.y*(.88+.35*aLocalUv.y);
+          vec3 hinge=vec3(0.,1.4,4.633);
+          p=hinge+rotZ((p-hinge).yzx,-a).zxy;n=rotZ(n.yzx,-a).zxy;
+        }
+        if(aTag==90.){
+          p.x+=.032*sin(aPos.y*4.87+uTime*3.83+aPos.z*9.15);
+          p.z+=.026*sin(aPos.x*7.15+uTime*4.62+aPos.y*5.32);
+        }
+        if(aTag==93.){
+          vec2 center=vec2(p.x-sign(aLocalUv.x-.5)*(p.x<0.?1.912:p.x>5.?1.957:1.157),p.z);
+          p.xz=center+vec2(view.y,-view.x)*(p.x-center.x);
+        }
+      }` : ''}
+      ${detailed && scene==='kiteroof' ? `
+      if(!uOrnament && aTag>=64.){
+        vec2 view=normalize(vec2(uV[0][2],uV[2][2]));
+        float az=aTile.x*.024543693;
+        // Cut away whole buildings in front of the orbiting camera.
+        if((aTile.y==12. && dot(view,vec2(sin(az),cos(az)))>.59) ||
+           (aTile.y==13. && aTile.x==3. && uCamera.z>6.7 &&
+             (abs(view.x)>.086 || uCamera.y>8.72 || uCamera.z>22.8))){
+          gl_Position=vec4(2.,2.,2.,1.);return;
+        }
+        // Keep a planar tile top. Rounded corner normals otherwise turn
+        // away from the camera at grazing angles and produce dark patches.
+        if(aTag==78. && n.y>.8)n=vec3(0.,1.,0.);
+        if(aTag==96.)p.xz*=2.19;
+        float age=uRoof.x,flight=uRoof.y;
+        if(pid>=50 && pid<=57){
+          int i=(pid-50)%4;
+          vec3 rest=i==0?vec3(-15.068,9.524,-15.273):i==1?vec3(13.458,9.745,-16.42):
+                    i==2?vec3(-5.884,10.805,-19.763):vec3(1.891,1.19,-1.457);
+          if(i<3 && dot(view,normalize(rest.xz+vec2(0.,1.6)))>.72){
+            gl_Position=vec4(2.,2.,2.,1.);return;
+          }
+          float k=i==3?flight:1.,t=age+float(i)*3.58;
+          vec3 anchor=rest+k*(vec3(1.268*sin(t*.642),.466*sin(t*1.03),.632*cos(t*.822))+
+                                 (i==3?vec3(-.411,8.368,-8.923):vec3(0.)));
+          if(pid>=54){
+            float f=aLocalUv.x;
+            if(i==3)anchor.y-=.237*(1.-k);
+            p+=(anchor-rest)*f+vec3(.412*sin(t),-.449-.761*k,.324*k)*f*(1.-f)*4.;
+          }else{
+            float roll=mix(.571,.341*sin(t*.978),k);
+            vec3 d=p-rest;
+            float tail=max(0.,-d.y-(i==3?1.105:1.45));
+            d.x+=tail*.242*sin(3.02*t-tail*2.1)*k;
+            d.z+=tail*(.341*cos(2.52*t-tail)*k+1.-k);
+            d=rotZ(d,roll);
+            p=anchor+d*(i==3?1.+.36*k:1.);
+            if(i==3)p.y=max(.038,p.y-.237*(1.-k));
+            n=rotZ(n,roll);
+          }
+        }else if(pid==60){
+          vec3 center=vec3(-.714,2.032,-.618);
+          p=center+rotZ(p-center,flight*16.336);n=rotZ(n,flight*16.336);
+        }else if(pid==61 || pid==62){
+          float t=uTime*.791+float(pid)*1.9;
+          p.y+=uRoof.w*(max(0.,sin(t)-.843)*1.21+.025*sin(t*3.)*smoothstep(2.36,2.81,p.y));
+        }else if(pid==63){
+          float flap=smoothstep(1.88,2.111,p.z);
+          p.z+=flap*(.096+.224*uRoof.z)*sin(3.06*age+p.x*1.37);
+          p.y+=.048*sin(age*2.07+p.x*1.47+p.z*2.)*(.21+uRoof.z);
+        }else if(pid==64){
+          float f=smoothstep(.61,8.,9.-p.y);
+          p.x+=f*(.063+.126*uRoof.z)*sin(1.657*age+p.y*.831+p.x);
+          p.z+=f*.17*sin(age*2.1+p.y*.71+p.x);
+        }else if(aTag==97.||aTag==98.){
+          p.x+=.027*uRoof.z*sin(p.z*2.+p.y*1.44+age*2.3);
+        }
+      }` : ''}
+      ${detailed && scene==='glasshall' ? `
+      if(uOrnament && uCamera.z< -8.1 && p.z< -6.93){gl_Position=vec4(2.,2.,2.,1.);return;}
+      if(!uOrnament && aTag>=64.){
+        int wall=(aTile.y==13.||aTile.y==12.)?int(aTile.x):7;
+        if(wall==11 && p.z< -5. || aTag==96. && p.z< -5.)wall=0;
+        vec2 view=normalize(vec2(uV[0][2],uV[2][2]));
+        bool above=uCamera.y>9.44;
+        if((wall==0 && (uCamera.z< -8.1||(above && view.y<-.32)))||
+           (wall==1 && (uCamera.x< -12.52||(above && view.x<-.32)))||
+           (wall==2 && (uCamera.z>10.52||(above && view.y>.32)))||
+           (wall==3 && (uCamera.x>12.52||(above && view.x>.32)))||
+           (wall==4 && above) || (pid>=55 && float(pid-55)>=uHallLight.z)){
+          gl_Position=vec4(2.,2.,2.,1.);return;
+        }
+        if(pid==50)p.y-=.065*uHall.w;
+        if(pid==51){
+          if(uHall.y<=.001 || uHall.y>=.999){gl_Position=vec4(2.,2.,2.,1.);return;}
+          vec3 origin=vec3(6.46,2.298-.499*(p.z-2.349),p.z);
+          float a=uHall.y*3.14159;
+          p=origin+rotZ(p-origin,a);
+          p.y+=.139*sin(a)*sin(2.879*abs(aPos.x-6.46));
+          n=rotZ(n,a);
+        }else if(pid==52){
+          vec3 origin=vec3(-9.27,4.219,-7.607);
+          p=origin+rotZ(p-origin,uHall.z);n=rotZ(n,uHall.z);
+        }else if(pid==53){
+          vec3 origin=vec3(8.178,1.952,-8.56);
+          p=origin+rotY(p-origin,-.82*uHall.x);n=rotY(n,-.82*uHall.x);
+        }else if(aTag==95.){
+          p.y+=.31*sin(p.z*7.+uTime*.332);p.x+=.22*sin(p.z+uTime*.156);
+        }else if(aTag==97.){
+          p.x+=.024*sin(19.*p.x+uTime*9.);p.y+=.032*sin(7.*p.x+uTime*11.);
+        }
+      }` : ''}
+      ${detailed && scene==='clocktower' ? `
+      if(uOrnament && uCamera.z< -7.98 && p.z< -6.99){gl_Position=vec4(2.,2.,2.,1.);return;}
+      if(!uOrnament && aTag>=64.){
+        int wall=aTile.y==13.||aTile.y==12.?int(aTile.x):aTag==96.?0:7;
+        vec2 view=normalize(vec2(uV[0][2],uV[2][2]));
+        bool overhead=uCamera.y>9.37;
+        if((wall==0 && (uCamera.z< -7.78||(overhead && view.y<-.3)))||
+           (wall==1 && (uCamera.x< -12.27||(overhead && view.x<-.3)))||
+           (wall==2 && (uCamera.z>9.8||(overhead && view.y>.3)))||
+           (wall==3 && (uCamera.x>12.27||(overhead && view.x>.3)))||
+           (wall==4 && overhead)){
+          gl_Position=vec4(2.,2.,2.,1.);return;
+        }
+        if(pid>=50 && pid<=61){
+          // All rotation centres are exported with the actual bearings, including the small key.
+          float a=0.;
+          if(pid<=54)a=-uLoft.x*(pid==50?1.:pid==51||pid==53?-28./19.:pid==52?28./15.:-28./15.);
+          else if(pid==55)a=.22*sin(uLoft.y);
+          else if(pid==56)a=-mod(uClockHour,12.)*.523598776;
+          else if(pid==57)a=-fract(uClockHour)*6.2831853;
+          else if(pid==58)a=-uLoft.z*.523598776;
+          else if(pid==59)a=-fract(uLoft.z)*6.2831853;
+          else if(pid==60)a=-fract(uLoft.z*60.)*6.2831853;
+          else a=-uLoft.w;
+          vec3 pivot=vec3(aLocalUv,p.z);
+          p=pivot+rotZ(p-pivot,a);n=rotZ(n,a);
+        }else if(aTag==95.){
+          p.x+=.194*cos(.43*uTime+p.z);
+          p.y+=.254*sin(.36*uTime+p.z*7.1);
+        }
+      }` : ''}
+      ${detailed && scene==='glowgrove' ? `
+      if(!uOrnament && aTag>=64.){
+        if(pid==50){
+          float squeeze=sin(3.14159*clamp(uBurst/.68,0.,1.));
+          p.y*=1.-.178*squeeze;
+          p.xz+=(p.xz-vec2(2.244,1.33))*.121*squeeze;
+        }else if(aTag==91.||aTag==92.||aTag==98.||aTag==100.){
+          vec3 anchor=aPivot;
+          float f=dot(anchor,vec3(2.23,1.71,3.81));
+          if(aTag==91.){
+            anchor+=vec3((.19+.2*uMyco.w)*sin(.497*uTime+f),.261*cos(.68*uTime+f),.254*sin(.538*uTime-f));
+          }else if(aTag==98.){
+            float i=round((anchor.x-2.244)/.057),v=(uBurst-i*.018)/2.04;
+            if(v<=0.||v>=1.){gl_Position=vec4(2.,2.,2.,1.);return;}
+            anchor=vec3(2.244,2.04,1.33)+vec3(cos(i*2.4)*1.62,2.4+.63*cos(i),sin(i*2.4)*1.62)*v;
+          }
+          p=anchor+transpose(mat3(uV))*vec3((p-aPivot).xy,0.);
+        }else if(aTag==93.){
+          float t=fract(uTime*.43);
+          if(t>.51||uMyco.y<.02){gl_Position=vec4(2.,2.,2.,1.);return;}
+          p.y-=6.19*t*t;
+        }else if(aTag>=80.&&aTag<=85.){
+          float k=aTile.x+16.*aTile.y;
+          if(k!=255. && k!=224.){
+            float a=k*.024543693;
+            if(dot(normalize(uCamera.xz-vec2(0.,-1.6)),vec2(sin(a),cos(a)))>.625){
+              gl_Position=vec4(2.,2.,2.,1.);return;
+            }
+          }
+        }else if(aTag==78.)p.xz*=1.+1.8*smoothstep(26.,29.,max(abs(p.x),abs(p.z)));
+      }` : ''}
+      ${detailed && scene==='aurora' ? `
+      if(!uOrnament && aTag>=64.){
+        if(aTag==87.){
+          vec4 tr=uTracks[pid-60];
+          if(tr.w<=0.){gl_Position=vec4(2.,2.,2.,1.);return;}
+          p=vec3(tr.x+p.x,tr.z,tr.y+p.y+1.);
+          n=vec3(0.,1.,0.);
+        }else if(pid==50||pid==51){
+          vec3 pivot=vec3(pid==50?-4.23:-3.673,2.371,3.136);
+          float theta=(sin(uTime*6.3)*uBoreal.y+.042*uBoreal.x*sin(uTime*1.81))*(pid==50?.21:-.16);
+          p=pivot+rotZ(p-pivot,theta);n=rotZ(n,theta);
+        }else if(aTag==72.||aTag==74.||aTag==96.){
+          float az=(aTile.x+aTile.y*16.)*.024543693;
+          if(dot(normalize(uCamera.xz-vec2(0.,-1.6)),vec2(sin(az),cos(az)))>.625){
+            gl_Position=vec4(2.,2.,2.,1.);return;
+          }
+        }else if(aTag>=88.&&aTag<=90.)p.xz*=1.42+(aTag-88.)*.33;
+        else if(aTag==78.)p.xz*=1.+1.49*smoothstep(27.,30.,max(abs(p.x),abs(p.z)));
+      }` : ''}
+      ${detailed && scene==='watermill' ? `
+      if(!uOrnament && aTag>=64.){
+        if(pid==50){
+          vec3 axle=vec3(1.12,2.03,-1.35);
+          p=axle+rotZ(p-axle,-uMill.x);n=rotZ(n,-uMill.x);
+        }else if(pid==52){
+          vec3 axle=vec3(4.909,1.657,2.455);
+          p=axle+rotZ(p-axle,uMill.z*7.34);n=rotZ(n,uMill.z*7.34);
+        }else if(pid==51)p.y+=uMill.z*.846;
+        else if(aTag==71.||aTag==72.||aTag==74.||aTag==86.||aTag==87.||aTag==96.){
+          // Cut away only complete trees on the camera side, leaving branches fixed in world space.
+          float az=(aTile.x+aTile.y*16.)*.024543693;
+          vec2 dir=normalize(uCamera.xz-vec2(0.,-1.6));
+          vec2 axis=vec2(sin(az),cos(az));
+          float facing=dot(dir,axis);
+          if(facing>.625){gl_Position=vec4(2.,2.,2.,1.);return;}
+        }else if(aTag>=93. && aTag<=95.){
+          p.xz*=1.32+(aTag-93.)*.24;
+        }else if(aTag==78.||aTag==76.){
+          p.x*=1.+2.6*smoothstep(28.,31.,abs(p.x));
+          p.z*=1.+2.6*smoothstep(25.,30.,abs(p.z));
+        }else if(aTag==91.){
+          float seed=fract(aPivot.x*17.37);
+          float t=fract(uMill.y*1.63+seed);
+          p.x-=t*.89;p.y+=3.86*t*(1.-t)*(.176+.462*seed)*uMill.w;
+          p.z+=t*(seed-.5)*1.53;
+        }else if(aTag==92.){
+          float y=p.y+1.51*(aLocalUv.y-.5);
+          float age=fract((y-8.696)/2.94+uTime*.226);
+          p.y+=8.648-y+age*3.47;
+          p.x+=age*(1.36+.381*sin(3.2*age+uTime));
+        }
+      }` : ''}
+      ${detailed && scene==='weatherstation' ? `
+      if(!uOrnament && aTag>=64.){
+        if(pid==50){
+          vec3 pivot=vec3(7.127,8.92,-4.271);
+          p=pivot+rotY(p-pivot,uMet.x);n=rotY(n,uMet.x);
+        }else if(pid>=51 && pid<=53){
+          vec3 pivot=pid==51?vec3(8.5,8.471,-4.271):vec3(1.039,6.36,-3.71);
+          float wind=uMet.y, phase=uTime*(1.79+wind*1.54);
+          float yaw=(.107*sin(.44*uTime)+.069*cos(.87*uTime))*wind;
+          if(pid==53){
+            float t=clamp((p.x-1.559)/3.12,0.,1.);
+            float sag=(1.-wind)*t;
+            float wave=phase-t*6.4;
+            p.x-=sag*t*1.659;
+            p.y-=t*t*(2.71-2.36*wind);
+            p.y+=wind*t*(.163*sin(wave)+.071*cos(wave*1.71));
+            p.z+=wind*t*.265*cos(wave*.79);
+            n=rotZ(n,-sag*1.28+.202*wind*cos(wave));
+          }
+          p=pivot+rotY(p-pivot,yaw);n=rotY(n,yaw);
+        }
+      }` : ''}
+      ${detailed && scene==='projection' ? `
+      if(!uOrnament && aTag>=64.){
+        if(aTile.y==13.){
+          int wall=int(aTile.x);
+          vec2 view=normalize(vec2(uV[0][2],uV[2][2]));
+          bool overhead=uCamera.y>9.33;
+          if((wall==0 && (uCamera.z< -8.33 || (overhead && view.y<-.3)))||
+             (wall==1 && (uCamera.x< -12.99 || (overhead && view.x<-.3)))||
+             (wall==2 && (uCamera.z>10.48 || (overhead && view.y>.3)))||
+             (wall==3 && (uCamera.x>12.99 || (overhead && view.x>.3)))||
+             (wall==4 && overhead)){
+            gl_Position=vec4(2.,2.,2.,1.);return;
+          }
+        }
+        if(aTag==78.)p.xz*=2.5;
+        if(pid==50||pid==51){
+          // Same optical frame and reel bearings as scenery/projection.py.
+          vec3 origin=vec3(2.1,3.67,3.),axis=normalize(vec3(-3.2,4.88,-8.)-origin);
+          vec3 side=normalize(cross(axis,vec3(0.,1.,0.)));
+          mat3 basis=mat3(axis,cross(side,axis),side);
+          vec3 pivot=origin+basis*(pid==50?vec3(-1.32,1.894,-.06):vec3(-3.602,1.81,-.06));
+          float angle=uCinema.x*(pid==50?-1.31:1.98);
+          p=pivot+basis*rotZ(transpose(basis)*(p-pivot),angle);
+          n=basis*rotZ(transpose(basis)*n,angle);
+        }else if(pid==52){
+          vec3 pivot=vec3(8.23,8.01,-8.68);
+          p=pivot+rotZ(p-pivot,uHouse.y);n=rotZ(n,uHouse.y);
+        }
+      }` : ''}
+      ${detailed && scene==='printshop' ? `
+      if(uOrnament && uCamera.z< -8.5 && p.z< -6.5 && p.y>5.){
+        gl_Position=vec4(2.,2.,2.,1.);return;
+      }
+      if(!uOrnament && aTag>=64.){
+        if(aTile.y==11.)p*=16.;
+        if(aTile.y==13.||aTile.y==11.){
+          int wall=int(aTile.x);
+          vec2 view=normalize(vec2(uV[0][2],uV[2][2]));
+          bool overhead=uCamera.y>9.08;
+          if((wall==0 && (uCamera.z< -8.5 || (overhead && view.y<-.3)))||
+             (wall==1 && (uCamera.x< -13.35 || (overhead && view.x<-.3)))||
+             (wall==2 && (uCamera.z>10.85 || (overhead && view.y>.3)))||
+             (wall==3 && (uCamera.x>13.35 || (overhead && view.x>.3)))||
+             (wall==4 && overhead)){
+            gl_Position=vec4(2.,2.,2.,1.);return;
+          }
+        }
+        if(aTag==78.){
+          if(uCamera.z>10.85 && p.z>10.)p.z+=42.;
+          if(uCamera.z< -8.5 && p.z< -8.)p.z-=42.;
+          if(uCamera.x>13.35 && p.x>13.)p.x+=42.;
+          if(uCamera.x< -13.35 && p.x< -13.)p.x-=42.;
+        }
+        if(pid>=50 && pid<=53){
+          vec3 pivot=pid==50?vec3(7.569,2.656,-.851):vec3(.09,pid==53?5.83:6.82,-8.1);
+          float a=pid==50?-uPress.x:pid==51?-uClockHour*.52359878:pid==52?-fract(uClockHour)*6.2831853:.22*sin(uPress.y);
+          p=pivot+rotZ(p-pivot,a);n=rotZ(n,a);
+        }else if(pid>=54 && pid<=58){
+          float wav=sin(1.43*uTime+aPart*1.676+p.x*.724);
+          p.z+=aLocalUv.y*aLocalUv.y*.22*wav;
+          n.y+=aLocalUv.y*.19*wav;
+        }else if(pid==59){
+          p.x-=1.347*uPress.w;p.z-=.15*uPress.w;
+          p.y+=sin(3.14159*uPress.w)*.576+.222*uPress.w;
+        }else if(pid==60){
+          p.y-=.491*uPress.z;
+        }
+      }` : ''}
+      ${detailed && scene==='deep' ? `
+      if(!uOrnament && aTag>=64.){
+        vec2 view=normalize(vec2(uV[0][2],uV[2][2]));
+        float t=uAbyss.x;
+        if(aTile.y<8.){
+          float a=(aTile.x+16.*aTile.y)*.09817477;
+          float nearSide=dot(view,vec2(sin(a),-cos(a)));
+          // Remove entire near-side bays, never single faces of the ironwork.
+          bool roof=aTile.y>=4.;
+          if(roof ? uV[1][2]>.324 : nearSide>.159){
+            gl_Position=vec4(2.,2.,2.,1.);return;
+          }
+        }
+        if(pid==60||pid==61){
+          vec3 pivot=pid==60?vec3(-9.873,1.421,-2.374):vec3(1.113*round(p.x/1.113),9.613,-10.841);
+          float angle=pid==60?uDive.x:uDive.y;
+          p=pivot+rotZ(p-pivot,angle);n=rotZ(n,angle);
+        }else if(pid==62){
+          if(uDive.z<0.||uDive.z>=11.5){gl_Position=vec4(2.,2.,2.,1.);return;}
+          float f=uDive.z/11.5;
+          p+=vec3(mix(-25.,25.,f),6.34-.912*sin(f*3.14159)-.331*sin(f*12.566),-14.47);
+        }else if(pid>=70 && pid<80){
+          float speed=pid>=76?.095:.049+.009*mod(aPart,3.);
+          float a=t*speed*(mod(aPart,2.)<.5?-1.:1.);
+          float phase=t*4.36+p.y*.43+p.x*.42+p.z*.241;
+          float tail=smoothstep(-.12,.631,-aLocalUv.x);
+          p.xz+=normalize(p.xz)*(.159*tail*sin(phase+aLocalUv.x*4.)+.057*sin(phase));
+          p.y+=.225*sin(.937*t+p.x*.219)+.082*cos(.797*t+p.z);
+          p=rotY(p,a);n=rotY(n,a);
+        }else if(pid==80||pid==81){
+          float a=t*(pid==80?.053:.046);
+          float wing=aLocalUv.y;
+          float phase=t*1.452-abs(wing)*.721+.291*aLocalUv.x+.423;
+          p.y+=.261*sin(t*.93)+wing*.547+.107*wing*wing*sin(phase);
+          p.xz*=1.+.004*wing*wing*cos(phase);
+          n.z-=n.y*(.546+.185*wing*sin(phase));
+          p=rotY(p,a);n=rotY(n,a);
+        }else if(pid>=90 && pid<100){
+          float phase=t*1.74+1.872*(aPart-90.);
+          float h=aLocalUv.y;
+          float wave=.5+.5*sin(phase);
+          p.y+=.533*sin(.698*t+aPart*1.6)+.094*wave+h*.092*wave;
+          p.x+=.127*aLocalUv.x*sin(phase)+.112*min(0.,h)*sin(phase+h*3.7);
+          p=rotY(p,.045*sin(phase*.341));
+        }else if(pid>=100){
+          float k=aPart-100.;
+          if(pid>=105 && uAbyss.z<.5){gl_Position=vec4(2.,2.,2.,1.);return;}
+          float rate=pid>=105?.869+k*.089:.065+.039*k;
+          p.y+=mod(aPivot.y+1.+t*rate,12.)-1.-aPivot.y;
+          if(pid<105)p.xz=aPivot.xz+vec2(view.y,-view.x)*(p.x-aPivot.x);
+          p.x+=.186*sin(t*1.16+p.y*1.19+k);
+          p.z+=.127*sin(.923*t+p.y*.775+k);
+        }
+        // Rotate the blades in their local housing before lifting the cutaway roof.
+        if(aTile.y>=4. && aTile.y<8.)p.y+=max(0.,dot(p.xz,view))*.32;
+        if(aTag==78. && length(p.xz)>21.)p.xz*=2.5;
+      }` : ''}
+      ${detailed && scene==='nightferry' ? `
+      if(!uOrnament && aTag>=64.){
+        if(aTile.y==11.)p*=16.;
+        if(aTag==76.){
+          if(uPondPass){gl_Position=vec4(2.,2.,2.,1.);return;}
+          float phase=uTime*uHarbor.x;
+          float fade=1.-smoothstep(10.,30.,max(abs(p.x),abs(p.z)));
+          p.y=-.376+fade*(.022*sin(dot(p.xz,vec2(.81,1.04))+1.19*phase)
+                       +.012*sin(dot(p.xz,vec2(-.67,1.63))-1.84*phase));
+        }
+        if(aTag==89. || (aTag==78. && p.z>26.)){
+          float f=(p.z-16.92)/10.38;
+          p.z=16.92+17.23*f;p.y+=.754*f;
+        }
+        float t=uTime*uHarbor.x;
+        float bob=.039*sin(1.63*t)+.016*sin(2.33*t);
+        if(pid==50){
+          if(uVessel.w<0.){gl_Position=vec4(2.,2.,2.,1.);return;}
+          if(aTag==88.)p.z+=(p.x+1.8)*(.128*sin(t*3.2-p.x*7.)+.054*sin(6.2*t-p.y*9.));
+          float roll=.007*sin(t*1.21);
+          p=rotZ(p,roll);n=rotZ(n,roll);
+          p+=vec3(uVessel.x,bob,uVessel.y);
+        }else if(pid==51){
+          float roll=.063*sin(2.16*t);
+          p=rotZ(p,roll)+vec3(-1.55,.075*sin(1.9*t),-3.373);n=rotZ(n,roll);
+        }else if(pid==52){
+          float a=mix(.531,bob/3.,max(0.,uVessel.w));
+          mat2 tilt=mat2(cos(a),sin(a),-sin(a),cos(a));
+          p.yz=tilt*(p.yz-vec2(.15,-1.267))+vec2(.15,-1.267);
+          n.yz=tilt*n.yz;
+        }
+      }` : ''}
+      ${detailed && scene==='hotspring' ? `
+      if(!uOrnament && aTag>=64.){
+        if(pid>=100){
+          float angle=(aPart-100.)*.024543693;
+          vec2 view=normalize(vec2(uV[0][2],uV[2][2]));
+          vec2 radial=vec2(sin(angle),cos(angle));
+          float facing=dot(view,radial);
+          vec2 right=vec2(view.y,-view.x);
+          float edge=max(0.,facing-.534);
+          // Ease entire trees past the lens before culling them on orbit.
+          p.xz+=right*sign(dot(right,radial))*edge*edge*328.;
+          if(facing>.795){
+            gl_Position=vec4(2.,2.,2.,1.);
+            return;
+          }
+        }
+        if(aTag==84.){
+          p.z+=aLocalUv.y*aLocalUv.y*(.076+.106*sin(2.03*uTime+3.77*p.x));
+        }else if(aTag==92.||aTag==93.){
+          if(uBath.x<.5){
+            gl_Position=vec4(2.,2.,2.,1.);
+            return;
+          }
+          if(aTag==92.){
+            p.z+=.014*sin(aLocalUv.x*37.-11.*uTime)*aLocalUv.x;
+          }else{
+            float phase=fract(uTime*1.86+aLocalUv.x);
+            p.y+=.966*phase*(1.-phase);
+            p.xz+=vec2(.119,.044)*phase;
+          }
+        }else if(aTag==94.){
+          p.xz=aPivot.xz+(aPos.x-aPivot.x)*normalize(vec2(uV[0][0],uV[2][0]));
+        }else if(pid==42){
+          vec3 pivot=vec3(-.768,.032,1.27);
+          float roll=.027*sin(1.628*uTime);
+          float yaw=.123*sin(.419*uTime);
+          p=pivot+rotY(rotZ(p-pivot,roll),yaw);
+          n=rotY(rotZ(n,roll),yaw);
+          p+=vec3(.397*sin(.317*uTime),.017*sin(1.36*uTime),.263*cos(.417*uTime));
+        }else if(aTag==97.){
+          p.xz+=vec2(.137*cos(.291*uTime+aLocalUv.x),.126*sin(.376*uTime));
+        }
+      }` : ''}
+      ${detailed && scene==='desert' ? `
+      if(!uOrnament && aTag>=64.){
+        float time=max(0.,uCaravan.x);
+        float gust=uCaravan.x<0. ? 0. : .76+.24*sin(time*1.47);
+        if(aTag>=88.&&aTag<=90.){
+          float u=clamp((p.x+10.29)/10.74,0.,1.);
+          float v=clamp((p.z+3.236)/6.342,0.,1.);
+          float lip=aTag==89.?aLocalUv.y:(aTag==90.?1.:0.);
+          float wave=sin(14.4*u+v*3.8-time*4.14)+.34*sin(31.*u-7.6*time+v*4.);
+          // Pin the four supports. The valance shares the exact seam motion
+          // of the main sail and its tassels share the lower hem motion.
+          float weight=sin(3.141593*u)*(.35+.65*v)*gust*uCaravan.y;
+          p.y+=wave*weight*.227;
+          p.z+=weight*(.122*wave+.249*lip*sin(17.*u-5.38*time));
+          p.x+=weight*lip*.157*(1.+.39*wave);
+          n=normalize(n+vec3(-.31*cos(14.4*u+v*3.8-time*4.14),0.,-.12*wave)*weight);
+        }else if(aTag==91.){
+          float wave=sin(time*2.18-p.x*.7+p.z*.32);
+          p.x+=aLocalUv.x*aLocalUv.x*gust*(.31+wave*.19);
+          p.y+=aLocalUv.x*gust*(.129*wave+.047*sin(time*5.6+p.z*2.));
+        }else if(aTag==92.){
+          vec3 pin=vec3(-.543,3.021,3.106);
+          float swing=uCaravan.z*gust*(.151+.21*sin(4.36*time));
+          p=pin+rotZ(p-pin,swing); n=rotZ(n,swing);
+        }else if(aTag==93.||aTag==94.){
+          float x=mod(8.6+3.52*time-.491*sin(1.47*time),43.)-18.;
+          float z=5.447+3.11*smoothstep(-.51,4.33,x)+.208*sin(x*1.15);
+          float hop=.266*abs(sin(1.88*x))*gust;
+          float scale=1.-smoothstep(13.82,17.67,abs(x));
+          if(uCaravan.x<0.||scale<.001){
+            gl_Position=vec4(2.,2.,2.,1.);
+            return;
+          }
+          if(aTag==93.){
+            float spin=-x/.512;
+            p=rotZ(rotY(p,.44*sin(x*.83)),spin)*scale;
+            n=rotZ(rotY(n,.44*sin(x*.83)),spin);
+            p+=vec3(x,(.503+hop)*scale,z);
+          }else{
+            p=vec3(x,.014,z)+p*scale*(.83+hop);
+          }
+        }else if(aTag==95.){
+          float phase=fract(uTime/3.3);
+          if(uCaravan.w<.5||phase<.45||phase>.74){
+            gl_Position=vec4(2.,2.,2.,1.);
+            return;
+          }
+          p.y-=.58*pow((phase-.45)/.29,2.);
+        }
+      }` : ''}
+      ${detailed && scene==='greenhouse' ? `
+      if(!uOrnament && aTag>=64.){
+        // Open just the glass and frame on the camera side. The opposite
+        // gable and both roof pitches remain visible from the aisle.
+        float bay=aTile.x;
+        bool cut=(bay==1. && uCamera.x< -11.41)||(bay==2. && uCamera.x>11.41)
+              ||(bay==3. && uCamera.z< -9.85)||(bay==4. && uCamera.z>10.65);
+        if(bay==5.||bay==6.){
+          float slope=(bay==5.?-1.:1.)*.33189655;
+          cut=uCamera.y+slope*uCamera.x>10.48;
+        }
+        if(cut){
+          gl_Position=vec4(2.,2.,2.,1.);
+          return;
+        }
+        if(pid==40){
+          float spin=-uTime*4.2*uFanOn;
+          p=aPivot+rotZ(aPos-aPivot,spin);
+          n=rotZ(aNrm,spin);
+        }
+      }` : ''}
+      ${scene==='bamboo' ? `
+      // Continue the forest floor beyond the near edge at wide orthographic angles.
+      if(aTag==84.)p.xz*=2.7;
+      if(aTag==78.||aTag==79.||aTag==82.||aTag==91.){
+        // Open only the camera side of the grove. All vertices of a plant
+        // carry the same azimuth so a twig cannot survive without its culm.
+        float az=(aTile.x+aTile.y*16.)*.024543693;
+        vec2 view=vec2(uV[0][2],uV[2][2]);
+        float alignment=dot(view,vec2(sin(az),cos(az)))/max(.31,length(view));
+        // Ease complete foreground plants past the frame edge. Screen-door
+        // fading across the trunk leaves conspicuous flecks at rest.
+        if(alignment>=.729){
+          gl_Position=vec4(2.,2.,2.,1.);
+          return;
+        }
+        vec2 right=normalize(vec2(view.y,-view.x));
+        float side=sign(dot(right,vec2(sin(az),cos(az))));
+        float edge=max(0.,alignment-.48);
+        p.xz+=right*side*(edge*edge*352.);
+        // Use the same continuous displacement on culms, branches and foliage.
+        p.x+=.108*sin(uTime*.726+p.x*.245+p.z*.314)*smoothstep(2.3,13.,p.y);
+      }` : ''}
       vec4 vp = uV * vec4(p, 1.0);
       vWPos = p;
       vFabricPos = aPos;
+      ${detailed ? `vPaint=aPivot;
+      if(pid==35||pid==36)vPaint=vec3(floor(aPivot.y/32.)/31.,mod(aPivot.y,32.)/31.,aPivot.z);` : ''}
+      ${detailed && scene==='aurora' ? 'if(!uOrnament && aTag==87.)vPaint.x=uTracks[pid-60].w;' : ''}
       vWNrm = normalize(n);
       vVNrm = normalize(mat3(uV) * n);
       vLocalUv = aLocalUv;
-      vTile = aTile;
       vTag = aTag;
       vViewZ = -vp.z;
       vAO = aAO;
       gl_Position = uVP * vec4(p, 1.0);
+      ${detailed && landscapeMaps.has(scene) ? `
+      if(!uOrnament && aTile.y==11. && aTag==119.)gl_Position=vec4((aLocalUv-.5)*vec2(2.,-2.),.99999,1.);` : ''}
+      ${detailed && (scene==='watermill'||scene==='aurora'||scene==='glowgrove'||scene==='clocktower'||scene==='glasshall'||scene==='kiteroof'||scene==='nightferry') ? `
+      if(!uOrnament && aTag==79.)gl_Position=vec4((aLocalUv-.5)*vec2(2.,-2.),.99999,1.);` : ''}
+      ${detailed && scene==='karst' ? `
+      if(!uOrnament && aTag==94.)gl_Position=vec4((aLocalUv-.5)*vec2(2.,-2.),.99999,1.);` : ''}
+      ${detailed && (scene==='printshop'||scene==='projection') ? `
+      if(!uOrnament && aTag==101.)gl_Position=vec4((aLocalUv-.5)*vec2(2.,-2.),.99999,1.);` : ''}
     }`;
 
     const FS_HELPER_BY_SCENE = {
@@ -11225,7 +12164,7 @@ window.Farm3D = (() => {
     const NO_GEN_W17 = new Set(['sea', 'garden', 'pond', 'bamboo', 'desert', 'nightferry', 'hotspring', 'deep', 'karst', 'glowgrove']);
     const NO_GEN_W18 = new Set(['garden', 'pond', 'watermill']);
 
-    function buildCuboidFSForScene(sid) {
+    function buildCuboidFSForScene(sid, detailed=false, materialOnly=false) {
       const k = (FS_HELPER_BY_SCENE[sid] || FS_PRE_BY_SCENE[sid] || FS_ALBEDO_BY_SCENE[sid] || FS_POST_BY_SCENE[sid]) ? sid : 'default';
       const wParts = [];
       if (!NO_GEN_W16.has(k)) {
@@ -11252,7 +12191,7 @@ window.Farm3D = (() => {
         albedo = mix(albedo, vec3(0.86, 0.96, 1.0), laneBand * dash * 0.45);
       }`);
       }
-      return `#version 300 es
+      const source = `#version 300 es
     precision highp float;
     precision highp int;
     in vec3 vWPos;
@@ -11274,11 +12213,179 @@ window.Farm3D = (() => {
     layout(location=0) out vec4 outColor;
     layout(location=1) out vec4 outMeta;
     ${FS_HELPER_BY_SCENE[k] || ''}
+    ${detailed ? dioramaSurfaceGLSL + setSurfaceGLSL : ''}
+    ${detailed && sid==='study' ? studySurfaceGLSL : ''}
+    ${detailed && sid==='pond' ? pondSurfaceGLSL : ''}
+    ${detailed && sid==='train' ? trainSurfaceGLSL : ''}
+    ${detailed && sid==='laundry' ? laundrySurfaceGLSL : ''}
+    ${detailed && landscapeMaps.has(sid) ? landscapeGLSL : ''}
+    ${detailed && sid==='karst' ? grottoSurfaceGLSL : ''}
+    ${detailed && sid==='kiteroof' ? kiteRoofGLSL : ''}
+    ${detailed && sid==='glasshall' ? glassHallGLSL : ''}
+    ${detailed && sid==='clocktower' ? clockLoftGLSL : ''}
+    ${detailed && sid==='glowgrove' ? giantGroveGLSL : ''}
+    ${detailed && sid==='aurora' ? auroraLakeGLSL : ''}
+    ${detailed && sid==='watermill' ? millSurfaceGLSL : ''}
+    ${detailed && sid==='weatherstation' ? alpineSurfaceGLSL : ''}
+    ${detailed && sid==='projection' ? cinemaSurfaceGLSL : ''}
+    ${detailed && (sid==='printshop'||sid==='nightferry') ? waterfrontGLSL : ''}
+    ${detailed && sid==='printshop' ? letterpressSurfaceGLSL : ''}
+    ${detailed && sid==='deep' ? abyssSurfaceGLSL : ''}
+    ${detailed && sid==='nightferry' ? wharfSurfaceGLSL : ''}
+    ${detailed && sid==='hotspring' ? onsenSurfaceGLSL : ''}
+    ${detailed && sid==='desert' ? desertSurfaceGLSL : ''}
+    ${detailed && sid==='greenhouse' ? greenhouseSurfaceGLSL : ''}
+    ${detailed && sid==='bamboo' ? monasterySurfaceGLSL : ''}
+    ${sid==='space' ? (detailed ? stationSurfaceGLSL : pixelOrbitGLSL) : ''}
 
     void main() {
       int tId = int(vTag + 0.5);
       if ((tId == 13 || tId == 19) && abs(vWPos.x) > 12.92) discard;
       vec3 N = normalize(vWNrm);
+      ${detailed && sid==='karst' ? `
+      if(tId>=64){
+        if(uPondPass && (tId==76 || tId==83 || tId>=90 && tId<=94 || vWPos.y<-.56))discard;
+        outColor=grotto(tId,N);
+        outMeta=vec4(normalize(vVNrm)*.5+.5,clamp(vViewZ/86.,0.,1.));
+        return;
+      }` : ''}
+      ${detailed && sid==='weatherstation' ? `
+      if(tId>=64){
+        outColor=vec4(alpineSurface(tId,N)*uBright,1.);
+        outMeta=tId==79?vec4(.5,.5,1.,1.):vec4(normalize(vVNrm)*.5+.5,clamp(vViewZ/86.,0.,1.));
+        return;
+      }` : ''}
+      ${detailed && sid==='kiteroof' ? `
+      if(tId>=64){
+        outColor=kiteRoof(tId,N);
+        outColor.rgb*=uBright;
+        outMeta=tId==79?vec4(.5,.5,1.,1.):vec4(normalize(vVNrm)*.5+.5,clamp(vViewZ/86.,0.,1.));
+        return;
+      }` : ''}
+      ${detailed && sid==='glasshall' ? `
+      if(tId>=64){
+        outColor=glassGallery(tId,N);
+        outColor.rgb*=uBright;
+        outMeta=tId==79?vec4(.5,.5,1.,1.):vec4(normalize(vVNrm)*.5+.5,clamp(vViewZ/86.,0.,1.));
+        return;
+      }` : ''}
+      ${detailed && sid==='clocktower' ? `
+      if(tId>=64){
+        outColor=clockLoft(tId,N);
+        outColor.rgb*=uBright;
+        outMeta=tId==79?vec4(.5,.5,1.,1.):vec4(normalize(vVNrm)*.5+.5,clamp(vViewZ/86.,0.,1.));
+        return;
+      }` : ''}
+      ${detailed && sid==='glowgrove' ? `
+      if(tId>=64){
+        outColor=giantGrove(tId,N);
+        outColor.rgb*=uBright;
+        outMeta=tId==79?vec4(.5,.5,1.,1.):vec4(normalize(vVNrm)*.5+.5,clamp(vViewZ/86.,0.,1.));
+        return;
+      }` : ''}
+      ${detailed && sid==='aurora' ? `
+      if(tId>=64){
+        if(uPondPass && (tId==79||tId==76||tId==91||tId==92||vWPos.y<-.154))discard;
+        outColor=polarSurface(tId,N);
+        if(!uPondPass)outColor.rgb*=uBright;
+        outMeta=tId==79?vec4(.5,.5,1.,1.):vec4(normalize(vVNrm)*.5+.5,clamp(vViewZ/86.,0.,1.));
+        return;
+      }` : ''}
+      ${detailed && sid==='watermill' ? `
+      if(tId>=64){
+        if(uPondPass && (tId==79||tId==76||vWPos.y<-.46))discard;
+        outColor=millSurface(tId,N);
+        if(!uPondPass)outColor.rgb*=uBright;
+        outMeta=tId==79?vec4(.5,.5,1.,1.):vec4(normalize(vVNrm)*.5+.5,clamp(vViewZ/86.,0.,1.));
+        return;
+      }` : ''}
+      ${detailed && sid==='projection' ? `
+      if(tId>=64){
+        outColor=cinemaSurface(tId,N);
+        outMeta=vec4(normalize(vVNrm)*.5+.5,clamp(vViewZ/86.,0.,1.));
+        return;
+      }` : ''}
+      ${detailed && sid==='printshop' ? `
+      if(tId>=64){
+        outColor=letterpress(tId,N);
+        outMeta=vec4(normalize(vVNrm)*.5+.5,clamp(vViewZ/86.,0.,1.));
+        return;
+      }` : ''}
+      ${detailed && sid==='deep' ? `
+      if(tId>=64){
+        outColor=abyss(tId,N);
+        outMeta=vec4(normalize(vVNrm)*.5+.5,clamp(vViewZ/86.,0.,1.));
+        return;
+      }` : ''}
+      ${detailed && sid==='nightferry' ? `
+      if(tId>=64){
+        outColor=wharf(tId,N);
+        outMeta=vec4(normalize(vVNrm)*.5+.5,clamp(vViewZ/86.,0.,1.));
+        return;
+      }` : ''}
+      ${detailed && sid==='hotspring' ? `
+      if(tId>=64){
+        outColor=onsen(tId,N);
+        outMeta=vec4(normalize(vVNrm)*.5+.5,clamp(vViewZ/86.,0.,1.));
+        return;
+      }` : ''}
+      ${detailed && sid==='desert' ? `
+      if(tId>=64){
+        outColor=caravan(tId,N);
+        outMeta=vec4(normalize(vVNrm)*.5+.5,clamp(vViewZ/86.,0.,1.));
+        return;
+      }` : ''}
+      ${detailed && sid==='greenhouse' ? `
+      if(tId>=64){
+        outColor=orangery(tId,N);
+        outMeta=vec4(normalize(vVNrm)*.5+.5,clamp(vViewZ/86.,0.,1.));
+        return;
+      }` : ''}
+      ${detailed && sid==='bamboo' ? `
+      if(tId>=64){
+        if(uPondPass && (tId==76||tId==90||vWPos.y<.061))discard;
+        outColor=monastery(tId,N);
+        outMeta=vec4(normalize(vVNrm)*.5+.5,clamp(vViewZ/86.,0.,1.));
+        return;
+      }` : ''}
+      ${detailed && sid==='laundry' ? `
+      if(tId>=64) {
+        outColor=tId>=93 && tId<=95 ? washGlass(tId,N) : vec4(coinWash(tId,N),1.);
+        outMeta=vec4(normalize(vVNrm)*.5+.5,clamp(vViewZ/86.,0.,1.));
+        return;
+      }` : ''}
+      ${detailed && sid==='study' ? `
+      if(tId>=64) {
+        outColor=vec4(readingRoom(tId,N),1.);
+        outMeta=vec4(normalize(vVNrm)*.5+.5,clamp(vViewZ/86.,0.,1.));
+        return;
+      }` : ''}
+      ${detailed && sid==='pond' ? `
+      if(tId>=64){
+        if(uPondPass && (tId==76||vWPos.y<-.14))discard;
+        outColor=vec4(lotusPond(tId,N),1.);
+        outMeta=vec4(normalize(vVNrm)*.5+.5,clamp(vViewZ/86.,0.,1.));
+        return;
+      }` : ''}
+      ${detailed && sid==='train' ? `
+      if(tId>=64) {
+        outColor=vec4(railCar(tId,N),1.);
+        outMeta=vec4(normalize(vVNrm)*.5+.5,clamp(vViewZ/86.,0.,1.));
+        return;
+      }` : ''}
+      ${detailed && sid==='space' ? `
+      if(tId>=64) {
+        outColor=vec4(cockpit(tId,N),1.);
+        outMeta=vec4(normalize(vVNrm)*.5+.5,clamp(vViewZ/86.,0.,1.));
+        return;
+      }` : ''}
+      ${!detailed && sid==='space' ? `
+      if(tId==43||tId==44||((tId==20||tId==21)&&uPixelOrbit!=2)){
+        outColor=vec4(pixelWorld(tId,vWPos,N)*uBright,1.);
+        outMeta=vec4(normalize(vVNrm)*.5+.5,clamp(vViewZ/86.,0.,1.));
+        return;
+      }` : ''}
+      #if ${materialOnly ? 0 : 1}
       ${FESTIVAL_SURFACES}
       ${FS_PRE_BY_SCENE[k] || ''}
       vec2 uvIn = vLocalUv;
@@ -11318,16 +12425,67 @@ window.Farm3D = (() => {
           if (abs(N.y) < 0.5 && vWPos.y > -0.05) ao *= mix(0.74, 1.0, smoothstep(0.0, 0.65, vWPos.y));
         }
       }
-      vec3 col = shadeWorld(albedo, vWPos, N, ao, vTag, vFabricPos);
+      ${detailed ? `
+      if (tId>=60 && tId<=62) {
+        vec2 p=vLocalUv;
+        if(uReal) {
+          vec4 leaves=texture(uScans,vec3(p,float(tId-46)),-.72);
+          if(leaves.a<.37)discard;
+          albedo=leaves.rgb/max(.4,leaves.a);
+          if(tId==61)albedo*=vec3(.41,.53,.56);
+          else if(tId==60)albedo*=vec3(.56,.63,.61);
+        } else {
+          float width=sin(p.y*3.14159)*(.35+.08*sin(p.y*36.+vWPos.x*4.));
+          if(tId==61)width=.46*p.y;
+          if(abs(p.x-.5)>width)discard;
+          albedo*=.72+.21*p.y;
+        }
+        N=normalize(vec3(N.x*.18,1.,N.z*.18));
+        if(uSceneIdx==16)albedo=mix(albedo,vec3(.76,.835,.88),.44);
+      }
+      if(tId>=64)brush(tId,albedo,N);
+      float sun=visibility(vWPos,N);
+      vec3 glints=finishSurface(tId,N,albedo,sun);
+      ao=mix(.22,1.,ao);
+      vec3 col=shadeWorld(albedo,vWPos,N,ao,vTag,vFabricPos,sun)+glints*ao;
+      ` : 'vec3 col=shadeWorld(albedo,vWPos,N,ao,vTag,vFabricPos,1.);'}
+
       if(tId==8 && N.y>.5) {
         float shim=sin(vWPos.z*32.+sin(vWPos.x*6.+uTime*1.7));
         col=mix(vec3(.43,.56,.61),vec3(.115,.165,.244),uWinGlow)*(.97+.075*shim)*uBright;
       }
       ${FS_POST_BY_SCENE[k] || ''}
+      ${detailed ? `
+      if(tId==63 || (tId>=60 && tId<=61)){
+        float fog=smoothstep(11.,31.,length(vWPos.xz));
+        if(tId==63 && uSceneIdx!=20 && vWPos.y>.06) {
+          if(uSceneIdx==6) col=vec3(.84,.655,.43)*(.8+.06*vWPos.y)*uBright;
+          else if(uSceneIdx==12) col*=.24;
+          else if((vTile.y==15. && vTile.x>=9.) || uSceneIdx==16)
+            col=mix(vec3(.241,.385,.399),uSkyCol,.36+.26*fog)*uBright;
+        }
+        col=mix(col,uSkyCol*uBright, uSceneIdx==12 ? .04 : .04+.28*fog);
+      }
+      if(tId==58) col+=albedo*.135*uBright;
+      if(uReal) {
+        vec3 film=max(vec3(.0),col);
+        col=film*(1.13+.24*film)/(1.+.39*film);
+        col=mix(col,uSkyCol*uBright,.143*smoothstep(7.,16.,-vWPos.z));
+      }
+      {
+        ${setLighting[sid] || ''}
+      }
+      if(tId==67)col=vPaint*vec3(1.34,1.25,1.12)*(.85+.22*uBright);
+      if(tId==70 && uSceneIdx!=3)col=mix(col,vPaint*vec3(1.3,1.02,.64),.21+.74*uWinGlow);
+      if(tId==75)col=vPaint*uBright;` : ''}
       float alpha = int(vTag + 0.5) == 7 ? 0.82 : 1.0;
       outColor = vec4(col, alpha);
       outMeta = vec4(normalize(vVNrm) * 0.5 + 0.5, clamp(vViewZ / 86.0, 0.0, 1.0));
+      #else
+      discard;
+      #endif
     }`;
+      return materialOnly ? compactScanShader(source,sid) : source;
     }
 
     const splatVS = `#version 300 es
@@ -11384,6 +12542,7 @@ window.Farm3D = (() => {
     in float vViewZ;
 
     ${COMMON_LIGHT_GLSL}
+    ${pixelOrbitGLSL}
 
     layout(location=0) out vec4 outColor;
     layout(location=1) out vec4 outMeta;
@@ -11393,7 +12552,12 @@ window.Farm3D = (() => {
       if (dot(pc, pc) > 1.0) discard;
       vec3 N = normalize(vWNrm);
       float dome = 0.93 + 0.10 * (1.0 - dot(pc, pc));
-      vec3 col = shadeWorld(vCol * dome, vWPos, N, vAo, vTag, vWPos);
+      vec3 col = shadeWorld(vCol * dome, vWPos, N, vAo, vTag, vWPos, 1.);
+      int planetTag=int(vTag+.5);
+      if(uPixelOrbit>=0&&(planetTag==20||planetTag==21||planetTag==43||planetTag==44)){
+        vec3 center=planetTag==21?vec3(6.66,4.27,-9.48):vec3(-2.04,3.46,-10.16);
+        col=pixelWorld(planetTag,vWPos,normalize(vWPos-center))*uBright*dome;
+      }
       float alpha = int(vTag + 0.5) == 7 ? 0.82 : 1.0;
       outColor = vec4(col, alpha);
       outMeta = vec4(normalize(vVNrm) * 0.5 + 0.5, clamp(vViewZ / 86.0, 0.0, 1.0));
@@ -11401,10 +12565,10 @@ window.Farm3D = (() => {
 
     // 3D 实时行走宠物立牌着色器（3 层挤出立体厚度 + 真实昼夜/篝火/提灯光照）
     const petVS = `#version 300 es
-    layout(location=0) in vec3 aPos;
-    layout(location=1) in vec2 aUv;
-    layout(location=2) in float aShade;
-    layout(location=3) in float aActive;
+    layout(location=0) in vec2 corner;
+    layout(location=1) in vec4 endpoints;
+    layout(location=2) in vec4 heights;
+    layout(location=3) in vec4 uvBounds;
     uniform mat4 uVP;
     uniform mat4 uV;
     out vec3 vWPos;
@@ -11413,12 +12577,14 @@ window.Farm3D = (() => {
     out float vViewZ;
     out float vGlow;
     void main() {
+      vec2 xz = corner.x>0. ? endpoints.zw : endpoints.xy;
+      vec3 aPos = vec3(xz.x,corner.y>0. ? heights.y : heights.x,xz.y);
       vec4 vp = uV * vec4(aPos, 1.0);
       vWPos = aPos;
-      vUv = aUv;
-      vShade = aShade;
+      vUv = vec2(corner.x>0. ? uvBounds.z : uvBounds.x,corner.y>0. ? uvBounds.w : uvBounds.y);
+      vShade = heights.z;
       vViewZ = -vp.z;
-      vGlow = step(1.5, aActive);
+      vGlow = step(1.5, heights.w);
       gl_Position = uVP * vec4(aPos, 1.0);
     }`;
 
@@ -11486,15 +12652,16 @@ window.Farm3D = (() => {
 
     // 宠物脚下接地阴影 + 3D 地面点击波纹着色器
     const shadowVS = `#version 300 es
-    layout(location=0) in vec3 aPos;
-    layout(location=1) in vec2 aUv;
-    layout(location=2) in float aKind;
+    layout(location=0) in vec2 corner;
+    layout(location=1) in vec4 bounds;
+    layout(location=2) in vec2 ground;
     uniform mat4 uVP;
     out vec2 vUv;
     out float vKind;
     void main() {
-      vUv = aUv;
-      vKind = aKind;
+      vec3 aPos = vec3(corner.x>0. ? bounds.z : bounds.x, ground.x, corner.y>0. ? bounds.w : bounds.y);
+      vUv = corner;
+      vKind = ground.y;
       gl_Position = uVP * vec4(aPos, 1.0);
     }`;
 
@@ -11599,7 +12766,9 @@ window.Farm3D = (() => {
     layout(location=1) out vec4 outMeta;
     void main() {
       if (uWeatherMode == 2) {
-        outColor = vec4(1.0, 0.75, 0.85, 0.92);
+        vec2 uv=gl_PointCoord-.5;
+        float radius=length(vec2(uv.x-.54*uv.y,uv.y*.75));
+        outColor = vec4(1.0, 0.75, 0.85, .89*(1.-smoothstep(.23,.48,radius)));
       } else if (uWeatherMode == 1) {
         outColor = vec4(0.96, 0.98, 1.0, 0.82);
       } else {
@@ -11664,6 +12833,7 @@ window.Farm3D = (() => {
     uniform vec2 uTexSize;
     uniform bool uYard;
     uniform float uFocus;
+    uniform float uFocusScale;
     uniform vec4 uChimney;
     uniform int uOutline;
     uniform int uDither;
@@ -11747,6 +12917,7 @@ window.Farm3D = (() => {
       return sky + stars * altitude * uSkyClarity;
     }
 
+    ${flightSkyGLSL}
     void main() {
       vec2 pxCoord = floor(vUv * uTexSize);
       vec2 uv = (pxCoord + 0.5) / uTexSize;
@@ -11758,6 +12929,7 @@ window.Farm3D = (() => {
         // Circle of confusion based on actual view-space depth. Keep the yard in focus.
         float depth=meta.a*86.;
         float blur=smoothstep(5.,14.,abs(depth-uFocus))*min(2.6,uTexSize.y*.003);
+        blur*=uFocusScale;
         if(blur>.3) {
           vec3 acc=base.rgb;
           for(int i=0;i<8;i++) {
@@ -11770,18 +12942,26 @@ window.Farm3D = (() => {
       }
       if(uYard && base.a>.5) {
         // Filter subpixel foliage and glints, leaving the original pixel modes untouched.
-        vec3 a = textureOffset(uColorTex,uv,ivec2(-1,0)).rgb;
-        vec3 b = textureOffset(uColorTex,uv,ivec2(1,0)).rgb;
-        vec3 c = textureOffset(uColorTex,uv,ivec2(0,-1)).rgb;
-        vec3 d = textureOffset(uColorTex,uv,ivec2(0,1)).rgb;
-        vec3 mean = (a+b+c+d)*.25;
+        vec4 a = textureOffset(uColorTex,uv,ivec2(-1,0));
+        vec4 b = textureOffset(uColorTex,uv,ivec2(1,0));
+        vec4 c = textureOffset(uColorTex,uv,ivec2(0,-1));
+        vec4 d = textureOffset(uColorTex,uv,ivec2(0,1));
+        vec4 neighbours = (a+b+c+d)*.25;
+        vec3 mean = neighbours.rgb;
+        // Transparent neighbours belong to the panorama, not black geometry.
+        if(uRoofSky.x>0. && neighbours.a<1.)
+          mean+=(1.-neighbours.a)*clamp(roofPanorama(uv)*uBright,0.,1.);
         base.rgb = mix(base.rgb,mean,.31+.27*smoothstep(.11,.54,length(base.rgb-mean)));
       }
       bool isBg = base.a < 0.5;
 
       vec3 sky = mix(uSkyBot, uSkyTop, clamp(uv.y * 1.08, 0.0, 1.0));
       float night = isBg ? smoothstep(.10, 1., uStarVis) : 0.0;
-      if (night > 0.0) {
+      if (isBg && uRoofSky.x>0.) {
+        sky=roofPanorama(uv);
+      } else if (isBg && uFlightSky) {
+        sky=flightSky(uv);
+      } else if (night > 0.0) {
         vec3 gradient = mix(uSkyBot, uSkyTop, vUv.y);
         sky = mix(sky, nightSky(gradient, 1.0 / uViewportSize.y), night);
       }
@@ -11838,7 +13018,9 @@ window.Farm3D = (() => {
         vec4 gs = uGlowScreen[i];
         vec4 gc = uGlowCol[i];
         if (gs.w < 0.02) continue;
-        float dg = length((uv - gs.xy) * asp);
+        vec2 delta = (uv - gs.xy) * asp;
+        if (dot(delta,delta) > .102401) continue;
+        float dg = length(delta);
         if (dg > 0.32) continue;
         float occ = isBg ? 1.0 : smoothstep(-0.045, 0.025, meta.a - gc.w);
         float outer = exp(-dg * gs.z);
@@ -11857,6 +13039,7 @@ window.Farm3D = (() => {
         }
       }
 
+      if(uFlightMist)col=flyingMist(col,uv,isBg?1.:meta.a);
       if (uDither == 1 && night < 1.0) {
         float b = bayer4(pxCoord);
         float levels = 20.0;
@@ -11876,7 +13059,7 @@ window.Farm3D = (() => {
     }`;
 
     // 烘焙光影风格用：把同一批构件沿太阳方向压到地表，形成平面投影阴影
-    const castShadowVS = cuboidVS
+    const castShadowVS = makeSceneVS(false)
       .replace('uniform mat4 uVP;', 'uniform mat4 uVP;\n    uniform vec3 uSunDir;\n    uniform float uFloorY;')
       .replace('out float vAO;', 'out float vAO;\n    out float vSrcY;')
       .replace('gl_Position = uVP * vec4(p, 1.0);', `
@@ -11902,8 +13085,8 @@ window.Farm3D = (() => {
       outMeta = vec4(0.0);
     }`;
 
-    shaderSrcs = { buildCuboidFSForScene, splatVS, splatFS, weatherVS, weatherFS, beamVS, beamFS };
-    cuboidVSObj = compileRaw(gl.VERTEX_SHADER, cuboidVS);
+    shaderSrcs = { makeSceneVS, buildCuboidFSForScene, splatVS, splatFS, weatherVS, weatherFS, beamVS, beamFS };
+    cuboidVSObj = compileRaw(gl.VERTEX_SHADER, makeSceneVS(false));
     const initKey = (FS_HELPER_BY_SCENE[currentSceneId] || FS_PRE_BY_SCENE[currentSceneId] || FS_ALBEDO_BY_SCENE[currentSceneId] || FS_POST_BY_SCENE[currentSceneId]) ? currentSceneId : 'default';
     cuboidProg = linkDeferred(cuboidVSObj, buildCuboidFSForScene(currentSceneId));
     cuboidProgCache.set(initKey, cuboidProg);
@@ -11924,7 +13107,14 @@ window.Farm3D = (() => {
     return cuboidProgCache.get(k);
   }
   function getCuboidProg(sid) {
-    return verifyProg(prefetchCuboidProg(sid));
+    const program = verifyProg(prefetchCuboidProg(sid));
+    for (const [key, other] of cuboidProgCache) {
+      if (cuboidProgCache.size <= 4) break;
+      if (!other._checked || other === program) continue;
+      gl.deleteProgram(other);
+      cuboidProgCache.delete(key);
+    }
+    return program;
   }
   function ensureSplatProg(defer = false) {
     if (!splatProg) splatProg = linkDeferred(shaderSrcs.splatVS, shaderSrcs.splatFS);
@@ -11974,7 +13164,7 @@ window.Farm3D = (() => {
     const makeTex = () => {
       const t = gl.createTexture();
       gl.bindTexture(gl.TEXTURE_2D, t);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, w, h);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -12293,7 +13483,44 @@ window.Farm3D = (() => {
     }
 
     // 2) 加入当前 3D 场景自动采集的建筑窗户外泄光、额外路灯与荧光体
-    if (isCourtyard()) {
+    if (isCourtyard() && currentSceneId==='garden') {
+      const pathLight=[-8.964,.443,-2.827];
+      pushLight(pathLight,2.1,[1,.58,.26],L.winGlow,pathLight,21,.51*L.winGlow,null);
+      for (const x of [4.922,10.036]) {
+        const p=[x,3.086,-5.015];
+        pushLight(p,3,[1,.45,.18],L.winGlow,p,22,.61*L.winGlow,null);
+      }
+      return {lightCount,glowCount};
+    }
+    if (isCourtyard() && currentSceneId==='cabin') {
+      if (!cabinBackVisible()) return {lightCount,glowCount};
+      for (const p of [[-8.52,5.94,-6.571],[-2.68,5.94,-6.571],[1.954,2.194,1.54],
+                       [-9.19,2.47,1.16],[8.127,5.14,-5.737]]) {
+        pushLight(p,2.71,[1,.57,.21],.5+L.winGlow,p,23,.33+.47*L.winGlow,null);
+      }
+      return {lightCount,glowCount};
+    }
+    if (isCourtyard() && currentSceneId==='sea') {
+      if (live.beaconOn) pushLight(lanternPos,3.2,[1,.79,.41],L.lantern,lanternPos,17,.92*L.lantern,null);
+      for (const p of [[-3.99,1.85,2.82],[7.42,1.86,1.02],[10.36,1.5,-.88]]) {
+        pushLight(p,2.6,[1,.58,.23],L.winGlow,p,22,.48*L.winGlow,null);
+      }
+      return {lightCount,glowCount};
+    }
+    if (isCourtyard() && currentSceneId==='camp') {
+      for (const p of [[5.5,.42,3.205],[-7.02,.92,1.81],[6.76,.92,2.17],[0,3.11,-2.02]]) {
+        pushLight(p,3.2,[1,.61,.26],L.lantern,p,20,.51*L.lantern,null);
+      }
+      return {lightCount,glowCount};
+    }
+    if (isCourtyard() && currentSceneId==='town') {
+      for (const x of [-8.06,-4.88,4.23,7.69]) {
+        const p=[x,1.8,-4.54];
+        pushLight(p,3.8,[1,.59,.26],L.winGlow,p,15,.63*L.winGlow,[0,0,1]);
+      }
+      return {lightCount,glowCount};
+    }
+    if (isCourtyard() && currentSceneId==='farm') {
       for (const x of [-9.08, -4.2, -7.83, -5.45]) {
         const p = [x, 1.96, x === -7.83 || x === -5.45 ? -2.9 : -4.05];
         pushLight(p, 3.8, [1,.61,.27], L.winGlow, p, 15, .74*L.winGlow, [0,0,1]);
@@ -12332,8 +13559,16 @@ window.Farm3D = (() => {
   function renderLivePets(VP, V, L, firePos, fireStr, lanternPos, lanternStr, extraLightCount, dt) {
     if (!petAtlasTex) buildPetSpriteAtlas();
     const list = live.pets;
-    const shadowData = [];
-    const petData = [];
+    let shadows=0,sprites=0;
+    function sprite(x0,z0,x1,z1,y0,y1,shade,active,u0,v0,u1,v1) {
+      const i=sprites++*12;
+      petInstances[i]=x0; petInstances[i+1]=z0;
+      petInstances[i+2]=x1; petInstances[i+3]=z1;
+      petInstances[i+4]=y0; petInstances[i+5]=y1;
+      petInstances[i+6]=shade; petInstances[i+7]=active;
+      petInstances[i+8]=u0; petInstances[i+9]=v0;
+      petInstances[i+10]=u1; petInstances[i+11]=v1;
+    }
 
     // 相机水平右向量与前向量（让 3D 挤出立牌永远端正面向观察者，旋转 360° 始终清晰立体！）
     const rightX = Math.cos(cameraYaw()), rightZ = -Math.sin(cameraYaw());
@@ -12341,11 +13576,10 @@ window.Farm3D = (() => {
 
     const pushShadowQuad = (wx, wz, rx, rz, kind) => {
       const y = groundYAt(wx, wz) + 0.016;
-      const v0 = [wx - rx, y, wz - rz, 0, 0, kind];
-      const v1 = [wx + rx, y, wz - rz, 1, 0, kind];
-      const v2 = [wx + rx, y, wz + rz, 1, 1, kind];
-      const v3 = [wx - rx, y, wz + rz, 0, 1, kind];
-      shadowData.push(...v0, ...v1, ...v2, ...v0, ...v2, ...v3);
+      const i=shadows++*6;
+      shadowInstances[i]=wx-rx; shadowInstances[i+1]=wz-rz;
+      shadowInstances[i+2]=wx+rx; shadowInstances[i+3]=wz+rz;
+      shadowInstances[i+4]=y; shadowInstances[i+5]=kind;
     };
 
     // 3D 地面点击金色扩散波纹
@@ -12367,9 +13601,119 @@ window.Farm3D = (() => {
         if (!sp) continue;
 
         const isSpace = currentSceneId === 'space';
-        const perch = currentSceneId === 'camp' && p.spr === 'owl' ? campOwlPerch() : null;
+        let perch = currentSceneId === 'camp' && p.spr === 'owl' ? campOwlPerch() : null;
+        if (currentSceneId==='garden' && !isCourtyard() && p.spr.startsWith('garden')) continue;
+        if (currentSceneId==='garden' && isCourtyard()) {
+          if (p.spr==='gardenBlueBird' || p.spr==='gardenAmberBird' || p.spr==='gardenChameleon')
+            perch=[mapX(p.x),(98-p.y)*.113-.04,-2.146];
+          else if (p.spr==='gardenFrog') perch=[mapX(p.x),-.111-(p.hopY||0)*.081,mapZ(p.y)];
+          else if (p.seat==='gardenBench') perch=[mapX(p.x),.833,-2.498];
+        }
+        if (currentSceneId==='cabin') {
+          if (p.spr==='cabinPenguin') {
+            if (!isCourtyard() || !cabinBackVisible()) continue;
+            perch=[-5.96+(p.x-77)*.142,1.803+(78-p.y)*.074,-10.1];
+          } else if (isCourtyard() && p.seat==='chair') {
+            const sway=.062*Math.sin(animTime*2.2)*(live.cabin?.chair || 0);
+            perch=[-1.52+sway,1.06,2.59+sway];
+          } else if (isCourtyard() && p.seat==='readingStool') perch=[.36,.949,3.47];
+        }
+        if(currentSceneId==='karst' && isCourtyard() && p.seat==='caveBench')
+          perch=[mapX(p.x),.795,5.091];
+        if(currentSceneId==='kiteroof' && isCourtyard()){
+          if(p.seat==='kiteBench')perch=[p.x<251?5.37:7.31,1.181,.873];
+          else{
+            const x=mapX(p.x)*.846,z=-3.899+(p.y-132)*.168;
+            perch=[x,.04,z];
+            pushShadowQuad(x,z,sp.w*.034*p.scale,sp.w*.024*p.scale,.024);
+          }
+        }
+        if(currentSceneId==='glasshall' && isCourtyard()){
+          if(p.seat==='hallBench')perch=[p.x<84?-5.881:-3.739,1.048,3.505];
+          else{
+            const x=mapX(p.x)*.846,z=-4.747+(p.y-121)*.166;
+            perch=[x,.026,z];
+            pushShadowQuad(x,z,sp.w*.034*p.scale,sp.w*.024*p.scale,.018);
+          }
+        }
+        if(currentSceneId==='clocktower' && isCourtyard()){
+          if(p.seat==='towerBench')perch=[p.x<117?-3.924:-2.486,1.132,3.246];
+          else{
+            const x=mapX(p.x)*.878,z=1.041+(p.y-145)*.182;
+            const y=Math.abs(x-1.534)<2.61 && Math.abs(z-4.1)<1.74?.044:.015;
+            perch=[x,y,z];
+            pushShadowQuad(x,z,sp.w*.034*p.scale,sp.w*.024*p.scale,y-.004);
+          }
+        }
+        if(currentSceneId==='glowgrove' && isCourtyard()){
+          if(p.seat==='groveBench')perch=[p.x<114?-3.926:-2.67,.907,3.999];
+          else{
+            const t=clamp01(p.bounce||0), x=mapX(p.x)*.89, z=Math.min(6.51,mapZ(p.y+37*t));
+            const h=.014+.092*(1-clamp01(Math.abs(x-(1.32+2.55*Math.sin(.468*z-.707)+.38*z))/.79));
+            perch=[lerp(x,2.244,t),lerp(h,2.143,t),lerp(z,1.33,t)];
+            if(t<.21)pushShadowQuad(x,z,sp.w*.034*p.scale,sp.w*.024*p.scale,h-.004);
+          }
+        }
+        if(currentSceneId==='aurora' && isCourtyard()){
+          if(p.seat==='aurBench')perch=[p.x<236?4.49:5.73,.863,4.372];
+          else{
+            perch=polarFoot(p.x,p.y);
+            pushShadowQuad(perch[0],perch[2],sp.w*.034*p.scale,sp.w*.024*p.scale,perch[1]-.005);
+          }
+        }
+        if(currentSceneId==='watermill' && isCourtyard()){
+          if(p.seat==='millBench')perch=[p.x<67?-8.016:-6.561,.704,4.019];
+          else{
+            const t=clamp01((p.y-132)/20);
+            const exit=clamp01((p.y-152)/5);
+            const x=mapX(p.x);
+            const shore=x-1.88*(1-exit)*clamp01((34-Math.abs(p.x-125))/15);
+            const wx=t<1 ? -5.25+t*1.05+Math.max(-.82,Math.min(.82,(p.x-125+(1-t)*15)*.06625)) : shore;
+            const z=t<1 ? -.78+t*4.73 : 3.953+.638*exit+clamp01((p.y-152)/24)*2.088;
+            const y=t<1 ? .746-.664*t : .013;
+            perch=[wx,y,z];
+            pushShadowQuad(wx,z,sp.w*.034*p.scale,sp.w*.024*p.scale,y);
+          }
+        }
+        if(currentSceneId==='weatherstation' && isCourtyard()){
+          if(p.seat==='metStool')perch=[1.306,.932,3.472];
+          if(p.seat==='metBench')perch=[p.x<219?3.33:4.84,.988,3.367];
+          if(!perch){
+            const x=mapX(p.x), depth=clamp01((p.y-137)/39);
+            // The 2D walkway is deeper than the usable strip in front of the equipment.
+            const nearBench=clamp01(7.36-Math.abs(x-1.53)*1.36);
+            const z=lerp(.33,4.35,nearBench)+depth*lerp(6.49,2.47,nearBench);
+            perch=[x,x< -4.47 && x> -6.56 && z<5.08?.069:.012,z];
+            pushShadowQuad(x,z,sp.w*.034*p.scale,sp.w*.024*p.scale,0.);
+          }
+        }
+        if(currentSceneId==='projection' && isCourtyard() && p.seat?.startsWith('projectSeat')){
+          const i=Number(p.seat.slice(11));
+          perch=[-7.04+2.31*Math.floor(i/3),1.06,-2.86+3.31*(i%3)];
+        }
+        if(currentSceneId==='printshop' && isCourtyard() && p.seat==='inkBench')
+          perch=[mapX(p.x),.814,2.11];
+        if(currentSceneId==='deep' && isCourtyard() && p.seat==='deepBench')
+          perch=[mapX(p.x),1.018,2.903];
+        if(currentSceneId==='nightferry' && isCourtyard()){
+          if(p.seat==='ferryFrontBench')perch=[mapX(p.x),.697,5.82];
+          if(p.seat==='shelter')perch=[mapX(p.x),.955,2.96];
+        }
+        const bath=currentSceneId==='hotspring' && isCourtyard();
+        if(bath && p.seat==='springBench'){
+          // Leave the folded towels on the right end clear.
+          perch=[p.x<281 ? 6.592 : 7.818,.711,6.862];
+        }
+        if(currentSceneId==='projection' && isCourtyard() && !perch){
+          // Walk behind the chair backs and bend the route around the plinth.
+          const x=mapX(p.x), bend=clamp01(1.92-Math.abs(x-3.12)*.56);
+          const aisle=clamp01((p.y-128)/48);
+          const z=5.36+1.77*aisle+bend*(1.96-.91*aisle);
+          perch=[x,.014,z];
+          pushShadowQuad(x,z,sp.w*.034*p.scale,sp.w*.024*p.scale,.015);
+        }
         const wx = perch ? perch[0] : mapX(p.x);
-        const wz = perch ? perch[2] : isSpace ? (-4.6 + ((i * 3.7) % 8.4)) : mapZ(p.y);
+        const wz = perch ? perch[2] : isSpace ? (-4.6 + ((i * 3.7) % 8.4)) : bath ? bathPathZ(wx,mapZ(p.y)) : currentSceneId==='nightferry' && isCourtyard() ? harborPathZ(wx,mapZ(p.y)) : mapZ(p.y);
         const worldW = (sp.w / 16) * 1.28 * p.scale;
         const worldH = (sp.h / 16) * 1.28 * p.scale;
         const hopY = Math.max(0, -(p.hopY || 0) * 0.085);
@@ -12397,14 +13741,7 @@ window.Farm3D = (() => {
           const y0 = perch ? perch[1]+.04 : isSpace ? spaceBaseY : groundYAt(wx,wz)+.02+hopY;
           const y1 = y0 + worldH;
           const act = p.active ? 1.0 : 0.0;
-          petData.push(
-            x0, y0, z0, uL, sp.v1, shade, act,
-            x1, y0, z1, uR, sp.v1, shade, act,
-            x1, y1, z1, uR, sp.v0, shade, act,
-            x0, y0, z0, uL, sp.v1, shade, act,
-            x1, y1, z1, uR, sp.v0, shade, act,
-            x0, y1, z0, uL, sp.v0, shade, act,
-          );
+          sprite(x0,z0,x1,z1,y0,y1,shade,act,uL,sp.v1,uR,sp.v0);
         }
       }
     }
@@ -12416,14 +13753,7 @@ window.Farm3D = (() => {
         const cx = wx + fwdX * dzOff, cz = wz + fwdZ * dzOff;
         const x0 = cx - rightX * hw, z0 = cz - rightZ * hw;
         const x1 = cx + rightX * hw, z1 = cz + rightZ * hw;
-        petData.push(
-          x0, y0, z0, sp.u0, sp.v1, shade, lit,
-          x1, y0, z1, sp.u1, sp.v1, shade, lit,
-          x1, y1, z1, sp.u1, sp.v0, shade, lit,
-          x0, y0, z0, sp.u0, sp.v1, shade, lit,
-          x1, y1, z1, sp.u1, sp.v0, shade, lit,
-          x0, y1, z0, sp.u0, sp.v0, shade, lit,
-        );
+        sprite(x0,z0,x1,z1,y0,y1,shade,lit,sp.u0,sp.v1,sp.u1,sp.v0);
       }
     };
     if (live.decors && live.decors.length && petAtlasTex) {
@@ -12443,7 +13773,7 @@ window.Farm3D = (() => {
     }
 
     // 1) 画地面柔影与点击波纹（启用混合、只读深度不写深度）
-    if (shadowData.length) {
+    if (shadows) {
       verifyProg(shadowProg);
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
@@ -12453,14 +13783,14 @@ window.Farm3D = (() => {
       gl.uniformMatrix4fv(uLoc(shadowProg, 'uVP'), false, VP);
       gl.bindVertexArray(shadowVao);
       gl.bindBuffer(gl.ARRAY_BUFFER, shadowVbo);
-      gl.bufferSubData(gl.ARRAY_BUFFER, 0, new Float32Array(shadowData));
-      gl.drawArrays(gl.TRIANGLES, 0, shadowData.length / 6);
+      gl.bufferSubData(gl.ARRAY_BUFFER,0,shadowInstances,0,shadows*6);
+      gl.drawArraysInstanced(gl.TRIANGLES,0,6,shadows);
       gl.depthMask(true);
       gl.disable(gl.BLEND);
     }
 
     // 2) 画 3D 挤出像素宠物（真实深度测试与建筑前后遮挡！）
-    if (petData.length) {
+    if (sprites) {
       verifyProg(petProg);
       gl.disable(gl.CULL_FACE);
       gl.useProgram(petProg);
@@ -12482,16 +13812,21 @@ window.Farm3D = (() => {
       gl.uniform1i(uLoc(petProg, 'uPetAtlas'), 0);
       gl.bindVertexArray(petVao);
       gl.bindBuffer(gl.ARRAY_BUFFER, petVbo);
-      gl.bufferSubData(gl.ARRAY_BUFFER, 0, new Float32Array(petData));
-      gl.drawArrays(gl.TRIANGLES, 0, petData.length / 7);
+      gl.bufferSubData(gl.ARRAY_BUFFER,0,petInstances,0,sprites*12);
+      gl.drawArraysInstanced(gl.TRIANGLES,0,6,sprites);
     }
   }
 
   /* ==================== 渲染主帧 ==================== */
-  function resizeCanvas(preview) {
+  function resizeCanvas(preview, pixelBudget) {
     if (!canvas) return;
     const r = (preview && canvas.parentElement ? canvas.parentElement : canvas).getBoundingClientRect();
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2,
+      Math.sqrt(pixelBudget / Math.max(1, r.width*r.height)));
+    // Let the compositor scale the unattended view, including the final
+    // full-screen post-processing pass. Never alter the manual resolution setting.
+    const smooth = pixelBudget < Infinity && isCourtyard() && cfg.res === 0;
+    if (canvas.classList.contains('power-scaled') !== smooth) canvas.classList.toggle('power-scaled',smooth);
     const w = Math.max(1, Math.floor(r.width * dpr));
     const h = Math.max(1, Math.floor(r.height * dpr));
     if (canvas.width !== w || canvas.height !== h) {
@@ -12500,22 +13835,43 @@ window.Farm3D = (() => {
     }
   }
 
-  let targetFps = 60;
-  function renderFrame(now, preview = false) {
-    rafId = 0;
-    if ((!preview && (!enabled || paused)) || !gl) return;
-    if (!preview && now - lastT < 1000 / targetFps - 0.5) {
-      rafId = requestAnimationFrame(renderFrame);
+  function refreshOrbit(){
+    const model=currentModel();
+    if(!model?.orbital)return;
+    const index=live.orbit;
+    const done=()=>{if(enabled && model===currentModel() && index===live.orbit)renderFrame(performance.now(),true);};
+    model.orbital.select(index)?.then(done,err=>console.warn('行星贴图加载失败',err));
+  }
+
+  let previousPose = '', stableFrames = 0;
+  function renderFrame(now, preview = false, pixelBudget = Infinity) {
+    if ((!preview && !enabled) || !gl) return;
+    if (suspendedView && currentModel() === suspendedView) {
+      wakeScene(suspendedView);
       return;
     }
-    const dt = preview ? 0 : Math.min(0.05, (now - lastT) / 1000);
+    // Keep the last frame while the new map loads, without flashing its pixel fallback.
+    if (modelStyle && farmLoads.has(styleKey(modelStyle)) && !currentModel()) return;
+    const dt = preview ? 0 : Math.max(0, Math.min(.12, (now - lastT) / 1000));
     lastT = now;
     syncFestivalBatch();
+    // Festival props use arbitrary atlas tiles. Keep the last frame while
+    // loading the generic array if a festival was enabled during playback.
+    if (currentModel()?.compactScans && renderMode()==='photo') {
+      if (festivalBatch && !fullScans) {
+        if (!sharedScans) fullMaterials().then(()=>{
+          if (enabled && paused && !document.hidden) renderFrame(performance.now());
+        },error=>console.warn('节日材质加载失败',error));
+        return;
+      }
+      if (!festivalBatch && sharedScans && !farmLoads.size &&
+          ![...recentModels].some(m=>m.usesFullScans)) releaseFullMaterials();
+    }
     animTime += dt;
     const pose = camera();
     if (cfg.spin) pose.yaw += dt * 0.30;
 
-    resizeCanvas(preview);
+    resizeCanvas(preview, pixelBudget);
     const asp = canvas.width / Math.max(1, canvas.height);
     const lh = cfg.res === 0 ? canvas.height : cfg.res;
     const lw = cfg.res === 0 ? canvas.width : Math.max(160, Math.round(lh * asp));
@@ -12524,17 +13880,47 @@ window.Farm3D = (() => {
     const room = currentSceneId === 'cabin' || currentSceneId === 'study' || currentSceneId === 'train' || currentSceneId === 'space' || currentSceneId === 'laundry' || currentSceneId === 'deep' || currentSceneId === 'printshop';
     const airship = currentSceneId === 'airship';
     const front = pose.cam === 'front';
-    const targetY = currentSceneId === 'karst' ? (front ? 4.08 : 3.35)
-      : currentSceneId === 'aurora' ? (front ? 4.76 : 4.07)
+    const targetY = currentSceneId === 'karst' ? (currentModel()?.diorama ? 2.68 : front ? 4.08 : 3.35)
+      : currentSceneId==='glasshall' && currentModel()?.diorama ? 3.865
+      : currentSceneId==='clocktower' && currentModel()?.diorama ? 3.659
+      : currentSceneId==='glowgrove' && currentModel()?.diorama ? 3.81-2.34*clamp01((pose.zoom-1.)/.63)
+      : currentSceneId === 'aurora' ? (currentModel()?.diorama ? 4.99-3.86*clamp01((pose.zoom-.9)/.72) : front ? 4.76 : 4.07)
+      : currentSceneId==='watermill' && currentModel()?.diorama ? 2.843
+      : currentSceneId==='projection' && currentModel()?.diorama && !front ? 3.027
       : ['projection','clocktower','glasshall','weatherstation','glowgrove','kiteroof'].includes(currentSceneId) ? (front ? 4.5 : 3.45)
+      : currentSceneId === 'printshop' && currentModel()?.diorama ? 3.38
+      : currentSceneId === 'deep' && currentModel()?.diorama ? 3.246
+      : currentSceneId === 'nightferry' && currentModel()?.diorama ? 2.811
+      : currentSceneId === 'hotspring' && currentModel()?.diorama ? 2.587
+      : currentSceneId === 'desert' && currentModel()?.diorama ? 3.77
       : currentSceneId === 'bamboo' ? (front ? 4.51 : 3.93)
-      : currentSceneId === 'greenhouse' ? (front ? 4.35 : 3.41)
+      : currentSceneId === 'greenhouse' ? (front ? 4.35 : currentModel()?.diorama ? 3.91 : 3.41)
       : airship ? (front ? 5.2 : 3.48) : room ? (front ? 4.0 : 2.68) : 2.0;
-    const yard = isCourtyard();
+    const model = currentModel();
+    const diorama = model?.diorama;
+    const yard = !!model && !diorama;
     const photo = renderMode() === 'photo';
-    const target = photo ? [-1.23, front ? 2.36 : 2.08, -1.54] : yard ? [-.78, front ? 2.64 : 1.92, -1.48] : [0.0, targetY, -1.6];
-    const dist = (photo ? Math.max(20.4,32.8/asp) : yard ? Math.max(27,43/asp) : 40.0) / pose.zoom;
-    const pitch = photo ? Math.max(.035,pose.pitch - (front ? .09 : pose.cam==='persp' ? .237 : .15))
+    // DIO meshes have separate fixed, moving and transparent index ranges.
+    // Keep native resolution and wait for the camera to settle before allocating
+    // the extra attachments. Legacy wind-animated yards only cache in idle mode.
+    const idle = pixelBudget < Infinity;
+    const view = [currentSceneId,renderMode(),pose.cam,pose.yaw,pose.pitch,pose.zoom,lw,lh,idle].join('|');
+    stableFrames = view === previousPose ? stableFrames+1 : 0;
+    previousPose = view;
+    const cachePhoto = !preview && !cfg.spin && (idle
+      ? (photo || diorama) && lw*lh <= 1600*900
+      : diorama && stableFrames >= 2 && lw*lh <= 1920*1080);
+    releaseBackgrounds(cachePhoto ? currentModel() : null);
+    const street = yard && currentSceneId==='town';
+    const campsite = yard && currentSceneId==='camp';
+    const coast = yard && currentSceneId==='sea';
+    const cabin = yard && currentSceneId==='cabin';
+    const garden = yard && currentSceneId==='garden';
+    const target = diorama && airship ? [0,6.74-3.1*clamp01((pose.zoom-.57)*1.45),2.4] : diorama && currentSceneId==='space' ? [0,4.49,-1.6] : diorama && currentSceneId==='train' ? [-.59,4.46,-1.6] : diorama && currentSceneId==='karst' ? [0,targetY,.585] : diorama ? [0,currentSceneId==='kiteroof' ? 3.74 : targetY,-1.6] : garden ? [0,front ? 3.72 : 2.13,-.49] : cabin ? [0,front ? 3.75 : 3.27,-2.1] : coast ? [0,front ? 3.13 : 2.89,.87] : campsite ? [0,front ? 1.64 : 1.33,-.72] : street ? [0,front ? 2.95 : 3.32,-2.5] : photo ? [-1.23, front ? 2.36 : 2.08, -1.54] : yard ? [-.78, front ? 2.64 : 1.92, -1.48] : [0.0, targetY, -1.6];
+    // Keep the propellers and keel in frame as the long axis turns toward us.
+    const clearance = diorama && airship && pose.cam==='persp' ? 1+.132*Math.sin(cameraYaw())**2 : 1;
+    const dist = (diorama ? clearance*Math.max(21.2,34.9/asp) : garden ? Math.max(22.37,35.47/asp) : cabin ? Math.max(19.12,31.29/asp) : coast ? Math.max(21.3,34.8/asp) : campsite ? Math.max(22.45,36.8/asp) : street ? Math.max(21.38,34.6/asp) : photo ? Math.max(20.4,32.8/asp) : yard ? Math.max(27,43/asp) : 40.0) / pose.zoom;
+    const pitch = diorama ? pose.pitch : (photo || street || campsite || coast || cabin || garden) ? Math.max(.035,pose.pitch - (front ? .09 : pose.cam==='persp' ? .237 : .15))
       : yard && !front ? pose.pitch * .78 : pose.pitch;
     const cp = Math.cos(pitch), sp = Math.sin(pitch);
     const eye = [
@@ -12543,17 +13929,18 @@ window.Farm3D = (() => {
       target[2] + Math.cos(cameraYaw()) * cp * dist,
     ];
     const V = Mat4.lookAt(eye, target, [0, 1, 0]);
-    const isOrtho = pose.cam !== 'persp' && !(yard && front);
-    const halfH = (yard ? Math.max(7.64,12.75/asp) : front ? 9.0 : currentSceneId==='aurora' ? 13.35 : airship || currentSceneId==='bamboo' ? 12.8 : 12.0) / pose.zoom;
-    const fov = (photo ? 41 : 34)*Math.PI/180;
+    const isOrtho = pose.cam !== 'persp' && !(model && front);
+    const halfH = (diorama ? Math.max(10.1,15.9/asp) : yard ? Math.max(7.64,12.75/asp) : front ? 9.0 : currentSceneId==='aurora' ? 13.35 : airship || currentSceneId==='bamboo' ? 12.8 : 12.0) / pose.zoom;
+    const fov = (diorama || photo || street || campsite || coast || cabin || garden ? 41 : 34)*Math.PI/180;
+    const largeTerrain=diorama && (currentSceneId==='nightferry'||landscapeMaps.has(currentSceneId));
     const P = isOrtho
-      ? Mat4.ortho(-halfH * asp, halfH * asp, -halfH, halfH, 0.5, 115.0)
-      : Mat4.persp(fov, asp, 0.5, 130.0);
+      ? Mat4.ortho(-halfH * asp, halfH * asp, -halfH, halfH, 0.5, largeTerrain ? 490. : 115.0)
+      : Mat4.persp(fov, asp, 0.5, coast ? 420.0 : largeTerrain ? dist+444. : 130.0);
     const VP = Mat4.mul(P, V);
     lastVP = VP;
 
     const L = evalLighting();
-    const hasSeasons = SEASONAL_SCENES.has(currentSceneId);
+    const hasSeasons = SEASONAL_SCENES.has(currentSceneId) || (diorama && currentSceneId==='weatherstation');
     const S = hasSeasons ? evalSeason() : {
       grassTint: [1, 1, 1], leafTint: [1, 1, 1], mtnFarTint: [1, 1, 1], mtnMidTint: [1, 1, 1], snowMix: 0.0,
     };
@@ -12576,13 +13963,14 @@ window.Farm3D = (() => {
       fireStr = live.fireOn ? (0.50 + 0.85 * L.winGlow) * flicker : 0.0;
       lanternStr = live.beaconOn ? (.42+L.lantern*1.15) : 0;
     } else if (currentSceneId === 'cabin') {
-      firePos = [mapX(250) + 0.16, 1.05, -6.45];
-      lanternPos = [mapX(250) - 0.98, 5.28, -6.70];
+      firePos = cabin ? [5.96,1.32,-6.08] : [mapX(250) + 0.16, 1.05, -6.45];
+      lanternPos = cabin ? [4.19,5.071,-5.73] : [mapX(250) - 0.98, 5.28, -6.70];
       fireStr = live.fireOn ? (0.90 + 0.95 * L.winGlow) * flicker : 0.0;
       lanternStr = (0.52 + 0.58 * L.winGlow) * flicker;
+      if (cabin && !cabinBackVisible()) fireStr=lanternStr=0;
     } else if (currentSceneId === 'garden') {
-      firePos = [7.80, 1.85, -5.50];
-      lanternPos = [mapX(214), 2.05, mapZ(124)];
+      firePos = garden ? [7.95,2.2,-6.03] : [7.80, 1.85, -5.50];
+      lanternPos = garden ? [3.78,1.74,.66] : [mapX(214), 2.05, mapZ(124)];
       fireStr = L.winGlow * 0.78;
       lanternStr = L.lantern * 0.75 * flicker;
     } else if (currentSceneId === 'study') {
@@ -12626,8 +14014,8 @@ window.Farm3D = (() => {
       fireStr = L.lantern * 0.88 * flicker;
       lanternStr = L.lantern * 0.48;
     } else if (currentSceneId === 'nightferry') {
-      firePos = [-1.50, 3.50, 0.20];
-      lanternPos = [7.20, 3.50, 0.20];
+      firePos = diorama ? [-2.143,3.593,-.536] : [-1.50, 3.50, 0.20];
+      lanternPos = diorama ? [8.013,3.593,-.536] : [7.20, 3.50, 0.20];
       fireStr = (0.35 + L.lantern * 0.65) * flicker;
       lanternStr = (0.35 + L.lantern * 0.65) * flicker;
     } else if (currentSceneId === 'greenhouse') {
@@ -12662,27 +14050,26 @@ window.Farm3D = (() => {
       lanternStr = 0.55;
     } else if (currentSceneId === 'weatherstation') {
       firePos = [-5.60, 2.00, -1.60];
-      lanternPos = [9.05, 7.85, -3.80];
-      fireStr = L.lantern * 0.62;
-      lanternStr = L.lantern * 0.85;
+      lanternPos = diorama ? [8.46,3.028,-2.39] : [9.05, 7.85, -3.80];
+      const on=!(diorama && live.alpine?.lamp===false);
+      fireStr = on ? L.lantern * 0.62 : 0;
+      lanternStr = on ? L.lantern * 0.85 : 0;
     } else if (currentSceneId === 'watermill') {
-      firePos = [-10.80, 2.15, 3.80];
-      lanternPos = [6.80, 2.15, 3.80];
-      fireStr = L.lantern * 0.72 * flicker;
-      lanternStr = L.lantern * 0.72 * flicker;
+      firePos = diorama ? [-9.15,2.305,3.801] : [-10.80, 2.15, 3.80];
+      lanternPos = diorama ? [6.867,2.305,3.801] : [6.80, 2.15, 3.80];
+      fireStr = lanternStr = diorama && live.mill?.lamp===false ? 0 : L.lantern * .72 * flicker;
     } else if (currentSceneId === 'aurora') {
-      firePos = [0.00, 1.05, 5.20];
-      lanternPos = [9.60, 1.05, 4.40];
-      fireStr = 0.85 * flicker;
-      lanternStr = 0.92 * flicker;
+      firePos = diorama ? [-8.25,1.39,3.302] : [0.00,1.05,5.20];
+      lanternPos = diorama ? [8.15,1.84,3.197] : [9.60,1.05,4.40];
+      fireStr = diorama && live.polar?.lamp===false ? 0 : .85*flicker;
+      lanternStr = diorama && live.polar?.lamp===false ? 0 : .92*flicker;
     } else if (currentSceneId === 'glowgrove') {
-      firePos = [-7.60, 4.60, -1.80];
-      lanternPos = [7.20, 5.20, -1.20];
-      fireStr = 0.95 * flicker;
-      lanternStr = 0.95 * flicker;
+      firePos = diorama ? [-7.761,5.47,.35] : [-7.60,4.60,-1.80];
+      lanternPos = diorama ? [7.518,5.93,.31] : [7.20,5.20,-1.20];
+      fireStr = lanternStr = diorama && live.glade?.lamp===false ? 0 : .95*flicker;
     } else if (currentSceneId === 'clocktower') {
-      firePos = [-0.90, 3.20, -7.20];
-      lanternPos = [10.60, 3.20, -7.20];
+      firePos = diorama ? [-1.114,3.593,-7.107] : [-.9,3.2,-7.2];
+      lanternPos = diorama ? [11.673,3.021,-7.107] : [10.6,3.2,-7.2];
       fireStr = (0.45 + 0.65 * L.winGlow) * flicker;
       lanternStr = (0.45 + 0.65 * L.winGlow) * flicker;
     } else if (currentSceneId === 'glasshall') {
@@ -12714,16 +14101,16 @@ window.Farm3D = (() => {
     gl.viewport(0, 0, lw, lh);
     gl.enable(gl.DEPTH_TEST);
     gl.depthFunc(gl.LESS);
-    gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0]);
-    gl.clearBufferfv(gl.COLOR, 1, [0.5, 0.5, 1.0, 1.0]);
-    gl.clearBufferfi(gl.DEPTH_STENCIL, 0, 1.0, 0);
+    // A cached backdrop overwrites both color targets and depth. Only
+    // pixel models use stencil, and those always take the clear path.
+    if (!cachePhoto) clearSceneTargets(gl);
 
     const festivalColors = currentSceneId === 'farm' ? null : festivalDioramaColors[live.festival];
     const festivalPattern = festivalColors ? FESTIVAL_DEFS.findIndex(fest => fest.id === live.festival) + 1 : 0;
     const applyCommon = prog => {
       gl.uniformMatrix4fv(uLoc(prog, 'uVP'), false, VP);
       gl.uniformMatrix4fv(uLoc(prog, 'uV'), false, V);
-      gl.uniform3fv(uLoc(prog, 'uSunDir'), L.sunDir);
+      set3fv(uLoc(prog,'uSunDir'), L.sunDir);
       gl.uniform3fv(uLoc(prog, 'uSunCol'), L.sunCol);
       gl.uniform3fv(uLoc(prog, 'uSkyCol'), L.skyCol);
       gl.uniform3fv(uLoc(prog, 'uGroundCol'), L.groundCol);
@@ -12734,38 +14121,54 @@ window.Farm3D = (() => {
       gl.uniform1i(uLoc(prog, 'uExtraLightCount'), extraLightCount);
       gl.uniform4fv(uLoc(prog, 'uExtraLightPos[0]'), extraLightPosBuf);
       gl.uniform4fv(uLoc(prog, 'uExtraLightCol[0]'), extraLightColBuf);
-      gl.uniform1f(uLoc(prog, 'uWinGlow'), L.winGlow);
-      gl.uniform3fv(uLoc(prog, 'uGrassTint'), S.grassTint);
-      gl.uniform3fv(uLoc(prog, 'uLeafTint'), S.leafTint);
-      gl.uniform3fv(uLoc(prog, 'uMtnFarTint'), S.mtnFarTint);
-      gl.uniform3fv(uLoc(prog, 'uMtnMidTint'), S.mtnMidTint);
-      gl.uniform1f(uLoc(prog, 'uSnowMix'), S.snowMix);
-      gl.uniform1f(uLoc(prog, 'uFireOn'), live.fireOn ? 1.0 : 0.0);
-      gl.uniform1f(uLoc(prog, 'uRainOn'), live.rainOn ? 1.0 : 0.0);
+      set1f(uLoc(prog,'uWinGlow'), L.winGlow);
+      set3fv(uLoc(prog,'uGrassTint'), S.grassTint);
+      set3fv(uLoc(prog,'uLeafTint'), S.leafTint);
+      set3fv(uLoc(prog,'uMtnFarTint'), S.mtnFarTint);
+      set3fv(uLoc(prog,'uMtnMidTint'), S.mtnMidTint);
+      set1f(uLoc(prog,'uSnowMix'), S.snowMix);
+      set1f(uLoc(prog,'uFireOn'), live.fireOn ? 1.0 : 0.0);
+      set1f(uLoc(prog,'uRainOn'), live.rainOn ? 1.0 : 0.0);
       gl.uniform1f(uLoc(prog, 'uBright'), cfg.bright);
-      gl.uniform1i(uLoc(prog, 'uCamp'), currentSceneId === 'camp' ? 1 : 0);
-      gl.uniform1i(uLoc(prog, 'uCoast'), currentSceneId === 'sea' ? 1 : 0);
-      gl.uniform1i(uLoc(prog, 'uCabin'), currentSceneId === 'cabin' ? 1 : 0);
-      gl.uniform1i(uLoc(prog, 'uGarden'), currentSceneId === 'garden' ? 1 : 0);
-      gl.uniform1i(uLoc(prog, 'uStudy'), currentSceneId === 'study' ? 1 : 0);
+      set1i(uLoc(prog,'uCamp'), currentSceneId === 'camp' ? 1 : 0);
+      set1i(uLoc(prog,'uCoast'), currentSceneId === 'sea' ? 1 : 0);
+      set1i(uLoc(prog,'uCabin'), currentSceneId === 'cabin' ? 1 : 0);
+      set1i(uLoc(prog,'uGarden'), currentSceneId === 'garden' ? 1 : 0);
+      set1i(uLoc(prog,'uStudy'), currentSceneId === 'study' ? 1 : 0);
       gl.uniform1i(uLoc(prog, 'uPond'), currentSceneId === 'pond' ? 1 : 0);
-      gl.uniform1i(uLoc(prog, 'uSceneIdx'), SCENE_IDX[currentSceneId] || 0);
-      gl.uniform1f(uLoc(prog, 'uFestivalPattern'), festivalPattern);
+      set1i(uLoc(prog,'uSceneIdx'), SCENE_IDX[currentSceneId] || 0);
+      if(prog===splatProg || currentSceneId==='space'){
+        set1i(uLoc(prog,'uPixelOrbit'),currentSceneId==='space'?live.orbit:-1);
+        gl.uniform1f(uLoc(prog,'uOrbitT'),animTime-live.orbitStart);
+      }
+      set1f(uLoc(prog,'uFestivalPattern'), festivalPattern);
       if (festivalColors) {
         gl.uniform3f(uLoc(prog, 'uFestivalBase'), festivalColors[0], festivalColors[1], festivalColors[2]);
         gl.uniform3f(uLoc(prog, 'uFestivalHighlight'), festivalColors[3], festivalColors[4], festivalColors[5]);
       }
     };
 
+    if (currentSceneId === 'space' && live.armOn) live.armPhase=(live.armPhase+dt*.742)%(2*Math.PI);
     if (currentSceneId === 'train' && live.trainOn) live.trainScroll += dt * 4.4;
     if (currentSceneId === 'airship') live.airshipScroll += dt * 1.15;
     const scrollX = currentSceneId === 'train' ? live.trainScroll : (currentSceneId === 'airship' ? live.airshipScroll : 0.0);
 
     if (yard) {
       const scale = isOrtho ? halfH / dist : Math.tan(fov/2);
-      farmModels.get(farmStyle).render(L, animTime, live.chimeOn, applyCommon, fbo, lw, lh, eye, [scale*asp,scale]);
-    } else if (cfg.mode === 'cuboid' || festivalBatch) {
-      cuboidProg = getCuboidProg(currentSceneId);
+      const cacheKey = cachePhoto ? [pose.cam, ...VP, cfg.bright, cfg.tod, live.fireOn, coast && live.beaconOn, cabin && live.cabin?.curtain,
+        live.rainOn, live.rainOn && Math.round(live.rainStrength*100), Math.round(live.season*1000),
+        cfg.tod==='sync' && Math.floor(live.clock*60)].join('|') : null;
+      currentModel().render(L, animTime, live.chimeOn, applyCommon, fbo, lw, lh, eye, [scale*asp,scale], VP, V, cacheKey, trainX, live.clock, live);
+    } else if (diorama || cfg.mode === 'cuboid' || festivalBatch) {
+      const light=diorama && dioramaSun(model,L.sunDir,fbo,lw,lh);
+      cuboidProg = diorama ? model.program : getCuboidProg(currentSceneId);
+      // Airship mixes atlas and Blender tags. Other dioramas only need
+      // the generic material path when festival props are present.
+      if (diorama && model.materialOnly && festivalBatch) {
+        cuboidProg = model.festivalProgram ??= verifyProg(linkDeferred(
+          shaderSrcs.makeSceneVS(true,currentSceneId),
+          shaderSrcs.buildCuboidFSForScene(currentSceneId,true)));
+      }
       gl.enable(gl.CULL_FACE);
       gl.useProgram(cuboidProg);
       applyCommon(cuboidProg);
@@ -12773,24 +14176,231 @@ window.Farm3D = (() => {
       gl.uniform1f(uLoc(cuboidProg, 'uTrainX'), trainX);
       gl.uniform1f(uLoc(cuboidProg, 'uClockHour'), live.clock);
       gl.uniform1f(uLoc(cuboidProg, 'uScrollX'), scrollX);
-      gl.uniform1f(uLoc(cuboidProg, 'uFanOn'), live.fanOn ? 1.0 : 0.0);
-      gl.uniform1f(uLoc(cuboidProg, 'uClockOn'), live.clockOn ? 1.0 : 0.0);
+      set1f(uLoc(cuboidProg,'uFanOn'), live.fanOn ? 1.0 : 0.0);
+      set1f(uLoc(cuboidProg,'uClockOn'), live.clockOn ? 1.0 : 0.0);
       gl.uniform4f(uLoc(cuboidProg, 'uBoard'), BOARD_MIN_X, BOARD_MIN_Z, BOARD_SIZE, BOARD_SIZE);
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, atlasTex);
-      gl.uniform1i(uLoc(cuboidProg, 'uAtlas'), 0);
+      set1i(uLoc(cuboidProg,'uAtlas'), 0);
       gl.activeTexture(gl.TEXTURE2);
       gl.bindTexture(gl.TEXTURE_2D, cuboidBatch.groundAoTex);
-      gl.uniform1i(uLoc(cuboidProg, 'uGroundAO'), 2);
+      set1i(uLoc(cuboidProg,'uGroundAO'), 2);
+      if (diorama) {
+        gl.uniformMatrix4fv(uLoc(cuboidProg,'uLight'),false,light);
+        set3fv(uLoc(cuboidProg,'uCamera'),eye);
+        set1i(uLoc(cuboidProg,'uReal'),photo);
+        set1i(uLoc(cuboidProg,'uSceneDepth'),3);
+        set1i(uLoc(cuboidProg,'uScans'),5);
+        gl.activeTexture(gl.TEXTURE5);
+        gl.bindTexture(gl.TEXTURE_2D_ARRAY,photo ? (model.compactScans && festivalBatch ? fullScans.layers : model.scans) : null);
+        if(currentSceneId==='space'){
+          set1i(uLoc(cuboidProg,'uModelSpring'),live.festival==='spring');
+          gl.uniform1f(uLoc(cuboidProg,'uArmPhase'), live.armPhase);
+          const maps=['uEarthMap','uCloudMap','uNightMap','uMoonMap','uFlight'];
+          const orbit=model.orbital;
+          set1i(uLoc(cuboidProg,'uOrbit'),live.orbit);
+          set1i(uLoc(cuboidProg,'uMapped'),orbit.index===live.orbit);
+          for(let i=0;i<maps.length;i++){
+            gl.uniform1i(uLoc(cuboidProg,maps[i]),7+i);
+            gl.activeTexture(gl.TEXTURE7+i);
+            gl.bindTexture(gl.TEXTURE_2D,orbit.maps?.[i]??orbit.instruments);
+          }
+        }
+        if(currentSceneId==='karst'){
+          const cave=live.grotto;
+          gl.uniform4f(uLoc(cuboidProg,'uRiver'),cave?.flow??animTime,cave?.drips??1,cave?.rims??1,cave?.lamp===false?0:1);
+          gl.uniform3f(uLoc(cuboidProg,'uSurvey'),cave?.echo??100,cave?.page??0,cave?.water??1);
+          gl.uniform1i(uLoc(cuboidProg,'uPondMirror'),8);
+          gl.uniform1i(uLoc(cuboidProg,'uPondPass'),0);
+          gl.uniform2f(uLoc(cuboidProg,'uPondResolution'),0,0);
+          for(const [unit,name] of [[9,'uLimestone'],[10,'uSurveyMap']]){
+            gl.uniform1i(uLoc(cuboidProg,name),unit);
+            gl.activeTexture(gl.TEXTURE0+unit);
+            gl.bindTexture(gl.TEXTURE_2D,model[name]);
+          }
+        }
+        if(currentSceneId==='kiteroof'){
+          const r=live.roof;
+          gl.uniform4f(uLoc(cuboidProg,'uRoof'),r?.age??live.windTime,r?.flight??0,r?.cloth??1,r?.birds??1);
+          gl.uniform2f(uLoc(cuboidProg,'uRoofLens'),asp,isOrtho?halfH/dist:Math.tan(fov*.5));
+        }
+        if(currentSceneId==='glasshall'){
+          const h=live.hall;
+          gl.uniform4f(uLoc(cuboidProg,'uHall'),h?.opening??0,h?.turn??1,h?.prism??0,h?.keys?1:0);
+          gl.uniform4f(uLoc(cuboidProg,'uHallLight'),h?.west===false?0:1,h?.east===false?0:1,h?.candles??1,h?.page??0);
+          const hour=cfg.tod==='sync'?Math.floor(live.clock*60)/60:cfg.tod==='sunset'?17.8:cfg.tod==='night'?22:14;
+          gl.uniform3f(uLoc(cuboidProg,'uHallView'),asp,isOrtho?halfH/dist:Math.tan(fov*.5),hour);
+          gl.activeTexture(gl.TEXTURE8);
+          gl.bindTexture(gl.TEXTURE_2D,model.lancets);
+          set1i(uLoc(cuboidProg,'uLancets'),8);
+        }
+        if(currentSceneId==='clocktower'){
+          const loft=live.loft;
+          gl.uniform4f(uLoc(cuboidProg,'uLoft'),loft?.angle??0,loft?.pendulum??0,loft?.small??3.25,loft?.key??0);
+          gl.uniform2f(uLoc(cuboidProg,'uLoftLens'),asp,isOrtho?halfH/dist:Math.tan(fov*.5));
+        }
+        if(currentSceneId==='glowgrove'){
+          const g=live.glade;
+          gl.uniform4f(uLoc(cuboidProg,'uMyco'),g?.lamp===false?0:1,g?.dew??1,g?.insects??1,g?.wind??1);
+          set1f(uLoc(cuboidProg,'uBurst'),g?.burst??100);
+          gl.uniform2f(uLoc(cuboidProg,'uGroveLens'),asp,isOrtho?halfH/dist:Math.tan(fov*.5));
+        }
+        if(currentSceneId==='aurora'){
+          const polar=live.polar,tracks=polar?.tracks||[];
+          polarTracks.fill(0);
+          for(let i=0;i<Math.min(tracks.length,32);i++){
+            const tr=tracks[tracks.length-1-i], [x,y,z]=polarFoot(tr.x,tr.y);
+            polarTracks.set([x+.073*tr.side,z,y,clamp01(1-tr.age/(tr.ice?3.5:13))],4*i);
+          }
+          gl.uniform4fv(uLoc(cuboidProg,'uTracks[0]'),polarTracks);
+          gl.uniform4f(uLoc(cuboidProg,'uBoreal'),polar?.wind??1,polar?.bell??0,polar?.lamp===false?0:1,polar?.ice===false?0:1);
+          gl.uniform2f(uLoc(cuboidProg,'uFrostLens'),asp,isOrtho?halfH/dist:Math.tan(fov*.5));
+          gl.uniform1i(uLoc(cuboidProg,'uPondPass'),0);
+          gl.uniform2f(uLoc(cuboidProg,'uPondResolution'),0,0);
+          gl.uniform1i(uLoc(cuboidProg,'uPondMirror'),8);
+        }
+        if(currentSceneId==='watermill'){
+          const mill=live.mill;
+          gl.uniform4f(uLoc(cuboidProg,'uMill'),mill?.spin??animTime*.52,mill?.flow??animTime,mill?.gate??0,mill?.river??1);
+          gl.uniform2f(uLoc(cuboidProg,'uMillPower'),mill?.lamp===false?0:1,mill?.stone===false?0:1);
+          gl.uniform2f(uLoc(cuboidProg,'uMillLens'),asp,isOrtho?halfH/dist:Math.tan(fov*.5));
+          gl.uniform1i(uLoc(cuboidProg,'uPondPass'),0);
+          gl.uniform2f(uLoc(cuboidProg,'uPondResolution'),0,0);
+          gl.uniform1i(uLoc(cuboidProg,'uPondMirror'),8);
+        }
+        if(currentSceneId==='weatherstation'){
+          const met=live.alpine;
+          gl.uniform4f(uLoc(cuboidProg,'uMet'),met?.spin??animTime,met?.wind??1,met?.lamp===false?0:1,met?.mark??0);
+          for(const [unit,key] of [[8,'uTundra'],[9,'uMetLabels']]){
+            gl.uniform1i(uLoc(cuboidProg,key),unit);
+            gl.activeTexture(gl.TEXTURE0+unit);
+            gl.bindTexture(gl.TEXTURE_2D,model[key]);
+          }
+        }
+        if(currentSceneId==='projection'){
+          const film=live.cinema;
+          gl.uniform4f(uLoc(cuboidProg,'uCinema'),film?.speed??animTime,film?.index??0,film?.age??2.5,film?.show===false?0:1);
+          gl.uniform2f(uLoc(cuboidProg,'uHouse'),film?.lights?1:0,film?.vent===false?0:animTime*5.7);
+          for(const [unit,key] of [[7,'uFilms'],[8,'uPosters']]){
+            gl.uniform1i(uLoc(cuboidProg,key),unit);
+            gl.activeTexture(gl.TEXTURE0+unit);
+            gl.bindTexture(gl.TEXTURE_2D,model[key]);
+          }
+        }
+        if(landscapeMaps.has(currentSceneId)){
+          const f=isOrtho?halfH/dist:Math.tan(fov*.5);
+          gl.uniform2f(uLoc(cuboidProg,'uLandscapeLens'),asp*f,f);
+        }
+        if(currentSceneId==='printshop'||currentSceneId==='nightferry'){
+          const f=isOrtho?halfH/dist:Math.tan(fov*.5);
+          gl.uniform2f(uLoc(cuboidProg,'uDistrictLens'),asp*f,f);
+        }
+        if(currentSceneId==='printshop'){
+          const ink=live.letterpress;
+          gl.uniform4f(uLoc(cuboidProg,'uPress'),ink?.reel??0,ink?.pendulum??0,ink?.pull??0,ink?.stamp??0);
+          gl.uniform3f(uLoc(cuboidProg,'uInk'),ink?.lamp===false?0:1,ink?.proof?1:0,ink?.sealed?1:0);
+          for(const [index,key] of ['uSpecimen','uWoodcuts'].entries()){
+            gl.uniform1i(uLoc(cuboidProg,key),7+index);
+            gl.activeTexture(gl.TEXTURE7+index);
+            gl.bindTexture(gl.TEXTURE_2D,model[key]);
+          }
+        }
+        if(currentSceneId==='deep'){
+          const sea=live.abyss;
+          gl.uniform4f(uLoc(cuboidProg,'uAbyss'),sea?.age??animTime,sea?.light===false?0:1,
+            sea?.bubble===false?0:1,sea?.sonar===false?0:1);
+          gl.uniform4f(uLoc(cuboidProg,'uDive'),sea?.valve??animTime*.55,sea?.vent??animTime*9.2,
+            Number.isFinite(sea?.drone)?sea.drone:-1,sea?.current===false?0:1);
+          set1i(uLoc(cuboidProg,'uDivePrints'),7);
+          gl.activeTexture(gl.TEXTURE7);
+          gl.bindTexture(gl.TEXTURE_2D,model.divePrints);
+        }
+        if(currentSceneId==='nightferry'){
+          const f=live.wharf,t=(f?.travel??16)%43;
+          const ease=x=>{x=clamp01(x);return x*x*(3-2*x);};
+          // Share the 2D timetable. The last few metres ease into the landing.
+          const enter=1-ease(t/12),leave=ease((t-24)/18);
+          const ramp=ease((t-12)/1.45)*(1-ease((t-22.55)/1.45));
+          gl.uniform4f(uLoc(cuboidProg,'uVessel'),4.96+38*enter*enter-46*leave,-6.38-9*enter-13*leave,
+            Math.sqrt(enter*(1-enter)+leave*(1-leave))*2,f?.boat===false?-1:ramp);
+          gl.uniform4f(uLoc(cuboidProg,'uHarbor'),f?.water===false?0:1,f?.lamp===false?0:1,
+            f?.buoy===false?0:1,f?.fog===false?0:1);
+          gl.uniform1i(uLoc(cuboidProg,'uPondMirror'),8);
+          gl.uniform1i(uLoc(cuboidProg,'uBoatMirror'),10);
+          gl.uniform1i(uLoc(cuboidProg,'uPondPass'),0);
+          gl.uniform2f(uLoc(cuboidProg,'uPondResolution'),0,0);
+          set1i(uLoc(cuboidProg,'uHarborSigns'),11);
+          gl.activeTexture(gl.TEXTURE11);
+          gl.bindTexture(gl.TEXTURE_2D,model.signs);
+        }
+        if(currentSceneId==='hotspring'){
+          const bath=live.onsen;
+          gl.uniform4f(uLoc(cuboidProg,'uBath'),bath?.current===false?0:1,bath?.bubbles===false?0:1,
+            bath?.steam===false?0:1,bath?.stove===false?0:1);
+          gl.uniform1i(uLoc(cuboidProg,'uPondMirror'),8);
+          gl.uniform1i(uLoc(cuboidProg,'uPondPass'),0);
+          gl.uniform2f(uLoc(cuboidProg,'uPondResolution'),0,0);
+        }
+        if(currentSceneId==='desert'){
+          const air=live.caravan;
+          if(air?.wind!==false)live.windTime+=dt;
+          gl.uniform4f(uLoc(cuboidProg,'uCaravan'),air?.wind===false?-1:live.windTime,air?.cloth===false?0:1,
+            air?.chime===false?0:1,air?.jar===false?0:1);
+          set1f(uLoc(cuboidProg,'uOilLamp'),air?.lamp===false?0:1);
+        }
+        if(currentSceneId==='greenhouse'){
+          set1f(uLoc(cuboidProg,'uDownpour'),live.rainStrength);
+          gl.uniform1i(uLoc(cuboidProg,'uPondMirror'),8);
+          gl.uniform1i(uLoc(cuboidProg,'uPondPass'),0);
+          gl.uniform2f(uLoc(cuboidProg,'uPondResolution'),0,0);
+        }
+        if(currentSceneId==='train'){
+          set1i(uLoc(cuboidProg,'uValley'),8);
+          gl.activeTexture(gl.TEXTURE8);
+          gl.bindTexture(gl.TEXTURE_2D,model.valley||null);
+        }
+        if (currentSceneId==='study'||currentSceneId==='pond'||currentSceneId==='train'||currentSceneId==='laundry'||currentSceneId==='bamboo') {
+          set1i(uLoc(cuboidProg,'uModelSpring'),live.festival==='spring');
+          set1i(uLoc(cuboidProg,'uStudyPaper'),7);
+          gl.activeTexture(gl.TEXTURE7);
+          model.prints ??= currentSceneId==='bamboo' ? createMonasteryPrints(gl)
+            : currentSceneId==='laundry' ? createLaundryPrints(gl)
+            : currentSceneId==='train' ? createRailPrints(gl) : createStudyPrints(gl);
+          gl.bindTexture(gl.TEXTURE_2D,model.prints);
+        }
+        // Avoid a second full scene pass on every frame of automatic rotation.
+        const floorMirror=photo&&currentSceneId==='greenhouse'&&!cfg.spin;
+        const bathMirror=currentSceneId==='hotspring'&&!cfg.spin;
+        const harborMirror=currentSceneId==='nightferry'&&!cfg.spin;
+        const caveMirror=currentSceneId==='karst'&&!cfg.spin;
+        const millMirror=currentSceneId==='watermill'&&!cfg.spin;
+        const polarMirror=currentSceneId==='aurora'&&!cfg.spin;
+        const pond=polarMirror||millMirror||caveMirror||harborMirror||bathMirror||currentSceneId==='pond'||currentSceneId==='bamboo'||floorMirror;
+        const viewKey=cachePhoto || pond ? [photo,floorMirror,live.hall?.west,live.hall?.east,live.hall?.candles,live.hall?.page,live.glade?.lamp,live.polar?.lamp,live.polar?.ice,live.mill?.lamp,live.mill?.stone,live.alpine?.lamp,live.cinema?.show,live.cinema?.lights,live.cinema?.index,live.grotto?.lamp,live.letterpress?.lamp,live.letterpress?.proof,live.letterpress?.sealed,live.abyss?.light,live.abyss?.sonar,live.abyss?.current,live.wharf?.lamp,live.wharf?.fog,currentSceneId==='nightferry'?Math.floor(live.clock*60):0,live.caravan?.lamp,live.onsen?.stove,currentSceneId==='space'?live.orbit:0,pose.cam,...VP,cfg.bright,cfg.tod,live.festival,
+          live.rainOn,Math.round(live.rainStrength*100),live.fireOn,Math.round(live.season*1000),cfg.tod==='sync' && Math.floor(live.clock*60),
+          JSON.stringify(live.decors)].join('|') : null;
+        const key=cachePhoto ? viewKey : null;
+        if(pond){
+          model.mirror ??= createPondMirror(gl,uLoc,Mat4,polarMirror ? -.16 : millMirror ? -.46 : caveMirror ? -.56 : harborMirror ? -.376 : bathMirror ? .024 : currentSceneId==='bamboo' ? .061 : currentSceneId==='greenhouse' ? 0 : -.14);
+          model.mirror(model,VP,viewKey,fbo,lw,lh,cuboidProg);
+          if(harborMirror){
+            model.boatMirror ??= createPondMirror(gl,uLoc,Mat4,-.376,true);
+            model.boatMirror(model,VP,viewKey,fbo,lw,lh,cuboidProg);
+          }
+        }
+        model.draw(key,fbo,lw,lh,live.orbit);
+      }
       if (festivalBatch) {
+        if (diorama) gl.uniform1i(uLoc(cuboidProg,'uOrnament'),1);
         gl.bindVertexArray(festivalBatch.vao);
         gl.drawArrays(gl.TRIANGLES, 0, festivalBatch.count);
+        if (diorama) gl.uniform1i(uLoc(cuboidProg,'uOrnament'),0);
       }
-      if (cfg.mode === 'cuboid') {
+      if (!diorama && cfg.mode === 'cuboid') {
         gl.bindVertexArray(cuboidBatch.vao);
         gl.drawArrays(gl.TRIANGLES, 0, cuboidBatch.count);
       }
-      if (cfg.mode === 'cuboid' && cuboidBatch.sheetCount) {
+      if (!diorama && cfg.mode === 'cuboid' && cuboidBatch.sheetCount) {
         gl.drawBuffers([gl.COLOR_ATTACHMENT0]);
         gl.enable(gl.BLEND);
         gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ZERO,gl.ONE);
@@ -12810,31 +14420,31 @@ window.Farm3D = (() => {
       gl.useProgram(sp);
       applyCommon(sp);
       const ptScale = isOrtho ? (lh / (halfH * 2.0)) * 1.20 : (lh * 1.66);
-      gl.uniform1f(uLoc(sp, 'uPointScale'), ptScale);
-      gl.uniform1i(uLoc(sp, 'uIsOrtho'), isOrtho ? 1 : 0);
+      set1f(uLoc(sp,'uPointScale'), ptScale);
+      set1i(uLoc(sp,'uIsOrtho'), isOrtho ? 1 : 0);
       gl.bindVertexArray(splatBatch.vao);
       gl.drawArrays(gl.POINTS, 0, splatBatch.count);
     }
 
     // 把全部构件沿太阳方向压到地表，叠一层不重复压暗的平面投影阴影
-    if (!yard && L.sunDir[1] > 0.12 && cuboidBatch) {
+    if (!model && L.sunDir[1] > 0.12 && cuboidBatch) {
       verifyProg(castShadowProg);
       const sunLum = L.sunCol[0] * 0.30 + L.sunCol[1] * 0.50 + L.sunCol[2] * 0.20;
       const shA = (room ? .13 : .36) * Math.min(1.0, Math.max(0.35, sunLum)) * (live.rainOn ? .42 : 1);
       gl.useProgram(castShadowProg);
       gl.uniformMatrix4fv(uLoc(castShadowProg, 'uVP'), false, VP);
       gl.uniformMatrix4fv(uLoc(castShadowProg, 'uV'), false, V);
-      gl.uniform3fv(uLoc(castShadowProg, 'uSunDir'), L.sunDir);
+      set3fv(uLoc(castShadowProg,'uSunDir'), L.sunDir);
       gl.uniform1f(uLoc(castShadowProg, 'uTime'), animTime);
-      gl.uniform1f(uLoc(castShadowProg, 'uFireOn'), live.fireOn ? 1.0 : 0.0);
-      gl.uniform1f(uLoc(castShadowProg, 'uRainOn'), live.rainOn ? 1.0 : 0.0);
+      set1f(uLoc(castShadowProg,'uFireOn'), live.fireOn ? 1.0 : 0.0);
+      set1f(uLoc(castShadowProg,'uRainOn'), live.rainOn ? 1.0 : 0.0);
       gl.uniform1f(uLoc(castShadowProg, 'uTrainX'), trainX);
       gl.uniform1f(uLoc(castShadowProg, 'uClockHour'), live.clock);
       gl.uniform1f(uLoc(castShadowProg, 'uScrollX'), scrollX);
-      gl.uniform1f(uLoc(castShadowProg, 'uFanOn'), live.fanOn ? 1.0 : 0.0);
-      gl.uniform1f(uLoc(castShadowProg, 'uClockOn'), live.clockOn ? 1.0 : 0.0);
+      set1f(uLoc(castShadowProg,'uFanOn'), live.fanOn ? 1.0 : 0.0);
+      set1f(uLoc(castShadowProg,'uClockOn'), live.clockOn ? 1.0 : 0.0);
       gl.uniform4f(uLoc(castShadowProg, 'uBoard'), BOARD_MIN_X, BOARD_MIN_Z, BOARD_SIZE, BOARD_SIZE);
-      gl.uniform1f(uLoc(castShadowProg, 'uShadowA'), shA);
+      set1f(uLoc(castShadowProg,'uShadowA'), shA);
       const floorY = uLoc(castShadowProg, 'uFloorY');
       gl.uniform1f(floorY, 0);
       gl.enable(gl.BLEND);
@@ -12859,7 +14469,7 @@ window.Farm3D = (() => {
         gl.uniform1f(floorY, TOWN_WALK_HEIGHT);
         gl.uniform4f(uLoc(castShadowProg, 'uBoard'),
           BOARD_MIN_X, TOWN_WALK_BACK, BOARD_SIZE, mapZ(112) - TOWN_WALK_BACK);
-        gl.uniform1f(uLoc(castShadowProg, 'uShadowA'), shA*.8);
+        set1f(uLoc(castShadowProg,'uShadowA'), shA*.8);
         drawShadowCasters();
       }
       gl.disable(gl.POLYGON_OFFSET_FILL);
@@ -12880,13 +14490,13 @@ window.Farm3D = (() => {
       gl.disable(gl.CULL_FACE);
       gl.useProgram(bp);
       gl.uniformMatrix4fv(uLoc(bp, 'uVP'), false, VP);
-      gl.uniform3fv(uLoc(bp, 'uOrigin'), [mapX(266), 7.25, mapZ(118)]);
-      gl.uniform1f(uLoc(bp, 'uStrength'), 0.10 + L.winGlow * 0.59);
+      set3fv(uLoc(bp,'uOrigin'), [mapX(266), 7.25, mapZ(118)]);
+      set1f(uLoc(bp,'uStrength'), 0.10 + L.winGlow * 0.59);
       gl.bindVertexArray(beamVao);
       const baseAng = animTime * 0.55 + 2.85;
-      gl.uniform1f(uLoc(bp, 'uAngle'), baseAng);
+      set1f(uLoc(bp,'uAngle'), baseAng);
       gl.drawArrays(gl.TRIANGLES, 0, 12);
-      gl.uniform1f(uLoc(bp, 'uAngle'), baseAng + Math.PI);
+      set1f(uLoc(bp,'uAngle'), baseAng + Math.PI);
       gl.drawArrays(gl.TRIANGLES, 0, 12);
       gl.depthMask(true);
       gl.disable(gl.BLEND);
@@ -12894,13 +14504,13 @@ window.Farm3D = (() => {
 
     // 3D 雨丝和涟漪使用实例化四边形，雪花和樱花花瓣保留点粒子。
     // 室内带窗场景雨雪严格限定在室外窗外区域（z ∈ [-14.8, -8.6]），绝不飘进室内！
-    const noWeatherScenes = currentSceneId === 'projection' || currentSceneId === 'space'
+    const noWeatherScenes = (diorama && currentSceneId==='printshop') || currentSceneId === 'projection' || currentSceneId === 'space'
       || currentSceneId === 'deep' || currentSceneId === 'karst' || currentSceneId === 'glasshall';
     const windowedIndoor = currentSceneId === 'cabin' || currentSceneId === 'study'
       || currentSceneId === 'train' || currentSceneId === 'laundry'
       || currentSceneId === 'printshop' || currentSceneId === 'clocktower'
       || currentSceneId === 'greenhouse';
-    const showSnow = !noWeatherScenes && (S.snowMix > 0.55 || (currentSceneId === 'cabin' && live.snowOn));
+    const showSnow = !noWeatherScenes && (!cabin || cabinBackVisible()) && ((diorama && currentSceneId==='weatherstation' ? live.snowOn : S.snowMix > 0.55) || (currentSceneId === 'cabin' && live.snowOn));
     const showRain = !noWeatherScenes && live.rainOn && !showSnow;
     if (showRain || showSnow) {
       const wp = ensureWeatherProg();
@@ -12911,9 +14521,9 @@ window.Farm3D = (() => {
       gl.useProgram(wp);
       gl.uniformMatrix4fv(uLoc(wp, 'uVP'), false, VP);
       gl.uniform1f(uLoc(wp, 'uTime'), animTime);
-      gl.uniform1i(uLoc(wp, 'uWeatherMode'), isSnow ? 1 : 0);
-      gl.uniform1f(uLoc(wp, 'uMinZ'), -14.8);
-      gl.uniform1f(uLoc(wp, 'uMaxZ'), windowedIndoor ? -8.65 : 10.8);
+      set1i(uLoc(wp,'uWeatherMode'), isSnow ? 1 : 0);
+      set1f(uLoc(wp,'uMinZ'), -14.8);
+      set1f(uLoc(wp,'uMaxZ'), windowedIndoor ? -8.65 : 10.8);
       gl.bindVertexArray(isSnow ? weatherVao : rainVao);
       if (isSnow) gl.drawArrays(gl.POINTS, 0, weatherCount);
       else {
@@ -12922,8 +14532,8 @@ window.Farm3D = (() => {
         gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ZERO,gl.ONE);
         gl.disable(gl.CULL_FACE);
         gl.uniform2f(uLoc(wp,'uResolution'),lw,lh);
-        gl.uniform1f(uLoc(wp,'uRainStrength'),live.rainStrength);
-        gl.uniform1f(uLoc(wp,'uNight'),L.winGlow);
+        set1f(uLoc(wp,'uRainStrength'),live.rainStrength);
+        set1f(uLoc(wp,'uNight'),L.winGlow);
         const count=Math.round(rainCount*(.38+.62*live.rainStrength)*(windowedIndoor ? .5 : 1));
         gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,4,count);
         gl.enable(gl.CULL_FACE);
@@ -12941,16 +14551,18 @@ window.Farm3D = (() => {
       gl.useProgram(wp);
       gl.uniformMatrix4fv(uLoc(wp, 'uVP'), false, VP);
       gl.uniform1f(uLoc(wp, 'uTime'), animTime);
-      gl.uniform1i(uLoc(wp, 'uWeatherMode'), 2);
-      gl.uniform1f(uLoc(wp, 'uMinZ'), -11.5);
-      gl.uniform1f(uLoc(wp, 'uMaxZ'), 10.5);
+      set1i(uLoc(wp,'uWeatherMode'), 2);
+      set1f(uLoc(wp,'uMinZ'), -11.5);
+      set1f(uLoc(wp,'uMaxZ'), 10.5);
       gl.bindVertexArray(weatherVao);
-      gl.drawArrays(gl.POINTS, 0, Math.floor(weatherCount * 0.65));
+      gl.drawArrays(gl.POINTS, 0, Math.floor(weatherCount * (garden ? .33*(live.garden?.breeze ?? 1) : .65)));
       gl.depthMask(true);
       gl.disable(gl.BLEND);
     }
 
     /* --- Pass 2: 描边 + Bayer 抖动 + NEAREST 上屏 --- */
+    // Only the color and normal textures are sampled by the post pass.
+    gl.invalidateFramebuffer(gl.FRAMEBUFFER,[gl.DEPTH_ATTACHMENT,gl.STENCIL_ATTACHMENT]);
     verifyProg(postProg);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, canvas.width, canvas.height);
@@ -12960,35 +14572,63 @@ window.Farm3D = (() => {
 
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, colorTex);
-    gl.uniform1i(uLoc(postProg, 'uColorTex'), 0);
+    set1i(uLoc(postProg,'uColorTex'), 0);
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, metaTex);
-    gl.uniform1i(uLoc(postProg, 'uMetaTex'), 1);
+    set1i(uLoc(postProg,'uMetaTex'), 1);
 
     gl.uniform2f(uLoc(postProg, 'uTexSize'), lw, lh);
-    gl.uniform1f(uLoc(postProg,'uFocus'), photo ? dist : 0);
-    gl.uniform1i(uLoc(postProg, 'uYard'), yard && !cfg.res ? 1 : 0);
-    if (yard) {
+    set1f(uLoc(postProg,'uFocus'), photo ? dist : 0);
+    set1f(uLoc(postProg,'uFocusScale'),currentSceneId==='study'?.38:currentSceneId==='pond'?.59:currentSceneId==='train'?.247:currentSceneId==='space'?.108:airship?.162:currentSceneId==='printshop' && diorama ? .189 : currentSceneId==='kiteroof' && diorama ? .184 : currentSceneId==='glasshall' && diorama ? .106 : currentSceneId==='clocktower' && diorama ? .11 : currentSceneId==='glowgrove' && diorama ? .153 : currentSceneId==='aurora' && diorama ? .068 : currentSceneId==='watermill' && diorama ? .094 : currentSceneId==='weatherstation' && diorama ? .087 : currentSceneId==='karst' && diorama ? .074 : (currentSceneId==='deep'||currentSceneId==='projection') && diorama ? .106 : currentSceneId==='nightferry' && diorama ? .12 : currentSceneId==='hotspring' && diorama ? .155 : currentSceneId==='desert' && diorama ? .089 : currentSceneId==='greenhouse' && diorama ? .22 : currentSceneId==='bamboo' && diorama ? .31 : currentSceneId==='laundry' && diorama ? .29 : 1);
+    set1i(uLoc(postProg,'uFlightSky'),!!model?.cloudSea);
+    set1i(uLoc(postProg,'uFlightMist'),!!model?.cloudSea && !photo);
+    const terraceSky=photo && model?.roofSky;
+    gl.uniform3f(uLoc(postProg,'uRoofSky'),terraceSky?1:0,L.winGlow,live.roof?.age??0);
+    if(model?.cloudSea || terraceSky){
+      const scale=isOrtho ? halfH/dist : Math.tan(fov/2);
+      gl.uniform2f(uLoc(postProg,'uFlightScale'),scale*asp,scale);
+      gl.uniformMatrix4fv(uLoc(postProg,'uFlightView'),false,V);
+      set1f(uLoc(postProg,'uFlightDusk'),Math.min(1,L.winGlow/.72));
+      gl.activeTexture(gl.TEXTURE6);
+      gl.bindTexture(gl.TEXTURE_2D,terraceSky || model.cloudSea);
+      set1i(uLoc(postProg,'uCloudSea'),6);
+    }
+    set1i(uLoc(postProg,'uYard'), model && !cfg.res ? 1 : 0);
+    if (model?.cloudSea) {
+      const flue=projectUvDepth(VP,V,[8,5.24,-2.27]);
+      const top=projectUv(VP,[8,6.14,-2.27]);
+      gl.uniform4f(uLoc(postProg,'uChimney'),...flue,Math.max(0,top[1]-flue[1]));
+    } else if (garden && live.garden?.kettle>.45) {
+      const x=8.438-.514*(1-live.garden.kettle);
+      const spout=projectUvDepth(VP,V,[x,1.878,-5.68]);
+      const top=projectUv(VP,[x,2.287,-5.68]);
+      gl.uniform4f(uLoc(postProg,'uChimney'),...spout,Math.max(0,top[1]-spout[1]));
+    } else if (cabin && fireStr && live.cabin?.kettle>.45) {
+      const x=4.-1.36*(1-live.cabin.kettle);
+      const spout=projectUvDepth(VP,V,[x,1.09,-5.152]);
+      const top=projectUv(VP,[x,1.53,-5.152]);
+      gl.uniform4f(uLoc(postProg,'uChimney'),...spout,Math.max(0,top[1]-spout[1]));
+    } else if (yard && currentSceneId==='farm') {
       const flue = projectUvDepth(VP, V, [-9.78,7.69,-7.25]);
       const top = projectUv(VP, [-9.78,8.69,-7.25]);
       gl.uniform4f(uLoc(postProg,'uChimney'), ...flue, Math.max(0, top[1]-flue[1]));
     } else {
       gl.uniform4f(uLoc(postProg,'uChimney'), 0,0,0,0);
     }
-    gl.uniform1i(uLoc(postProg, 'uOutline'), cfg.outline && !photo ? 1 : 0);
-    gl.uniform1i(uLoc(postProg, 'uDither'), cfg.dither && !photo ? 1 : 0);
-    gl.uniform3fv(uLoc(postProg, 'uSkyTop'), L.skyTop);
+    set1i(uLoc(postProg,'uOutline'), cfg.outline && !photo ? 1 : 0);
+    set1i(uLoc(postProg,'uDither'), cfg.dither && !photo ? 1 : 0);
+    set3fv(uLoc(postProg,'uSkyTop'), L.skyTop);
     gl.uniform3fv(uLoc(postProg, 'uSkyBot'), L.skyBot);
     gl.uniform2fv(uLoc(postProg, 'uFireScreen'), projectUv(VP, firePos));
-    gl.uniform1f(uLoc(postProg, 'uFireGlow'), fireStr * 0.72);
+    set1f(uLoc(postProg,'uFireGlow'), fireStr * 0.72);
     gl.uniform2fv(uLoc(postProg, 'uLanternScreen'), projectUv(VP, lanternPos));
-    gl.uniform1f(uLoc(postProg, 'uLanternGlow'), clamp01(lanternStr * 0.52));
-    gl.uniform1i(uLoc(postProg, 'uGlowCount'), glowCount);
+    set1f(uLoc(postProg,'uLanternGlow'), clamp01(lanternStr * 0.52));
+    set1i(uLoc(postProg,'uGlowCount'), glowCount);
     gl.uniform4fv(uLoc(postProg, 'uGlowScreen[0]'), glowScreenBuf);
     gl.uniform4fv(uLoc(postProg, 'uGlowCol[0]'), glowColBuf);
-    gl.uniform1f(uLoc(postProg, 'uStarVis'), L.starVis);
-    gl.uniform1i(uLoc(postProg, 'uPolarSky'), currentSceneId==='aurora'?1:0);
-    gl.uniform1f(uLoc(postProg, 'uSkyClarity'), live.rainOn ? .48 : live.snowOn ? .65 : 1);
+    set1f(uLoc(postProg,'uStarVis'), L.starVis);
+    set1i(uLoc(postProg,'uPolarSky'), currentSceneId==='aurora'?1:0);
+    set1f(uLoc(postProg,'uSkyClarity'), live.rainOn ? .48 : live.snowOn ? .65 : 1);
     gl.uniform2f(uLoc(postProg, 'uViewportSize'), canvas.width, canvas.height);
     gl.uniform1f(uLoc(postProg, 'uTime'), animTime);
     gl.uniform1f(uLoc(postProg, 'uBright'), cfg.bright);
@@ -12996,10 +14636,7 @@ window.Farm3D = (() => {
     gl.bindVertexArray(emptyVao);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
-    if (!preview) {
-      preparedKey = currentSceneCacheKey();
-      rafId = requestAnimationFrame(renderFrame);
-    }
+    if (!preview) preparedKey = currentSceneCacheKey();
   }
 
   function notifyStats() {
@@ -13008,7 +14645,7 @@ window.Farm3D = (() => {
       w: fbW, h: fbH,
       cuboidCount: cuboids.length,
       splatCount: splatBatch ? splatBatch.count : 0,
-      mode: renderMode(), triangles: farmModels.get(farmStyle)?.triangles,
+      mode: renderMode(), triangles: currentModel()?.triangles,
     });
   }
 
@@ -13035,14 +14672,27 @@ window.Farm3D = (() => {
     const wx = p0[0] + (p1[0] - p0[0]) * t;
     const wz = p0[2] + (p1[2] - p0[2]) * t;
     if (Math.abs(wx) > 10.4 || wz < -6.2 || wz > 10.4) return null;
-    return { wx, wz, px: unmapX(wx), py: unmapY(wz) };
+    const pathZ=currentSceneId==='hotspring' && isCourtyard() ? bathPathZ(wx,wz,true) : currentSceneId==='nightferry' && isCourtyard() ? harborPathZ(wx,wz,true) : wz;
+    return { wx, wz, px: unmapX(wx), py: unmapY(pathZ) };
   }
 
   let preparing = null, preparedKey = null, parallelCompile = null;
+  const nativeSizes=new WeakMap();
   function startGL() {
     if (shaderSrcs) return true;
-    gl = canvas.getContext('webgl2', { antialias: false, alpha: false, preserveDrawingBuffer: true });
+    gl = canvas.getContext('webgl2', { antialias: false, alpha: false, depth: false, stencil: false, preserveDrawingBuffer: true });
     if (!gl) return false;
+    // Retain dimensions only. Never keep duplicate canvas or bitmap pixels.
+    if (window.__TAURI__ || window.__testNativeGpu) {
+      const upload=gl.texImage2D.bind(gl);
+      gl.texImage2D=(...args)=>{
+        if(args.length===6 && args[0]===gl.TEXTURE_2D){
+          const tex=gl.getParameter(gl.TEXTURE_BINDING_2D);
+          if(tex)nativeSizes.set(tex,[args[5].width,args[5].height]);
+        }
+        return upload(...args);
+      };
+    }
     parallelCompile = gl.getExtension('KHR_parallel_shader_compile');
     initShaders();
     gl.flush();
@@ -13146,16 +14796,40 @@ window.Farm3D = (() => {
     el.addEventListener('pointercancel', () => { dragging = false; });
     el.addEventListener('wheel', e => {
       e.preventDefault();
-      camera().zoom = Math.max(0.62, Math.min(2.6, camera().zoom * (e.deltaY > 0 ? 0.92 : 1.08)));
+      camera().zoom = Math.max(currentModel()?.cloudSea ? .43 : .62, Math.min(2.6, camera().zoom * (e.deltaY > 0 ? 0.92 : 1.08)));
     }, { passive: false });
     el.addEventListener('dblclick', () => {
+      if (camera()===gardenCamera && camera().cam==='persp') {
+        Object.assign(gardenCamera,gardenView);
+        return;
+      }
+      if (camera()===cabinCamera && camera().cam==='persp') {
+        Object.assign(cabinCamera,cabinView);
+        return;
+      }
+      if (camera()===seaCamera && camera().cam==='persp') {
+        Object.assign(seaCamera,seaView);
+        return;
+      }
+      if (camera()===campCamera && camera().cam==='persp') {
+        Object.assign(campCamera,campView);
+        return;
+      }
+      if (camera()===townCamera && camera().cam==='persp') {
+        Object.assign(townCamera,streetView);
+        return;
+      }
+      if (currentModel()?.diorama && camera().cam==='persp') {
+        Object.assign(camera(),dioramaView(currentSceneId));
+        return;
+      }
       if (camera() === photoCamera && camera().cam === 'persp') {
         Object.assign(photoCamera, { yaw: -.38, pitch: .36, zoom: 1.05 });
         return;
       }
       camera().yaw = camera().cam === 'front' ? 0.0 : -0.46;
       camera().pitch = camera().cam === 'front' ? 0.14 : 0.48;
-      camera().zoom = 1.0;
+      camera().zoom = currentModel()?.cloudSea ? (camera().cam==='iso'?.645:.608) : 1.0;
     });
   }
 
@@ -13180,69 +14854,167 @@ window.Farm3D = (() => {
         lastT = performance.now();
         if (renderMode() === 'splat') ensureSplatBatch();
         notifyStats();
-        if (!paused) rafId = requestAnimationFrame(renderFrame);
       } else {
         enabled = false;
-        if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+        releaseBackgrounds();
+        trimModels();
         if (canvas) canvas.hidden = true;
+        scheduleReclaim();
       }
       return true;
     },
     isEnabled() { return enabled; },
     isInitialized() { return initialized; },
-    setPaused(value) {
-      paused = value;
-      if (rafId) cancelAnimationFrame(rafId);
-      rafId = 0;
-      lastT = performance.now();
-      if (enabled && !paused) rafId = requestAnimationFrame(renderFrame);
+    setLowMemory(value) {
+      lowMemory = value;
+      if (value) { trimModels(false); trimSceneBatches(); }
     },
-    setTargetFps(fps) {
-      targetFps = Math.max(15, Math.min(60, Number(fps) || 60));
+    setPaused(value, reclaim = false) {
+      paused = value;
+      // Free inactive maps on a real visibility change, not a short render
+      // pause for a still frame or a style transition.
+      if (paused && reclaim) {
+        releaseBackgrounds();
+        trimModels(false);
+        scheduleReclaim();
+      } else if (enabled) clearTimeout(reclaimTimer);
+      lastT = performance.now();
+    },
+    renderAt(now, pixelBudget) {
+      if (!paused) renderFrame(now, false, pixelBudget);
     },
     renderOnce() {
-      if (!enabled || !gl) return;
-      // 手动首帧接管下一次绘制，避免与 setEnabled 同时启动两条动画循环。
-      if (rafId) cancelAnimationFrame(rafId);
-      const wasPaused = paused;
-      paused = false;
-      lastT = performance.now() - 1000 / Math.max(15, targetFps);
       renderFrame(performance.now());
-      if (wasPaused) {
-        paused = true;
-        if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
-      }
     },
     async loadCourtyard(style='blender') {
-      if (farmModels.has(style)) return;
-      if (!farmLoads.has(style)) {
+      const scene=currentSceneId, key=styleKey(style,scene);
+      if (!SUPPORTED_SCENES.has(scene)) return;
+      if (farmModels.has(key)) {
+        touchModel(farmModels.get(key));
+        return farmModels.get(key).orbital?.select(live.orbit);
+      }
+      if (!farmLoads.has(key)) {
         const photo = style === 'photo';
         const build = async () => {
-          const mesh = await loadCourtyardMesh(photo);
           const api = {linkDeferred, verifyProg, uLoc, Mat4};
-          const images = photo ? await loadFarmMaterials() : [];
-          try {
-            const materials = photo ? createFarmMaterials(gl, images, api) : null;
-            farmModels.set(style, createCourtyard(gl, mesh, api, materials));
-          } finally {
-            images.forEach(image => image.close());
+          const diorama = !['farm','town','camp','sea','cabin','garden'].includes(scene);
+          if (diorama && !dioramaMeshes.has(scene)) {
+            const load=async()=>{
+              dioramaSun ??= createDioramaSun(gl,api);
+              const materialOnly = scene !== 'airship';
+              let program = retiredPrograms.get(scene);
+              if (program) {
+                retiredPrograms.delete(scene);
+              } else {
+                const vs=shaderSrcs.makeSceneVS(true,scene);
+                program=linkDeferred(vs,shaderSrcs.buildCuboidFSForScene(scene,true,materialOnly));
+                // Overlap ANGLE linking with compressed mesh decoding.
+                gl.flush();
+              }
+              let mesh;
+              try {
+                mesh=await loadDiorama(gl,scene,dioramaSun,evalLighting().sunDir);
+                // Decode the selected layers while ANGLE links. The second
+                // path below covers a later switch from Blender to photo.
+                if (photo && dioramaScanLayers[scene]) {
+                  mesh.compactScans = (await loadFarmMaterials(gl,dioramaScanLayers[scene])).layers;
+                }
+                if(scene==='glasshall')mesh.lancets=await loadMapTexture(gl,'glasshall-lancets.png');
+                if(scene==='karst'){
+                  mesh.uLimestone=await loadMapTexture(gl,'karst-limestone.png');
+                  gl.bindTexture(gl.TEXTURE_2D,mesh.uLimestone);
+                  for(const axis of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])
+                    gl.texParameteri(gl.TEXTURE_2D,axis,gl.MIRRORED_REPEAT);
+                  mesh.uSurveyMap=createSurveyMap(gl);
+                }
+                if(scene==='weatherstation'){
+                  mesh.uTundra=await loadMapTexture(gl,'alpine-ground.png');
+                  mesh.uMetLabels=createMetLabels(gl);
+                }
+                if(scene==='projection'){
+                  [mesh.uFilms,mesh.uPosters]=await Promise.all(
+                    ['cinema-films.png','cinema-posters.png'].map(f=>loadMapTexture(gl,f)));
+                }
+                if(scene==='printshop'){
+                  mesh.uWoodcuts=await loadMapTexture(gl,'print-proofs.png');
+                  mesh.uSpecimen=createPressSpecimen(gl);
+                }
+                if(scene==='deep'){
+                  mesh.divePrints=createDivePrints(gl);
+                }
+                if(scene==='nightferry'){
+                  mesh.signs=createHarborSigns(gl);
+                }
+                if(scene==='space')mesh.orbital=orbitalTextures(gl);
+                if(scene==='airship')mesh.cloudSea=await loadMapTexture(gl,'airship-clouds.webp');
+                while (!program._checked && parallelCompile && !gl.getProgramParameter(program,parallelCompile.COMPLETION_STATUS_KHR)) {
+                  if (gl.isContextLost()) throw new Error('WebGL 上下文丢失');
+                  await new Promise(resolve => setTimeout(resolve,16));
+                }
+                return Object.assign(mesh,{program:verifyProg(program),materialOnly});
+              } catch (error) {
+                mesh?.dispose();
+                // ANGLE can still be polling this program on a failed fetch.
+                if (!gl.isContextLost()) gl.getProgramParameter(program,gl.LINK_STATUS);
+                gl.deleteProgram(program);
+                throw error;
+              }
+            };
+            dioramaMeshes.set(scene,load().catch(err=>{dioramaMeshes.delete(scene);throw err;}));
           }
+          const mesh = await (diorama ? dioramaMeshes.get(scene) : loadCourtyardMesh(photo,scene));
+          let materials=null;
+          if (photo) {
+            if (diorama) {
+              const layers = dioramaScanLayers[scene];
+              if (layers) {
+                mesh.compactScans ??= (await loadFarmMaterials(gl,layers)).layers;
+                mesh.scans = mesh.compactScans;
+                if (festivalDioramaColors[live.festival]) await fullMaterials();
+              } else mesh.scans = (await fullMaterials()).layers;
+              if(scene==='kiteroof')mesh.roofSky ??= await loadMapTexture(gl,'kiteroof-sky.webp');
+              if(scene==='train')mesh.valley ??= await loadMapTexture(gl,'train-valley.webp');
+            }
+            else {
+              const scans=await fullMaterials();
+              await ensureForest(gl,scans,scene);
+              materials=createFarmMaterials(gl,scans,api,mesh.light,scene);
+            }
+          }
+          if (scene==='garden') {
+            sakuraTexture ??= loadSakuraTexture(gl).catch(err=>{sakuraTexture=null;throw err;});
+            mesh.sakura=await sakuraTexture;
+          }
+          if(mesh.orbital)await mesh.orbital.select(live.orbit);
+          const model = diorama ? mesh : createCourtyard(gl, mesh, api, materials, scene);
+          if (photo && !mesh.compactScans) model.usesFullScans = true;
+          farmModels.set(key, model);
+          touchModel(model);
         };
-        farmLoads.set(style, build().finally(() => farmLoads.delete(style)));
+        farmLoads.set(key,build().finally(()=>{
+          farmLoads.delete(key);
+          trimModels();
+        }));
       }
-      await farmLoads.get(style);
+      await farmLoads.get(key);
     },
     setConfig(patch) {
-      // Farm-specific modes never replace the fallback used on the other maps.
+      // Keep the last pixel style available if a model cannot be loaded.
       if (patch.mode === 'blender' || patch.mode === 'photo') {
-        if (currentSceneId === 'farm' && farmModels.has(patch.mode)) farmStyle = patch.mode;
+        if (farmModels.has(styleKey(patch.mode))) {
+          modelStyle = patch.mode;
+          trimSceneBatches();
+          touchModel(currentModel());
+        }
         patch = { ...patch, mode: cfg.mode };
-      } else if (patch.mode && currentSceneId === 'farm') farmStyle = null;
+      } else if (patch.mode) modelStyle = null;
+      if (patch.mode && suspendedView && suspendedView.key !== styleKey(modelStyle)) suspendedView=null;
+      if(patch.mode && currentSceneId==='space')refreshOrbit();
       const cameraChanged = patch.cam;
-      if (camera() === photoCamera) {
+      if (camera() !== cfg) {
         patch = { ...patch };
-        for (const key of Object.keys(photoCamera)) {
-          if (key in patch) { photoCamera[key] = patch[key]; delete patch[key]; }
+        for (const key of Object.keys(camera())) {
+          if (key in patch) { camera()[key] = patch[key]; delete patch[key]; }
         }
       }
       Object.assign(cfg, patch);
@@ -13255,16 +15027,130 @@ window.Farm3D = (() => {
         const pose = camera();
         if (pose.cam === 'front') Object.assign(pose, {yaw:0, pitch:.14, zoom:1.06});
         else if (pose.cam === 'iso') Object.assign(pose, {yaw:-.46, pitch:.48, zoom:1});
-        else Object.assign(pose, {yaw:-.38, pitch:.36, zoom:1.05});
+        else Object.assign(pose, currentModel()?.diorama ? dioramaView(currentSceneId) : pose===gardenCamera ? gardenView : pose===cabinCamera ? cabinView : pose===seaCamera ? seaView : pose===campCamera ? campView : pose===townCamera ? streetView : {yaw:-.38,pitch:.36,zoom:1.05});
       }
+      if(cameraChanged && currentModel()?.cloudSea && camera().cam!=='persp')camera().zoom=camera().cam==='iso'?.645:.608;
       if (renderMode() === 'splat' && initialized) ensureSplatBatch();
       notifyStats();
     },
-    getConfig() { return { ...cfg, ...camera(), mode: renderMode() }; },
+    async nativeTransfer(idle,send){
+      const model=currentModel(), scene=currentSceneId, style=renderMode();
+      if(!enabled || !gl || suspendedView || farmLoads.size || gl.isContextLost())throw Error('3D 场景未就绪');
+      const textures=[], images=[];
+      const add=(name,tex,count=0)=>{
+        if(!tex)return;
+        const [w,h]=count?[1024,1024]:name==='ao'?[128,128]:nativeSizes.get(tex)||[];
+        if(!w || !h)throw Error('缺少纹理尺寸 '+name);
+        const t=count?gl.TEXTURE_2D_ARRAY:gl.TEXTURE_2D;
+        const prev=gl.getParameter(count?gl.TEXTURE_BINDING_2D_ARRAY:gl.TEXTURE_BINDING_2D);
+        gl.bindTexture(t,tex);
+        const params=[gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER,gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T,gl.TEXTURE_MAX_LEVEL]
+          .map(p=>[p,gl.getTexParameter(t,p)]);
+        gl.bindTexture(t,prev);
+        textures.push(tex);
+        images.push({name,w,h,count,params});
+      };
+      add('atlas',atlasTex);
+      add('pets',getActivePetAtlasTex());
+      if(model?.diorama){
+        add('ao',cuboidBatch.groundAoTex);
+        for(const key of ['prints','lancets','uLimestone','uSurveyMap','uTundra','uMetLabels','uFilms','uPosters',
+            'uWoodcuts','uSpecimen','divePrints','signs','cloudSea','roofSky','valley'])add(key,model[key]);
+        if(model.orbital){
+          if(model.orbital.index!==live.orbit)throw Error('行星切换中');
+          add('instruments',model.orbital.instruments);
+          model.orbital.maps.forEach((t,i)=>add('map'+i,t));
+        }
+        if(style==='photo' && model.compactScans && !festivalBatch)add('scans',model.compactScans,dioramaScanLayers[scene].length);
+      }
+      if(model && style==='photo' && (!model.compactScans || festivalBatch)){
+        add('full',fullScans.layers,17);
+        if(!model.diorama)add('pano',fullScans.pano);
+      }
+      if(scene==='garden' && model)add('sakura',await sakuraTexture);
+      const packet=JSON.parse(JSON.stringify({scene,style,cfg,pose:camera(),animTime,live,idle,
+        width:canvas.width,height:canvas.height,images,slots:[...petSpriteMap],lights:cuboidBatch?.lights,
+        festivals:FESTIVAL_DEFS.map(f=>f.id)}));
+      await send(packet);
+      const f=gl.createFramebuffer();
+      try{
+        for(let idx=0;idx<textures.length;idx++){
+          const {w,h,count}=images[idx],tex=textures[idx];
+          for(let layer=0;layer<(count||1);layer++){
+            if(currentSceneId!==scene || currentModel()!==model || !enabled)throw Error('场景已切换');
+            const prev=gl.getParameter(gl.READ_FRAMEBUFFER_BINDING);
+            const pixels=new Uint8Array(w*h*4);
+            try{
+              gl.bindFramebuffer(gl.READ_FRAMEBUFFER,f);
+              if(count)gl.framebufferTextureLayer(gl.READ_FRAMEBUFFER,gl.COLOR_ATTACHMENT0,tex,0,layer);
+              else gl.framebufferTexture2D(gl.READ_FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,tex,0);
+              if(gl.checkFramebufferStatus(gl.READ_FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw Error('纹理不可读取');
+              gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+              if(gl.getError()!==gl.NO_ERROR)throw Error('纹理读取失败');
+            }finally{gl.bindFramebuffer(gl.READ_FRAMEBUFFER,prev);}
+            await send(pixels);
+          }
+        }
+      }finally{gl.deleteFramebuffer(f);}
+      return packet;
+    },
+    async nativeStart(p,images,driver,assets){
+      // Runs only in the native worker. Input is data, never script or shaders.
+      currentSceneId=p.scene;
+      Object.assign(cfg,p.cfg);Object.assign(live,p.live);
+      animTime=p.animTime;
+      gl=driver;
+      canvas={width:p.width,height:p.height,getBoundingClientRect(){return this;},classList:{contains:()=>false,toggle(){}}};
+      initShaders();
+      atlasTex=images.atlas;petAtlasTex=images.pets;petSpriteMap=new Map(p.slots);
+      buildPetDynamicBuffers();
+      const api={linkDeferred,verifyProg,uLoc,Mat4}, scene=p.scene;
+      if(p.style==='photo'||p.style==='blender'){
+        modelStyle=p.style;
+        const photo=p.style==='photo';
+        const yard=['farm','town','camp','sea','cabin','garden'].includes(scene);
+        let m;
+        if(images.full)fullScans={layers:images.full,pano:images.pano};
+        if(yard){
+          const mesh=await loadCourtyardMesh(photo,scene,assets);
+          mesh.sakura=images.sakura;
+          const materials=photo?createFarmMaterials(gl,fullScans,api,mesh.light,scene):null;
+          m=createCourtyard(gl,mesh,api,materials,scene);
+        }else{
+          dioramaSun=createDioramaSun(gl,api);
+          m=uploadDiorama(gl,scene,assets.shift(),dioramaSun,evalLighting().sunDir);
+          m.materialOnly=scene!=='airship';
+          m.program=verifyProg(linkDeferred(shaderSrcs.makeSceneVS(true,scene),shaderSrcs.buildCuboidFSForScene(scene,true,m.materialOnly)));
+          Object.assign(m,images);
+          m.scans=images.scans||images.full;
+          if(images.scans)m.compactScans=m.scans;
+          if(images.instruments)m.orbital={index:live.orbit,instruments:images.instruments,maps:[0,1,2,3].map(i=>images['map'+i])};
+        }
+        farmModels.set(styleKey(modelStyle),m);
+        cuboidBatch={groundAoTex:images.ao,lights:p.lights||[]};
+      }else{
+        for(const step of sceneSetup(scene)){ /* construct batches once */ }
+      }
+      Object.assign(camera(),p.pose);
+      initialized=enabled=true;paused=false;
+    },
+    rendererInfo() {
+      const m=currentModel();
+      return {scene:currentSceneId,mesh:m?.nativeMesh?'native':'web',shadow:m?.nativeShadow?'d3d11':'webgl2'};
+    },
+    getConfig() { return { ...cfg, ...camera(), mode: renderMode(), preferredMode: modelStyle || cfg.mode }; },
     supportsScene(id) { return SUPPORTED_SCENES.has(id); },
     setScene(id, deferBuild = false) {
       if (!SUPPORTED_SCENES.has(id)) return false;
+      if (suspendedView && suspendedView.scene !== id) suspendedView = null;
       currentSceneId = id;
+      canvas?.classList.toggle('kite-roof',id==='kiteroof');
+      canvas?.classList.toggle('glass-hall',id==='glasshall');
+      canvas?.classList.toggle('clock-loft',id==='clocktower');
+      canvas?.classList.toggle('glow-grove',id==='glowgrove');
+      canvas?.classList.toggle('polar-lake',id==='aurora');
+      canvas?.classList.toggle('river-valley',id==='watermill');
+      canvas?.classList.toggle('centered-room',id==='printshop'||id==='karst'||id==='projection'||id==='weatherstation'||id==='watermill'||id==='aurora'||id==='glowgrove'||id==='clocktower'||id==='glasshall'||id==='kiteroof');
       syncQualityDefaults();
       if (initialized && !deferBuild) activateScene(id);
       return true;
@@ -13276,8 +15162,34 @@ window.Farm3D = (() => {
       if (appState.rainOn !== undefined) live.rainOn = !!appState.rainOn;
       if (Number.isFinite(appState.rainStrength)) live.rainStrength = clamp01(appState.rainStrength);
       if (appState.snowOn !== undefined) live.snowOn = !!appState.snowOn;
+      if (appState.grotto !== undefined) live.grotto=appState.grotto;
+      if (appState.roof !== undefined) live.roof=appState.roof;
+      if (appState.hall !== undefined) live.hall=appState.hall;
+      if (appState.loft !== undefined) live.loft=appState.loft;
+      if (appState.glade !== undefined) live.glade=appState.glade;
+      if (appState.polar !== undefined) live.polar=appState.polar;
+      if (appState.mill !== undefined) live.mill=appState.mill;
+      if (appState.alpine !== undefined) live.alpine=appState.alpine;
+      if (appState.cinema !== undefined) live.cinema=appState.cinema;
+      if (appState.letterpress !== undefined) live.letterpress=appState.letterpress;
+      if (appState.abyss !== undefined) live.abyss=appState.abyss;
+      if (appState.wharf !== undefined) live.wharf=appState.wharf;
+      if (appState.onsen !== undefined) live.onsen=appState.onsen;
+      if (appState.caravan !== undefined) live.caravan=appState.caravan;
+      if (appState.garden !== undefined) live.garden=appState.garden;
+      if (appState.cabin !== undefined) live.cabin=appState.cabin;
+      if (appState.shore !== undefined) live.shore=appState.shore;
       if (appState.beaconOn !== undefined) live.beaconOn = !!appState.beaconOn;
       if (appState.chimeOn !== undefined) live.chimeOn = !!appState.chimeOn;
+      if (appState.planet !== undefined && currentSceneId==='space') {
+        const index=orbitalBodies.indexOf(appState.planet);
+        if(index>=0 && live.orbit!==index){
+          live.orbit=index;
+          live.orbitStart=animTime;
+          refreshOrbit();
+        }
+      }
+      if (appState.armOn !== undefined) live.armOn=!!appState.armOn;
       if (appState.trainOn !== undefined) live.trainOn = !!appState.trainOn;
       if (appState.fanOn !== undefined) live.fanOn = !!appState.fanOn;
       if (appState.clockOn !== undefined) live.clockOn = !!appState.clockOn;

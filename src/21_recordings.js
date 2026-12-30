@@ -483,6 +483,7 @@ function cacheRecordingBuffer(id, pending) {
 
 function selectRecordingTrack(group, id, persist = true) {
   if (id === group.selected || !group.tracks.some(track => track.id === id)) return false;
+  NativeLoops.invalidate();
   const wasSyntheticDefault = group.synthetic && group.selected === 'default';
   group.selected = id;
   if (persist) {
@@ -501,11 +502,21 @@ function selectRecordingTrack(group, id, persist = true) {
 function createRecordedAccent(out, stops, group) {
   const context = AE.ctx;
   const buffers = new Map();
-  let disposed = false;
+  let disposed = false, pendingPlay = null;
   function select(id) {
     if (disposed || buffers.has(id)) return;
     loadRecordingBuffer(context, id).then(buffer => {
-      if (!disposed && group.tracks.some(track => track.id === id)) buffers.set(id, buffer);
+      // Playing nodes own their audio. Don't pin every previously auditioned
+      // recording here after eviction from the shared decoded-audio cache.
+      if (!disposed && group.selected === id) {
+        buffers.clear();
+        buffers.set(id, buffer);
+        if (pendingPlay?.id === id) {
+          const {t, offset} = pendingPlay;
+          pendingPlay = null;
+          if (context.currentTime - t < 1) play(Math.max(t, context.currentTime), offset);
+        }
+      }
     }).catch(error => console.error(`无法播放${group.name}`, error));
   }
   select(group.selected);
@@ -523,18 +534,38 @@ function createRecordedAccent(out, stops, group) {
     level.disconnect();
     panner?.disconnect();
   } });
-  return { select, forget(id) {
+  return { select, play, cueInfo() {
+    // Preserve the tram's moving pan in the browser. Stationary cues
+    // can share the native effects chain with continuous recorded loops.
+    const id=group.selected,buffer=buffers.get(id);
+    if(panner || !buffer)return null;
+    return {id,play,single:singleVoice,gain:group.tracks.find(track=>track.id===id).gain,
+      valid:()=>!disposed&&group.selected===id&&buffers.has(id),pcm:()=>buffer,offset:()=>0};
+  }, forget(id) {
+    if (pendingPlay?.id === id) pendingPlay = null;
     buffers.delete(id);
     for (const [source, trackId] of playing) if (trackId === id) source.stop();
-  }, play(t, offset = 0) {
-    if (disposed) return;
-    select(group.selected);
+  } };
+  function play(t, offset = 0, restoring = false) {
+    if (disposed || (singleVoice && playing.size)) return;
     const buffer = buffers.get(group.selected);
-    if (!buffer || (singleVoice && playing.size)) return;
+    if (!buffer) {
+      // A previously disabled voice can be triggered while its first decode
+      // is still pending. Keep the latest event, never replay a stale burst.
+      pendingPlay = {id:group.selected, t, offset};
+      select(group.selected);
+      return;
+    }
     const track = group.tracks.find(track => track.id === group.selected);
+    if (NativeLoops.cue(play,track.custom?0:offset,t-context.currentTime,singleVoice)) return;
     const source = context.createBufferSource();
     source.buffer = buffer;
-    source.connect(level);
+    if(restoring){
+      const fade=context.createGain();
+      fade.gain.setValueAtTime(0,t);
+      fade.gain.linearRampToValueAtTime(1,t+.12);
+      chain(source,fade,level);
+    }else source.connect(level);
     level.gain.setValueAtTime(track.gain, t);
     if (panner) {
       panner.pan.cancelScheduledValues(t);
@@ -542,9 +573,9 @@ function createRecordedAccent(out, stops, group) {
       panner.pan.linearRampToValueAtTime(0.8, t + buffer.duration);
     }
     source.onended = () => { source.disconnect(); playing.delete(source); };
-    source.start(t, track.custom ? 0 : offset);
+    source.start(t, track.custom && !restoring ? 0 : offset);
     playing.set(source, track.id);
-  } };
+  }
 }
 
 function createRecordingBed(out, stops, group) {
@@ -563,26 +594,56 @@ function createRecordingBed(out, stops, group) {
     try {
       const buffer = await loadRecordingBuffer(context, id);
       if (disposed || request !== version) return;
+      playBuffer(id,buffer,NativeLoops.resumeOffset(id,buffer.duration),.3);
+    } catch (error) { console.error(`无法播放${group.name}`, error); }
+  }
+  function playBuffer(id,buffer,offset,fade) {
       const source = context.createBufferSource(), level = context.createGain();
-      const voice = { source, level };
+      const voice = { source, level, id, started:context.currentTime-offset };
       source.buffer = buffer; source.loop = true;
       source.connect(level); level.connect(out);
       const now = context.currentTime;
       const gain = group.tracks.find(track => track.id === id).gain;
       level.gain.setValueAtTime(0, now);
-      level.gain.linearRampToValueAtTime(gain, now + .3);
+      level.gain.linearRampToValueAtTime(gain, now + fade);
       source.onended = () => { source.disconnect(); level.disconnect(); playing.delete(voice); };
-      source.start(); playing.add(voice);
+      source.start(now,offset); playing.add(voice);
       if (current) {
         current.level.gain.cancelAndHoldAtTime(now);
         current.level.gain.linearRampToValueAtTime(0, now + .3);
         current.source.stop(now + .32);
       }
       current = voice;
-    } catch (error) { console.error(`无法播放${group.name}`, error); }
   }
   select(group.selected);
-  return { select };
+  return {
+    select,
+    loopInfo() {
+      if (disposed || !current || current.id!==group.selected || playing.size!==1) return null;
+      const {id,source,started}=current;
+      const duration=source.buffer.duration;
+      const gain=group.tracks.find(track=>track.id===id).gain;
+      const stamp=version;
+      return {
+        id, duration, gain,
+        valid:()=>!disposed && stamp===version && group.selected===id,
+        pcm:()=>current?.source.buffer,
+        offset:()=>Math.max(0,context.currentTime-started)%duration,
+        release() {
+          const now=context.currentTime;
+          current.level.gain.cancelAndHoldAtTime(now);
+          current.level.gain.linearRampToValueAtTime(0,now+.12);
+          current.source.stop(now+.14);
+          current=null;
+          evictRecordingBuffer(id);
+        },
+        reload:()=>loadRecordingBuffer(context,id),
+        restore(buffer,offset) {
+          if(this.valid() && !current) playBuffer(id,buffer,offset%duration,.12);
+        }
+      };
+    }
+  };
 }
 
 function buildRecordingPicker(item, group) {

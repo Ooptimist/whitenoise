@@ -6,26 +6,30 @@ PAL_RGB.forEach((p, k) => {
   const rgb = (p[0] << 16) | (p[1] << 8) | p[2];
   if (!quantizedColors.has(rgb)) quantizedColors.set(rgb, k);
 });
-function quantize(g) {
+// Preserve the original index pass's last-match semantics for palette aliases.
+const paletteIndex = PAL_RGB.map((rgb, i) =>
+  PAL_RGB.findLastIndex(p => p[0] === rgb[0] && p[1] === rgb[1] && p[2] === rgb[2]));
+function readBackdrop(g) {
   const img = g.getImageData(0, 0, W, H), d = img.data;
-  for (let i = 0; i < d.length; i += 4) {
-    if (d[i + 3] === 0) continue;
-    if (d[i + 3] < 128) { d[i + 3] = 0; continue; }
-    const rgb = (d[i] << 16) | (d[i + 1] << 8) | d[i + 2];
+  const idx = new Uint16Array(W * H), alpha = new Uint8Array(W * H);
+  for (let i = 0, n = 0; i < d.length; i += 4, n++) {
+    const opaque = d[i + 3] >= 128;
+    const rgb = opaque ? (d[i] << 16) | (d[i + 1] << 8) | d[i + 2] : 0;
     let best = quantizedColors.get(rgb);
     if (best === undefined) {
+      const r = rgb >> 16, green = rgb >> 8 & 255, b = rgb & 255;
       let bd = Infinity;
       for (let k = 0; k < PAL_RGB.length; k++) {
         const p = PAL_RGB[k];
-        const dd = (p[0] - d[i]) ** 2 + (p[1] - d[i + 1]) ** 2 + (p[2] - d[i + 2]) ** 2;
+        const dd = (p[0]-r)**2 + (p[1]-green)**2 + (p[2]-b)**2;
         if (dd < bd) { bd = dd; best = k; }
       }
-      quantizedColors.set(rgb, best);
+      if (quantizedColors.size < 65536) quantizedColors.set(rgb, best);
     }
-    const p = PAL_RGB[best];
-    d[i] = p[0]; d[i + 1] = p[1]; d[i + 2] = p[2]; d[i + 3] = 255;
+    idx[n] = paletteIndex[best];
+    alpha[n] = opaque ? 255 : 0;
   }
-  g.putImageData(img, 0, 0);
+  return [alpha,idx];
 }
 
 /* ---------- 底图：雨天 / 晴天各一张 ----------
@@ -35,25 +39,24 @@ const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 const bg = makeCanvas(W, H), bgWet = makeCanvas(W, H), bgDry = makeCanvas(W, H);
 /* skyLayer：太阳、月亮、星星先画在这里，再用 skyMask（物品部分不透明）把被挡住的地方擦掉，最后叠到底图上 */
 const skyLayer = makeCanvas(W, H), skyMask = makeCanvas(W, H);
-let wetImg = null, dryImg = null, wetIdx = null, dryIdx = null, outImg = null, bgKey = '';
+let wetAlpha = null, dryAlpha = null, wetIdx = null, dryIdx = null, outImg = null, bgKey = '';
 let skyPixels = null;
-// 仅保留最近六个场景的静态底图，昼夜、天气和季节仍由 drawBg 实时计算。
+// 前台保留最近四个场景的静态底图，昼夜、天气和季节仍由 drawBg 实时计算。
 const scenePaintCache = new Map();
 
-function toIndex(g) {
-  const d = g.getImageData(0, 0, W, H).data, idx = new Uint16Array(W * H), exact = new Map();
-  PAL_RGB.forEach((p, k) => exact.set((p[0] << 16) | (p[1] << 8) | p[2], k));
-  for (let i = 0, n = 0; i < d.length; i += 4, n++) {
-    const rgb = (d[i] << 16) | (d[i + 1] << 8) | d[i + 2];
-    let k = exact.get(rgb);
-    if (k === undefined) {
-      let bd = Infinity; k = 0;
-      PAL_RGB.forEach((p, j) => { const dd = (p[0] - d[i]) ** 2 + (p[1] - d[i + 1]) ** 2 + (p[2] - d[i + 2]) ** 2; if (dd < bd) { bd = dd; k = j; } });
-      exact.set(rgb, k);
-    }
-    idx[n] = k;
+// A scene also owns shadow and pet masks outside the backdrop map. Otherwise
+// traversing the catalog leaves every canvas and per-pixel mask alive.
+function trimScenePaintCache(limit) {
+  while (scenePaintCache.size > limit) {
+    const oldest = scenePaintCache.keys().next().value;
+    scenePaintCache.delete(oldest);
+    if (oldest.petOcclusion) oldest.petMasks = null;
+    for (const c of oldest.casters || []) c.own = c.block = c.xs = c.ys = null;
+    // A rebuilt seasonal silhouette must repopulate the new mask arrays.
+    if (oldest === FARM) farmSeasonCasterCrown = null;
+    if (oldest === CAMP) campSeasonTreePose = '';
+    if (oldest === GARDEN || oldest === POND) seasonTreePose = '';
   }
-  return idx;
 }
 
 function paintScene(scene) {
@@ -61,7 +64,7 @@ function paintScene(scene) {
   if (cached) {
     scenePaintCache.delete(scene);
     scenePaintCache.set(scene, cached);
-    ({ wetImg, dryImg, wetIdx, dryIdx, skyPixels } = cached);
+    ({ wetAlpha, dryAlpha, wetIdx, dryIdx, skyPixels } = cached);
     if (cached.mask) skyMask.g.putImageData(cached.mask, 0, 0);
     bgKey = '';
     return;
@@ -69,26 +72,28 @@ function paintScene(scene) {
   const R = () => seeded(scene.seed);
   bgWet.g.clearRect(0, 0, W, H);
   scene.paint(bgWet.g, R(), false);
-  quantize(bgWet.g);
-  bgDry.g.clearRect(0, 0, W, H);
-  if (scene.wetBg) { scene.paint(bgDry.g, R(), true); quantize(bgDry.g); }
-  else bgDry.g.drawImage(bgWet.c, 0, 0);
-  wetImg = bgWet.g.getImageData(0, 0, W, H);
-  dryImg = bgDry.g.getImageData(0, 0, W, H);
-  wetIdx = toIndex(bgWet.g); dryIdx = toIndex(bgDry.g);
+  [wetAlpha,wetIdx] = readBackdrop(bgWet.g);
+  if (scene.wetBg) {
+    bgDry.g.clearRect(0, 0, W, H);
+    scene.paint(bgDry.g, R(), true);
+    [dryAlpha,dryIdx] = readBackdrop(bgDry.g);
+  } else {
+    dryAlpha = wetAlpha;
+    dryIdx = wetIdx;
+  }
   /* 有昼夜的场景：再画一张只有物品、没有天空的图当遮罩，太阳月亮画在它后面 */
   if (scene.daynight) {
     skyMask.g.clearRect(0, 0, W, H);
     scene.paint(skyMask.g, R(), true, 'mask');
   }
-  skyPixels = scene.skyGradient ? skyMask.g.getImageData(0, 0, W, H).data : null;
+  const mask = scene.daynight || scene.skyGradient ? skyMask.g.getImageData(0, 0, W, H) : null;
+  skyPixels = scene.skyGradient ? mask.data : null;
   buildCasters(scene);
   if (scene.petOcclusion && !scene.petMasks) {
     scene.petMasks = buildPetMasks(scene).filter(mask => !scene.seasons || mask.id !== 'tree');
   }
-  scenePaintCache.set(scene, { wetImg, dryImg, wetIdx, dryIdx, skyPixels,
-    mask: scene.daynight ? skyMask.g.getImageData(0, 0, W, H) : null });
-  if (scenePaintCache.size > 6) scenePaintCache.delete(scenePaintCache.keys().next().value);
+  scenePaintCache.set(scene, { wetAlpha, dryAlpha, wetIdx, dryIdx, skyPixels, mask });
+  trimScenePaintCache(4);
   bgKey = '';
 }
 /* level：0 全晴，16 全雨。table 是这个时刻的颜色表（tkey 用来判断表有没有变），不传就用调色板原色 */
@@ -107,7 +112,7 @@ function drawBg(scene, level, table, tkey, skyRain = level / 16, dn) {
     return [0, 1, 2].map(c => lerp(skyColors[d + c], skyColors[w + c], skyStep / 64));
   });
   outImg = outImg || bg.g.createImageData(W, H);
-  const o = outImg.data, a = wetImg.data, b = dryImg.data;
+  const o = outImg.data, a = wetAlpha, b = dryAlpha;
   for (let y = 0, i = 0, n = 0; y < H; y++) {
     const row = (y & 3) * 4;
     let sky;
@@ -118,19 +123,19 @@ function drawBg(scene, level, table, tkey, skyRain = level / 16, dn) {
       sky = stops[segment].map((c, channel) => lerp(c, stops[segment + 1][channel], t - segment));
     }
     for (let x = 0; x < W; x++, i += 4, n++) {
-      if (sky && (!a[i + 3] || !b[i + 3] || !skyPixels[i + 3] || wetIdx[n] !== dryIdx[n])) {
+      if (sky && (!a[n] || !b[n] || !skyPixels[i + 3] || wetIdx[n] !== dryIdx[n])) {
         const dryColors=snow?snowMaterialTable(dn,dryIdx[n],n):T;
         const wetColors=snow?snowMaterialTable(dn,wetIdx[n],n):T;
         for (let c = 0; c < 3; c++) {
-          o[i + c] = lerp(b[i + 3] ? dryColors[dryIdx[n] * 3 + c] : sky[c],
-            a[i + 3] ? wetColors[wetIdx[n] * 3 + c] : sky[c], rain);
+          o[i + c] = lerp(b[n] ? dryColors[dryIdx[n] * 3 + c] : sky[c],
+            a[n] ? wetColors[wetIdx[n] * 3 + c] : sky[c], rain);
         }
         o[i + 3] = 255;
         continue;
       }
       const wet = level > BAYER[row + (x & 3)], s = wet ? wetIdx[n] : dryIdx[n];
       const colors=snow?snowMaterialTable(dn,s,n):T;
-      o[i] = colors[s * 3]; o[i + 1] = colors[s * 3 + 1]; o[i + 2] = colors[s * 3 + 2]; o[i + 3] = wet ? a[i + 3] : b[i + 3];
+      o[i] = colors[s * 3]; o[i + 1] = colors[s * 3 + 1]; o[i + 2] = colors[s * 3 + 2]; o[i + 3] = wet ? a[n] : b[n];
     }
   }
   bg.g.putImageData(outImg, 0, 0);
@@ -188,8 +193,10 @@ function newPetal(inAir) {
   return { x: rand(-6, W), y: inAir ? rand(-20, 160) : -rand(2, 40), v: rand(9, 15), p: rand(TAU), gy: rand(96, 172), kind: Math.random() < 0.5 ? 0 : 1 };
 }
 
-function updateEffects(fx, scene, dt, t) {
-  if (scene.rain) {
+function updateEffects(fx, scene, dt, t, paint2d = true) {
+  // Persistent 2D particles can wait. Still expire transient effects queued
+  // by audio events and scene scripts while the canvas is hidden.
+  if (paint2d && scene.rain) {
     const n = Math.round(fx.drops.length * fx.rainI);
     for (const d of fx.drops) {
       if (d.i >= n && d.y < 0) continue;
@@ -201,7 +208,7 @@ function updateEffects(fx, scene, dt, t) {
     }
   }
   for (let i = fx.splashes.length - 1; i >= 0; i--) if ((fx.splashes[i].t += dt) > 0.24) fx.splashes.splice(i, 1);
-  if (fx.snow.length) {
+  if (paint2d && fx.snow.length) {
     const box = scene.snow, n = Math.round(fx.snow.length * fx.snowfall);
     for (const f of fx.snow) {
       if (f.i >= n && f.y < 0) continue;
@@ -211,7 +218,7 @@ function updateEffects(fx, scene, dt, t) {
       if (f.y > box[3]) Object.assign(f, f.i < n ? newFlake(false, f.i, box) : { y: -999 });
     }
   }
-  if (fx.petals.length) {
+  if (paint2d && fx.petals.length) {
     /* 落樱：风越大花瓣越多、飘得越斜；落到地上的那一片换成新的从枝头飘下来，没风就不再补（停在枝头等风） */
     const n = Math.round(fx.petals.length * fx.windI);
     for (let i = 0; i < fx.petals.length; i++) {
@@ -242,12 +249,12 @@ function updateEffects(fx, scene, dt, t) {
     s.x += (Math.sin(t * 1.5 + s.p) * 3 + (fx.farm?.wind ?? fx.environment?.wind ?? 0) * 14) * dt;
     if (s.t > s.life) fx.smoke.splice(i, 1);
   }
-  for (const f of fx.flies) {
+  if (paint2d) for (const f of fx.flies) {
     f.p += dt * f.f; f.x += Math.sin(f.p * 0.9) * 6 * dt; f.y += Math.cos(f.p * 1.3) * 4 * dt;
     f.x = clamp(f.x, 8, W - 8); f.y = clamp(f.y, fx.fliesBox[0], fx.fliesBox[1]);
   }
   /* 没有风时叶子只会往下飘、落地，不再有新的叶子 */
-  for (const l of fx.leaves) {
+  if (paint2d) for (const l of fx.leaves) {
     if (l.y > 158) {
       if (l.th < fx.windI) { l.y = rand(20, 60); l.x = rand(-20, W - 40); }
       continue;

@@ -23,7 +23,7 @@ const HINTS = {
 };
 
 const canvas = document.getElementById('view');
-const ctx = canvas.getContext('2d');
+const ctx = canvas.getContext('2d', {willReadFrequently:true});
 ctx.imageSmoothingEnabled = false;
 
 let scene = null, items = [], itemById = {}, pets = [], fx = null, time = 0, weather = null, snowWeather = null;
@@ -198,7 +198,10 @@ function setItemOn(it, on, linkedWeather = false) {
     it.vol = it.lastVol || sourceVolumes[state.sceneId + ':' + it.def.id] || 1;
   }
   if (it.on === on) return;
+  NativeLoops.invalidate();
   it.on = on;
+  // Build the graph before scheduling the first click/footstep/accent.
+  if (on && AE.ctx && !it.src) it.src = AE.createSource(it.def);
   const manual = freeMode();
   if (on && (manual || it.def.playOnEnable)) scheduleSourceAccents(it);
   if (!linkedWeather) {
@@ -404,6 +407,7 @@ function setPetOn(p, on) {
 
 /* ---------- 场景加载 ---------- */
 function loadScene(id) {
+  if(desktopWallpaperActive)NativeWall.stop();
   finishSceneMoment();
   const previous=scene, next=SCENES.find(s=>s.id===id);
   if (previous !== next) resetFestivalEffects();
@@ -418,6 +422,7 @@ function loadScene(id) {
   if(previous?.defaultClock!==undefined)sceneClocks[previous.id]=state.clock;
   else if(next.defaultClock!==undefined)sharedSceneClock=state.clock;
   if (scene) sceneSeasons[scene.id] = Math.round(seasonTarget);
+  NativeLoops.cancelScene();
   const isSwitch = Boolean(previous && previous !== next);
   items.forEach(it => it.src && (isSwitch ? AE.fadeOutAndDestroySource(it.src, 0.25) : AE.destroySource(it.src)));
   scene = next;
@@ -425,6 +430,7 @@ function loadScene(id) {
   petNavigation = createPetNavigation(scene);
   state.sceneId = id;
   paintScene(scene);
+  if (memoryTargetLow || window.Farm3D?.isEnabled()) trimScenePaintCache(1);
   scene.sources.forEach(d => { if (!d.ambient) d.reach = computeReach(d); });
   const sceneRecordings = sceneRecordingGroups[id];
   items = scene.sources.map(sourceDef => {
@@ -437,7 +443,7 @@ function loadScene(id) {
       on: def.defaultOn !== false, pinned: false, prox: 0, level: 0, disp: 0, excite: 0, rippleT: 0, smokeT: 0, trainT: 0, doorT: 0, kph: 0, flashT: 0, pageT: 0, annT: 0, vendT: 0, aT: 0, bT: 0,
       /* vis 是画面上的状态（雨势、火势、灯亮不亮），k 是声音淡入淡出的速度 */
       vis: def.defaultOn === false ? 0 : 1, k: 8, ember: def.fire ? 1 : 0, vol: sourceVolumes[id + ':' + def.id] ?? 1,
-      npcs: makeNpcs(def), src: AE.ctx ? AE.createSource(def) : null, ui: null,
+      npcs: makeNpcs(def), src: null, ui: null,
     };
   });
   itemById = {};
@@ -448,6 +454,7 @@ function loadScene(id) {
   fx = createEffects(scene);
   fx.weatherView.snowAllowed=!!snowWeather?.on;
   if(weather?.on&&snowWeather){snowWeather.on=false;snowWeather.vis=0;}
+  if (AE.ctx) for (const it of items) if (it.on) it.src = AE.createSource(it.def);
   fx.season = farmSeasonAt(state.season);
   fx.snowCover = fx.season.winter;
   fx.season.snowCover = fx.snowCover;
@@ -1171,6 +1178,8 @@ function drawFarmWell(g) {
 }
 
 function update(dt) {
+  const paint2d = !backgroundUpdating && !window.Farm3D?.isEnabled();
+  const updatePanel = !backgroundUpdating && !desktopWallpaperActive;
   const season = farmSeasonAt(state.season);
   fx.season = season;
   const snowDifference=season.winter-fx.snowCover;
@@ -1178,7 +1187,7 @@ function update(dt) {
     fx.snowCover+snowDifference*(1-Math.exp(-dt/(snowDifference>0?.55:.37)));
   season.snowCover=fx.snowCover;
   updateScenePrecipitation(scene,fx,weather,snowWeather,season,dt);
-  updateEffects(fx, scene, dt, time);
+  updateEffects(fx, scene, dt, time, paint2d);
   tickSceneMoment(dt);
   updatePetSocial(dt);
   updateToyEffects(dt);
@@ -1191,10 +1200,10 @@ function update(dt) {
     if (!p.on && p.vis < 0.02) p.vis = 0;
   });
   if (fx.farm) {
-    updateFarmFootsteps(dt);
+    if (paint2d) updateFarmFootsteps(dt);
     updateFarmYard(dt, fx.farm.yard, itemById.hen, itemById.bird, pets, fx.rainI, state.clock, itemById.fire.on, fx.snowCover);
   }
-  if (fx.seasonSteps) {
+  if (paint2d && fx.seasonSteps) {
     const feet = pets.filter(pet => pet.on && pet.vis>.3);
     const surface=scene.seasons.tracks;
     updateFarmTracks(fx.seasonSteps,feet,0,dt,fx.snowCover,(x,y)=>
@@ -1209,18 +1218,19 @@ function update(dt) {
   const now = AE.ctx ? AE.ctx.currentTime : 0;
   const manual = freeMode();
 
-  for (const it of items) {
-    const d = it.def;
+  for (let itemIndex = 0; itemIndex < items.length; itemIndex++) {
+    const it = items[itemIndex], d = it.def;
     const ready = (!fx.farm || it !== itemById.bird || fx.farm.yard.bird.phase === 'perch') &&
       (!d.heatedBy || itemById[d.heatedBy].vis > .12) && (!d.present || d.present(fx)) && (!d.activeWhen || d.activeWhen(fx, state));
     it.excite = Math.max(0, it.excite - dt);
     /* 手动模式下邻近度按宠物所在位置算，宠物靠过去照样会互动；宠物模式下跟着听觉位置走 */
     it.prox = proxOf(d, manual && L ? L.x : EX, manual && L ? L.y : EY);
     const distanceGain = manual || d.ambient || it.pinned ? 1 : Math.pow(it.prox, 1.4);
-    if (!manual && !d.ambient) {
+    if (updatePanel && !manual && !d.ambient) {
       const strength = Math.ceil(it.prox * 4);
       const indicator = it.ui.proximity;
-      if (+indicator.getAttribute('aria-valuenow') !== strength) {
+      if (it.ui.lastStrength !== strength) {
+        it.ui.lastStrength = strength;
         indicator.setAttribute('aria-valuenow', strength);
         indicator.title = '靠近强度 ' + strength + '/4';
       }
@@ -1253,7 +1263,12 @@ function update(dt) {
         }
       }
     }
-    const itemIndex = items.indexOf(it);
+    // Allow the visual and audio envelopes to finish before retiring loops.
+    // Toggling back on during a fade reuses the same source and playback head.
+    if (!it.on && it.src && it.disp < .0001 && it.vis < .001) {
+      AE.destroySource(it.src);
+      it.src = null;
+    }
     if (it.src) {
       /* 双耳空间立体声：支持 居中 / 立体声 / 双耳3D（宽声场 + 远近空气衰减 + 空间混响） */
       const spatial = state.spatial || 'binaural';
@@ -1273,13 +1288,19 @@ function update(dt) {
         }
       }
       AE.setSource(it.src, it.disp, pan, spatial, d.ambient ? 0.85 : it.prox);
-      if (it.ui?.panMeter) {
+      if (updatePanel && it.ui?.panMeter) {
         const showPan = spatial !== 'mono' && it.on && it.disp > 0.008;
         it.ui.panMeter.classList.toggle('active', showPan);
-        if (showPan) it.ui.panMeter.style.setProperty('--pan', ((pan + 1) * 50).toFixed(1) + '%');
+        if (showPan) {
+          const position = Math.round((pan+1)*500);
+          if (it.ui.panPosition !== position) {
+            it.ui.panPosition = position;
+            it.ui.panMeter.style.setProperty('--pan', position/10 + '%');
+          }
+        }
       }
       if (canPlay) tickAccents(it);
-    } else if (it.ui?.panMeter) {
+    } else if (updatePanel && it.ui?.panMeter) {
       it.ui.panMeter.classList.remove('active');
     }
     /* 篝火：烧着时柴堆是旺的炭火；熄灭后先冒一阵白烟，炭火十几秒内慢慢冷成灰 */
@@ -1288,7 +1309,7 @@ function update(dt) {
       const lit = it.vis > 0.03;
       const s = lit ? it.vis : (it.ember > 0.06 ? it.ember * 0.3 : 0);
       it.smokeT -= dt;
-      if (s > 0 && it.smokeT <= 0) {
+      if (paint2d && s > 0 && it.smokeT <= 0) {
         it.smokeT = rand(0.2, 0.35) / s;
         fx.smoke.push(lit
           ? { x: d.x + rand(-2, 2), y: d.y - (d.fire.big ? 14 : 10), vy: rand(5, 8), t: 0, life: rand(1.6, 2.4), p: rand(TAU), a: 1 }
@@ -1331,7 +1352,10 @@ function update(dt) {
                 n.state = off ? 'sleep' : 'idle'; n.timer = rand(1.5, 4);
               }
             }
-            else { n.x += dx / dd * (fast ? 22 : 11) * dt; n.y += dy / dd * (fast ? 22 : 11) * dt; n.anim += dt * (fast ? 10 : 5); }
+            else {
+              const k = Math.min(1, (fast ? 22 : 11) * dt / dd);
+              n.x += dx*k; n.y += dy*k; n.anim += dt * (fast ? 10 : 5);
+            }
           }
           if (fast && n.state === 'idle') n.anim += dt * 8;
         } else n.anim += dt * (fast ? 9 : (n.spr === 'owl' ? 0.4 : n.perch ? 0.5 : 2.2));
@@ -1352,12 +1376,12 @@ function update(dt) {
       }
     }
     /* 冒热气的东西（烧水壶）：开着的时候从 def.steam [x, y] 冒白汽 */
-    if (d.steam && ready && it.on && it.vis > 0.5) {
+    if (paint2d && d.steam && ready && it.on && it.vis > 0.5) {
       it.smokeT -= dt;
       if (it.smokeT <= 0) { it.smokeT = rand(0.16, 0.3); fx.smoke.push({ x: d.steam[0] + rand(-1, 1), y: d.steam[1], vy: rand(6, 9), t: 0, life: rand(1, 1.7), p: rand(TAU), a: 1, c: PAL.L }); }
     }
     /* 声波涟漪 */
-    if (!d.ambient && d.ripple !== false && it.disp > 0.03) {
+    if (paint2d && !d.ambient && d.ripple !== false && it.disp > 0.03) {
       it.rippleT -= dt;
       if (it.rippleT <= 0) {
         it.rippleT = 0.45 + (1 - (freeMode() ? it.vol : it.pinned ? 0.6 : it.prox)) * 0.9;
@@ -1367,7 +1391,7 @@ function update(dt) {
   }
   if (fx.farm) updateFarmWeather(dt, season.snowfall);
   scene.environment?.update?.(dt, fx, itemById, pets, time, state.clock);
-  updatePetWetSteps(dt);
+  if (paint2d) updatePetWetSteps(dt);
   updateSceneAnimals(fx.animals, dt, state.clock);
   const wind=itemById.wind,lightWind=itemById.yardWind??itemById.roofWind??itemById.mountainWind??itemById.streetWind;
   if(wind||lightWind){
@@ -1375,17 +1399,19 @@ function update(dt) {
     fx.windI=lerp(fx.windI,strength,Math.min(1,dt/.9));
   }
   /* 烟囱 */
-  if (scene.id === 'farm') {
+  if (paint2d && scene.id === 'farm') {
     fx.chimT = (fx.chimT || 0) - dt;
     if (fx.chimT <= 0) { fx.chimT = 0.45; fx.smoke.push({ x: scene.chimney.x, y: scene.chimney.y - 1, vy: 7, t: 0, life: 3, p: rand(TAU), a: 1 }); }
   }
   if (marker && (marker.t += dt) > 0.6) marker = null;
 
+  if (backgroundUpdating || (!paint2d && !updatePanel)) return;
   /* 昼夜：没有昼夜的场景 dn 为空。页面底色也跟着变暗，夜里不会一圈亮边包着画面 */
   const overcast = Math.max(scene.weatherProfile?.muffled?0:fx.rainI,season.snowfall*.32);
   const sunHour = scene.lightingHour ?? seasonalSunHour(state.clock, season);
   const light = scene.daynight ? dayNight(sunHour, overcast, scene) : null;
   const dn = state.dn = light ? sceneSeasonLight(light, scene, season, fx.snowCover) : null;
+  if (!updatePanel) return;
   if (scene.daynight) {
     const pk = Math.round(dn.dark * 20) + '|' + Math.round(fx.rainI * 4);
     if (pk !== state.pageKey) {
@@ -1918,40 +1944,72 @@ function render() {
 }
 
 /* ---------- 主循环、节能降频与音频空闲挂起 ---------- */
-let last = performance.now(), frames = 0, frameId = 0, backgroundTimer = 0;
+let last = performance.now(), frames = 0, frameId = 0, frameTimer = 0, backgroundTimer = 0;
 let desktopWallpaperActive = false;
+let backgroundUpdating = false;
 let fpsMode = '60';
+const fpsModes = ['high', '60', '30', 'audio'];
 let idleThrottleEnabled = true;
+let idleRate = 12;
+const idleRates = [24, 12, 0];
 let lastUserInteraction = performance.now();
 let isIdleThrottled = false;
-const IDLE_THROTTLE_MS = 30000;
+const IDLE_THROTTLE_MS = 10000;
 try {
   const savedFps = localStorage.getItem('wn-fps-mode');
-  if (savedFps === '60' || savedFps === '30' || savedFps === 'audio') fpsMode = savedFps;
+  if (fpsModes.includes(savedFps)) fpsMode = savedFps;
   const savedIdle = localStorage.getItem('wn-idle-throttle');
   if (savedIdle === '0') idleThrottleEnabled = false;
+  const rate = localStorage.getItem('wn-idle-rate');
+  if (rate !== null && idleRates.includes(Number(rate))) idleRate = Number(rate);
 } catch (e) {}
 
-const playbackHidden = () =>
+const surfaceHidden = () =>
   document.hidden
   || (!desktopWallpaperActive && window.__desktopMinimized === true)
-  || (desktopWallpaperActive && window.__desktopWallpaperOccluded === true)
-  || fpsMode === 'audio';
+  || (desktopWallpaperActive && window.__desktopWallpaperOccluded === true);
+const savingPower = () => idleThrottleEnabled && (isIdleThrottled || desktopWallpaperActive);
+const playbackHidden = () => surfaceHidden() || fpsMode === 'audio' || (savingPower() && idleRate === 0);
+
+let memoryTargetLow = false;
+function syncMemoryTarget() {
+  const low = playbackHidden() || savingPower();
+  if (low === memoryTargetLow) return;
+  memoryTargetLow = low;
+  window.Farm3D?.setLowMemory?.(low);
+  if (low) trimScenePaintCache(1);
+  // Keep scripts and the audio clock running while WebView2 reclaims caches.
+  window.__TAURI__?.core?.invoke?.('set_memory_target', {low}).catch?.(()=>{});
+}
 
 function effectiveTargetFps() {
-  if (fpsMode === 'audio') return 0;
+  if (playbackHidden()) return 0;
+  if (savingPower()) return idleRate;
   if (fpsMode === '30') return 30;
-  if (idleThrottleEnabled && (isIdleThrottled || desktopWallpaperActive)) return 30;
+  if (fpsMode === 'high' && window.Farm3D?.isEnabled()) return 240;
   return 60;
 }
 
-function syncTargetFps() {
+// One clock for simulation and drawing. Carry fractional refresh intervals
+// forward so a 144 Hz display can deliver 60 frames per second.
+let frameDeadline = 0, frameRate = 0;
+function sceneFrameDue(now) {
   const fps = effectiveTargetFps();
-  if (fps > 0) window.Farm3D?.setTargetFps?.(fps);
+  if (fps !== frameRate) {
+    frameRate = fps;
+    frameDeadline = now;
+  }
+  const frameReady = fps > 0 && now + .5 >= frameDeadline;
+  if (frameReady) {
+    const period = 1000 / fps;
+    // Drop missed frames after a stall instead of queuing catch-up work.
+    frameDeadline = (now - frameDeadline >= period ? now : frameDeadline) + period;
+  }
+  return frameReady;
 }
 
 function renderStaticFrameIfAudioOnly() {
-  if (fpsMode !== 'audio' || !scene || items.some(it => !it.ui)) return;
+  if (backgroundUpdating || !playbackHidden() || surfaceHidden() || !scene || items.some(it => !it.ui)) return;
   if (window.Farm3D?.isEnabled()) {
     syncFarm3dLive();
     window.Farm3D.renderOnce?.();
@@ -1970,9 +2028,9 @@ function syncAudioIdleState() {
 
 function noteUserInteraction() {
   lastUserInteraction = performance.now();
-  if (isIdleThrottled) {
+  if (isIdleThrottled && !desktopWallpaperActive) {
     isIdleThrottled = false;
-    syncTargetFps();
+    if (fpsMode !== 'audio' && !surfaceHidden()) syncPlaybackVisibility();
   }
 }
 for (const ev of ['pointermove', 'pointerdown', 'keydown', 'wheel', 'touchstart']) {
@@ -1986,52 +2044,87 @@ function advanceScene(elapsed, dt) {
   update(dt);
   AE.checkAudioHealth();
 }
+function requestSceneFrame() {
+  frameTimer = 0;
+  frameId = requestAnimationFrame(frame);
+}
+function queueSceneFrame() {
+  // Sleep between low-rate frames instead of polling the monitor at 144+ Hz.
+  const wait = frameDeadline - performance.now() - 4;
+  if (frameRate <= 30 && wait > 5) frameTimer = setTimeout(requestSceneFrame, wait);
+  else requestSceneFrame();
+}
 function frame(now) {
   frameId = 0;
   if (playbackHidden()) return;
-  if (fpsMode === '60' && idleThrottleEnabled && !desktopWallpaperActive && !isIdleThrottled
+  if (idleThrottleEnabled && !desktopWallpaperActive && !isIdleThrottled
       && now - lastUserInteraction >= IDLE_THROTTLE_MS) {
     isIdleThrottled = true;
-    syncTargetFps();
+    if (idleRate === 0) return syncPlaybackVisibility();
+    syncMemoryTarget();
   }
-  const targetFps = effectiveTargetFps();
-  if (now - last < 1000 / targetFps - 0.5) {
-    frameId = requestAnimationFrame(frame);
+  if (!sceneFrameDue(now)) {
+    queueSceneFrame();
     return;
   }
   const elapsed = Math.max(0, (now - last) / 1000);
-  const dt = Math.min(elapsed, 0.05);
+  const dt = Math.min(elapsed, savingPower() ? .12 : .05);
   last = now;
   advanceScene(Math.min(elapsed, 1), dt);
   const in3d = window.Farm3D?.isEnabled();
-  if (in3d) syncFarm3dLive();
+  if (in3d) {
+    syncFarm3dLive();
+    const budget = !savingPower() ? Infinity : idleRate === 24 ? 1600*900 : 1280*720;
+    if(NativeWall.active())NativeLoops.tick();
+    else {
+      window.Farm3D.renderAt(now, budget);
+      if(desktopWallpaperActive)NativeWall.request();
+    }
+  }
   else render();
   frames++;
-  frameId = requestAnimationFrame(frame);
+  queueSceneFrame();
 }
 function backgroundTick() {
+  if (!playbackHidden()) return;
   const now = performance.now();
   const elapsed = Math.min(Math.max(0, (now - last) / 1000), 1);
   last = now;
-  // 不绘图；低频更新宠物、天气和间歇音效，连续音轨由 Web Audio 自行播放。
-  advanceScene(elapsed, Math.min(elapsed, 0.1));
-  if (!AE.idleSuspended) AE.resume();
-  backgroundTimer = setTimeout(backgroundTick, 100);
+  // 不绘图；低频更新宠物、天气和间歇音效。
+  NativeLoops.advanceClock(elapsed);
+  backgroundUpdating = true;
+  try {
+    if (AE.idleSuspended) {
+      updateClockMotion(elapsed);
+      updateSeasonMotion(elapsed);
+    } else {
+      advanceScene(elapsed, Math.min(elapsed, 0.1));
+      NativeLoops.tick();
+      AE.resume();
+    }
+  } finally {
+    backgroundUpdating = false;
+  }
+  backgroundTimer = setTimeout(backgroundTick, AE.idleSuspended ? 1000 : 100);
 }
 function syncPlaybackVisibility() {
   cancelAnimationFrame(frameId);
+  clearTimeout(frameTimer);
   clearTimeout(backgroundTimer);
-  frameId = backgroundTimer = 0;
+  frameId = frameTimer = backgroundTimer = 0;
   last = performance.now();
-  syncTargetFps();
+  frameRate = 0;
   const hidden = playbackHidden();
-  window.Farm3D?.setPaused(hidden);
+  syncMemoryTarget();
+  NativeLoops.visibility();
+  window.Farm3D?.setPaused(hidden || NativeWall.active(), hidden || NativeWall.active());
   if (hidden) {
-    if (fpsMode === 'audio' && scene) renderStaticFrameIfAudioOnly();
-    // 窗口最小化或藏到托盘时，回收未在当前场景使用的解码音频缓存，降低常驻内存
-    if ((window.__desktopMinimized || document.hidden) && typeof trimRecordingCache === 'function') {
+    renderStaticFrameIfAudioOnly();
+    // Active Web Audio nodes keep their own buffers during cache eviction.
+    if (typeof trimRecordingCache === 'function') {
       const keep = new Set();
       for (const it of items) {
+        if (!it.on) continue;
         const g = recordingGroup(it.def);
         if (g?.selected) keep.add(g.selected);
       }
@@ -2040,7 +2133,7 @@ function syncPlaybackVisibility() {
     if (AE.ctx) backgroundTimer = setTimeout(backgroundTick, 100);
   } else {
     if (!AE.idleSuspended) AE.resume();
-    frameId = requestAnimationFrame(frame);
+    requestSceneFrame();
   }
 }
 document.addEventListener('visibilitychange', () => {
@@ -2048,6 +2141,12 @@ document.addEventListener('visibilitychange', () => {
   if (!document.hidden) AE.checkAudioHealth();
 });
 window.addEventListener('desktopvisibilitychange', syncPlaybackVisibility);
+window.addEventListener('blur', () => {
+  if (!desktopWallpaperActive && idleThrottleEnabled && !isIdleThrottled && fpsMode !== 'audio') {
+    isIdleThrottled = true;
+    syncPlaybackVisibility();
+  }
+});
 window.addEventListener('focus', () => {
   noteUserInteraction();
   if (!AE.idleSuspended) AE.resume();
@@ -2233,12 +2332,18 @@ document.addEventListener('webkitfullscreenchange', handleFullscreenChange);
 function syncDesktopWallpaper(active, interrupted = false) {
   const changed = active !== desktopWallpaperActive;
   desktopWallpaperActive = active;
+  if (changed && !active) {
+    lastUserInteraction = performance.now();
+    isIdleThrottled = false;
+  }
   if (!active) window.__desktopWallpaperOccluded = false;
   wrap.classList.toggle('desktop-wallpaper', active);
   wallpaperToggle.setAttribute('aria-pressed', active);
   wallpaperToggle.hidden = !immersiveMode || !desktopWallpaperAvailable || active;
   if (changed && !active) setImmersive(false, false);
+  if (changed && !active) NativeWall.reset();
   if (changed) syncPlaybackVisibility();
+  if (changed && active) NativeWall.request();
   if (interrupted) showToast('桌面背景层发生变化，已返回应用。');
 }
 window.addEventListener('desktopwallpaperchange', ({detail}) => syncDesktopWallpaper(detail.active, detail.interrupted));
@@ -2653,6 +2758,7 @@ function syncMasterVolume(animate = false) {
     button.setAttribute('aria-pressed', state.muted);
   }
   AE.setVolume(state.volume, state.muted);
+  NativeLoops.volume();
   syncAudioIdleState();
   window.__TAURI__?.core?.invoke?.('sync_tray_state', { muted: state.muted }).catch?.(() => {});
 }
@@ -2707,15 +2813,20 @@ syncTheme();
 const fpsModeButtons = document.querySelectorAll('#fpsModes button[data-fps-mode]');
 const idleThrottleInput = document.getElementById('idleThrottle');
 const idleThrottleRow = document.getElementById('idleThrottleRow');
+const idleRateGroup = document.getElementById('idleRates');
 function syncFpsControls() {
   for (const button of fpsModeButtons) {
     button.setAttribute('aria-pressed', String(button.dataset.fpsMode === fpsMode));
   }
   if (idleThrottleInput) idleThrottleInput.checked = idleThrottleEnabled;
-  if (idleThrottleRow) idleThrottleRow.classList.toggle('inactive', fpsMode !== '60');
+  idleThrottleRow.hidden = fpsMode === 'audio';
+  idleRateGroup.hidden = !idleThrottleEnabled || fpsMode === 'audio';
+  for (const button of idleRateGroup.querySelectorAll('button')) {
+    button.setAttribute('aria-pressed', String(+button.dataset.idleRate === idleRate));
+  }
 }
 function setFpsMode(mode, notify = false) {
-  if (mode !== '60' && mode !== '30' && mode !== 'audio') return;
+  if (!fpsModes.includes(mode)) return;
   fpsMode = mode;
   isIdleThrottled = false;
   lastUserInteraction = performance.now();
@@ -2724,9 +2835,10 @@ function setFpsMode(mode, notify = false) {
   syncPlaybackVisibility();
   if (notify) {
     const tips = {
+      'high': '3D 跟随屏幕刷新，功耗较高。2D 保持 60 帧',
       '60': '画面帧率已切换为流畅 60 帧',
       '30': '画面帧率已切换为节能 30 帧',
-      'audio': '已开启仅听声音（冻结画面，功耗最低）',
+      'audio': window.__TAURI__ ? '仅听声音 · 手动混音最小化后，兼容的声音可独立播放' : '已开启仅听声音（冻结画面，功耗最低）',
     };
     showToast(tips[mode]);
   }
@@ -2737,11 +2849,22 @@ function setIdleThrottleEnabled(enabled, notify = false) {
   lastUserInteraction = performance.now();
   try { localStorage.setItem('wn-idle-throttle', idleThrottleEnabled ? '1' : '0'); } catch (err) { /* 忽略 */ }
   syncFpsControls();
-  syncTargetFps();
+  syncPlaybackVisibility();
   if (notify) {
-    showToast(idleThrottleEnabled ? '已开启静置 30 秒自动降频节能' : '已关闭静置自动降频，保持满帧运行');
+    showToast(idleThrottleEnabled ? '已开启静置和壁纸节能' : '已关闭自动节能');
   }
 }
+function setIdleRate(rate) {
+  if (!idleRates.includes(rate)) return;
+  idleRate = rate;
+  try { localStorage.setItem('wn-idle-rate', String(rate)); } catch (err) {}
+  syncFpsControls();
+  syncPlaybackVisibility();
+}
+idleRateGroup.addEventListener('click', event => {
+  const button = event.target.closest('button[data-idle-rate]');
+  if (button) setIdleRate(Number(button.dataset.idleRate));
+});
 for (const button of fpsModeButtons) {
   button.addEventListener('click', () => setFpsMode(button.dataset.fpsMode, true));
 }
@@ -2784,7 +2907,7 @@ syncUiStyle();
 function enterWorld(opts = {}) {
   if (!AE.ctx) {
     AE.init();
-    items.forEach(it => { it.src = AE.createSource(it.def); });
+    for (const it of items) if (it.on) it.src = AE.createSource(it.def);
   } else AE.resume(true);
   syncAudioIdleState();
   syncPlaybackVisibility();
@@ -3017,9 +3140,11 @@ document.getElementById('enter').addEventListener('click', () => enterWorld());
       syncUiStyle();
     }
     const fpsVal = localStorage.getItem('wn-fps-mode');
-    if (['60', '30', 'audio'].includes(fpsVal)) setFpsMode(fpsVal, false);
+    if (fpsModes.includes(fpsVal)) setFpsMode(fpsVal, false);
     const idleVal = localStorage.getItem('wn-idle-throttle');
     if (idleVal === '0' || idleVal === '1') setIdleThrottleEnabled(idleVal === '1', false);
+    const idleRateVal = localStorage.getItem('wn-idle-rate');
+    if (idleRateVal !== null) setIdleRate(Number(idleRateVal));
     const spatialVal = localStorage.getItem('wn-spatial');
     if (['mono', 'stereo', 'binaural'].includes(spatialVal)) setSpatialMode(spatialVal, false);
     const toneVal = localStorage.getItem('wn-tone');
@@ -3243,6 +3368,7 @@ function setAudioToneMode(mode, persist = true) {
   if (!['natural', 'warm', 'sleep'].includes(mode)) return;
   state.tone = mode;
   document.querySelectorAll('#toneMode button').forEach(b => b.setAttribute('aria-pressed', b.dataset.tone === mode));
+  NativeLoops.invalidate();
   if (AE.ctx) AE.setTone(mode);
   if (persist) {
     try { localStorage.setItem('wn-tone', mode); } catch (e) { /* 忽略 */ }
@@ -3734,8 +3860,45 @@ function collectFarm3dPets() {
       facing: p.facing,
       scale: k,
       hopY: yo,
+      bounce: scene===GLOW_GROVE && momentActor(p)?.job.def.id==='bounce-mushroom' ? Math.max(0,(p.y-pose.y)/37) : 0,
+      seat: p.seat?.caster,
       active: i === state.active,
     });
+  }
+  if (scene===CABIN) {
+    for (const n of itemById.cat.npcs) {
+      const frame=n.state==='sleep' ? 2 : n.cabinPose==='jump' ? 1 :
+        n.state==='walk' ? Math.floor(time*8)%2 : n.cabinPose==='stretch' ? 3 : 4;
+      out.push({spr:'cabinCat',frame,x:n.x,y:n.y,seat:n.seat?.caster,facing:n.flip?-1:1,scale:1.08});
+    }
+    for (const animal of fx.animals) {
+      if (animal.home.type!=='penguin') continue;
+      const pose=animal.kind.pose(animal,fx);
+      out.push({spr:'cabinPenguin',frame:penguinFrames.indexOf(pose.img),x:pose.x,y:pose.y,
+        facing:pose.flip?-1:1,scale:1.13});
+    }
+  }
+  if (scene===GARDEN) {
+    for (const animal of fx.animals) {
+      if (animal.home.type!=='chameleon') continue;
+      const pose=animal.kind.pose(animal,fx);
+      const color=animal.turn%2;
+      out.push({spr:'gardenChameleon',frame:color*2+chameleonFrames[color].indexOf(pose.img),
+        x:pose.x,y:pose.y,facing:1,scale:.81});
+    }
+    for (const n of itemById.birds.npcs) {
+      const frame=n.gardenFlight ? 3+Math.floor(time*12)%2 :
+        n.state==='sleep' ? 2 : Math.floor(n.anim*1.7)%4===0 ? 1 : 0;
+      out.push({spr:n.spr,frame,x:n.x,y:n.y,facing:n.flip?-1:1,scale:.88});
+    }
+    for (const n of itemById.frogs.npcs) {
+      const jump=n.gardenRoute?.jump;
+      const height=jump ? Math.sin(Math.PI*jump.age/jump.duration)*10 : 0;
+      const frame=n.gardenLeap ? 3 : n.gardenWet ? 4 : n.state==='sleep' ? 2 :
+        Math.floor(time*4+n.phase)%8===0 ? 1 : 0;
+      out.push({spr:'gardenFrog',frame,x:n.x,y:n.y+height,hopY:-height,
+        facing:n.flip?-1:1,scale:.81});
+    }
   }
   // 场景鸟类沿用 2D 的精灵与睡眠状态，不加入可选宠物列表。
   const birds = scene.id === 'camp' ? itemById.owl : scene.id === 'sea' ? itemById.gulls : null;
@@ -3753,33 +3916,83 @@ function collectFarm3dPets() {
 
 function syncFarm3dLive(preview = false) {
   if (!window.Farm3D || (!preview && !window.Farm3D.isEnabled())) return;
-  window.Farm3D.syncFromApp({
+  const data={
     clock: state.clock,
     season: state.season,
     fireOn: Boolean(itemById.fire?.on || itemById.bonfire?.on || itemById.hearth?.on || itemById.stove?.on || itemById.boiler?.on || itemById.bbq?.on || scene?.id === 'airship'),
     rainOn: Boolean((weather?.on && (scene?.rain || scene?.weather === 'rain')) || itemById.rain?.on),
     rainStrength: fx?.rainI ?? .65,
-    snowOn: Boolean(itemById.snow?.on),
+    // The station's snow switch only enables precipitation during the cold season.
+    snowOn: scene===WEATHERSTATION ? (fx.season?.snowfall??0)>.035 : Boolean(itemById.snow?.on),
     chimeOn: !!itemById.chime?.on,
     beaconOn: !!itemById.foghorn?.on,
+    shore: scene===SEA ? {waves:itemById.waves.vis, boat:fx.environment.fishing.pose,
+      ball:fx.environment.beachBall, crab:fx.environment.crab, wind:fx.environment.wind} : null,
+    planet: scene.id==='space' ? fx.environment?.orbit?.current : undefined,
+    armOn: !!itemById.arm?.on,
     trainOn: Boolean(itemById.train?.on || itemById.rail?.on),
-    fanOn: itemById.fan ? !!itemById.fan.on : true,
+    grotto: scene===KARST ? {flow:fx.environment.flow,water:itemById.water.vis,drips:itemById.drips.vis,
+      rims:itemById.rims.vis,lamp:!!itemById.lantern.on,echo:time-fx.environment.echoAt,
+      page:sceneWorkshopPull(fx,'karst-survey-map',.29,.45,.57,.75)}:null,
+    roof: scene===KITE_ROOF ? {age:fx.environment.windAge,flight:fx.environment.flight,
+      cloth:itemById.cloth.vis,birds:itemById.birds.vis} : null,
+    hall: scene===GLASS_HALL ? {
+      opening:fx.environment.opening*(.72+.18*Math.sin(time*.75)),
+      prism:hallPrismAngle(fx.environment,time),keys:time-fx.environment.organAt<.83,
+      page:fx.environment.bookPage,turn:smooth01((time-fx.environment.bookFlipAt)/.94),
+      candles:fx.environment.candleCount,west:fx.environment.sconceOn[0],east:fx.environment.sconceOn[1]
+    }:null,
+    loft: scene===CLOCK_TOWER ? {angle:fx.environment.angle,pendulum:fx.environment.pendulum,
+      small:fx.environment.smallTime,key:sceneWorkshopPull(fx,'wind-the-small-clock',.16,.36,.69,.87)*time*3.8}:null,
+    glade: scene===GLOW_GROVE ? {lamp:!!itemById.lantern.on,dew:itemById.dew.vis,insects:itemById.insects.vis,
+      wind:itemById.wind.vis,burst:time-fx.environment.sporesAt}:null,
+    polar: scene===AURORA_LAKE ? {wind:itemById.wind.vis,bell:Math.max(itemById.trailBell.vis,itemById.trailBell.aT||0),
+      lamp:!!itemById.shelter.on,ice:!!itemById.ice.on,tracks:fx.environment.tracks,edge:aurShoreHeight}:null,
+    mill: scene===WATERMILL ? {spin:fx.environment.spin,flow:fx.environment.flow,gate:fx.environment.gate,
+      lamp:fx.environment.roadLightsOn,river:itemById.river.vis,stone:!!itemById.stone.on}:null,
+    alpine: scene===WEATHERSTATION ? {spin:fx.environment.spin,wind:itemById.wind.vis,
+      lamp:!!itemById.station.on,mark:fx.environment.mark}:null,
+    cinema: scene===PROJECTION ? {speed:fx.environment.speed,index:fx.environment.filmIndex,age:fx.environment.filmAge,
+      show:projectionShowing(itemById,fx.environment),lights:fx.environment.ceilingOn,vent:!!itemById.vent.on}:null,
+    letterpress: scene===PRINTSHOP ? {reel:fx.environment.reel,pendulum:fx.environment.pendulum,
+      proof:fx.environment.proof,sealed:fx.environment.sealed,lamp:!!itemById.lamp?.on,
+      pull:sceneWorkshopPull(fx,'print-a-proof',.25,.45,.61,.82),
+      stamp:sceneWorkshopPull(fx,'stamp-a-proof',.25,.48,.53,.72)}:null,
+    abyss: scene===DEEP_TUNNEL ? {age:fx.environment.currentAge,valve:fx.environment.valve,vent:fx.environment.vent,
+      drone:time-fx.environment.droneAt,light:!!itemById.light?.on,sonar:!!itemById.sonar?.on,
+      bubble:!!itemById.bubble?.on,current:!!itemById.current?.on}:null,
+    wharf: scene===NIGHTFERRY ? {travel:fx.environment.travel,boat:!!itemById.ferry?.on,
+      water:!!itemById.water?.on,lamp:!!itemById.lamp?.on,buoy:!!itemById.bellBuoy?.on,fog:!!itemById.fog?.on}:null,
+    onsen: scene===HOTSPRING ? {current:!!itemById.current?.on, bubbles:!!itemById.bubbles?.on,
+      steam:!!itemById.steam?.on, stove:!!itemById.teaStove?.on} : null,
+    caravan: scene===DESERT ? {wind:!!itemById.wind?.on, cloth:!!itemById.cloth?.on,
+      chime:!!itemById.copperChime?.on, jar:!!itemById.jar?.on, lamp:!!itemById.lamp?.on} : null,
+    fanOn: scene===GREENHOUSE ? !!itemById.vent?.on : itemById.fan ? !!itemById.fan.on : true,
+    garden: scene===GARDEN ? {tube:gardenShishiPose(itemById.knock), fish:fx.koi,
+      flow:itemById.stream.vis, breeze:itemById.wind.vis, drops:itemById.rainChain.vis, chain:fx.environment.chain,
+      kettle:itemById.kettle.vis} : null,
+    cabin: scene===CABIN ? {chair:itemById.chair.vis, kettle:itemById.kettle.vis,
+      radio:itemById.radio.vis, curtain:smooth01(fx.environment.curtain.travel)} : null,
     clockOn: itemById.clock ? !!itemById.clock.on : true,
     cafeOn: !!itemById.cafe?.on,
     bakeryOn: !!itemById.bell?.on,
     pets: collectFarm3dPets(),
     decors: collectFarm3dDecors(),
     festival: typeof activeSceneFestival === 'function' ? activeSceneFestival() : 'none',
-  });
+  };
+  window.Farm3D.syncFromApp(data);
+  if(typeof NativeWall!=='undefined' && NativeWall.active())NativeWall.update(data);
 }
 
 function syncView3dControls() {
   if (!window.Farm3D) return;
   const c = window.Farm3D.getConfig();
+  if (pendingStyle?.restore) c.mode = c.preferredMode;
   const photo = c.mode === 'photo';
   for (const btn of view3dPanel.querySelectorAll('[data-val="blender"],[data-val="photo"]')) {
-    btn.hidden = scene?.id !== 'farm';
+    btn.hidden = !sceneSupports3d(scene?.id);
   }
+  document.getElementById('orbitCredit').hidden = scene?.id !== 'space' || !(photo || c.mode === 'blender');
   const photoPets = document.getElementById('v3dPhotoPets');
   photoPets.hidden = !photo;
   photoPets.setAttribute('aria-pressed', String(c.photoPets));
@@ -3878,7 +4091,51 @@ function ensureFarm3dLoaded() {
 
 let farm3dPreparation = null;
 let farm3dRequest = 0;
-let styleRequest = 0;
+let pendingStyle = null;
+
+function clearPendingStyle() {
+  if (!pendingStyle) return;
+  const {button, label} = pendingStyle;
+  button.disabled = false;
+  button.textContent = label;
+  pendingStyle = null;
+}
+
+async function select3dStyle(mode, restore = false) {
+  const engine = window.Farm3D;
+  clearPendingStyle();
+  if (mode === 'blender' || mode === 'photo') {
+    const button = view3dPanel.querySelector(`[data-val="${mode}"]`);
+    const request = pendingStyle = {button, label: button.textContent, restore};
+    button.disabled = true;
+    button.textContent = '加载中…';
+    if (restore) syncView3dControls();
+    try {
+      await engine.loadCourtyard(mode);
+    } catch (err) {
+      if (pendingStyle !== request) return;
+      clearPendingStyle();
+      console.warn('场景模型加载失败', err);
+      syncView3dControls();
+      engine.renderOnce();
+      showToast(restore ? '模型加载失败，暂时显示像素风格，可点击重试' : '场景模型加载失败，已保留当前风格');
+      return;
+    }
+    // A new map, another selection or returning to 2D invalidates the request.
+    if (pendingStyle !== request) return;
+    clearPendingStyle();
+  }
+  engine.setConfig({mode});
+  engine.renderOnce();
+  syncView3dControls();
+}
+
+function restore3dStyle() {
+  const {mode, preferredMode} = window.Farm3D.getConfig();
+  if (mode !== preferredMode) select3dStyle(preferredMode, true);
+  else syncView3dControls();
+}
+
 function prepareCurrent3d() {
   if (farm3dPreparation) return farm3dPreparation;
   farm3dPreparation = ensureFarm3dLoaded().then(async engine => {
@@ -3933,7 +4190,8 @@ function setView3dEnabled(on, silent = false, prepared = false) {
     window.Farm3D.setEnabled(false);
   }
   const active = window.Farm3D.isEnabled();
-  if (!active) styleRequest++;
+  document.getElementById('orbitControls').hidden = active || scene.id !== 'space';
+  if (!active) clearPendingStyle();
   view3dToggle.setAttribute('aria-pressed', String(active));
   if (view3dLabel) view3dLabel.textContent = active ? '返回2D' : '3D像素';
   if (view3dPanelToggle) {
@@ -3946,12 +4204,10 @@ function setView3dEnabled(on, silent = false, prepared = false) {
   if (active) {
     const tip = document.getElementById('tip');
     if (tip) { tip.style.opacity = '0'; tip.classList.remove('show'); }
-    syncView3dControls();
-    if (fpsMode === 'audio') {
-      window.Farm3D.setPaused(true);
-    } else {
-      syncTargetFps();
-    }
+    restore3dStyle();
+    trimScenePaintCache(1);
+    window.Farm3D.setLowMemory?.(memoryTargetLow);
+    window.Farm3D.setPaused(playbackHidden(), playbackHidden());
     // 用当前宠物位置、时间和天气刷新预热画面，不等下一次限帧回调。
     window.Farm3D.renderOnce();
     if (!silent) showToast(`已切换到${scene?.name || '当前场景'} 3D 场景（拖拽可 360° 观察）`);
@@ -3962,13 +4218,13 @@ function setView3dEnabled(on, silent = false, prepared = false) {
 }
 
 function syncView3dForScene(id) {
-  styleRequest++;
+  clearPendingStyle();
   const can3d = sceneSupports3d(id);
   if (view3dToggle) view3dToggle.hidden = !can3d;
   if (can3d && window.Farm3D?.isEnabled()) {
     window.Farm3D.setScene?.(id);
     syncFarm3dLive();
-    syncView3dControls();
+    restore3dStyle();
   } else if (window.Farm3D?.isEnabled()) {
     setView3dEnabled(false, true);
   }
@@ -3982,7 +4238,9 @@ if (view3dCanvas) {
         window.Farm3D?.isEnabled() || window.Farm3D?.isPrepared(scene.id)) return;
     prepareCurrent3d().catch(err => console.warn('3D 预热未完成', err));
   };
-  setTimeout(() => {
+  // WebView2 holds a GPU process, shaders and framebuffers after prewarming.
+  // Desktop starts on intent (hover, focus or click), including keyboard/touch.
+  if (!window.__TAURI__) setTimeout(() => {
     if (typeof requestIdleCallback === 'function') requestIdleCallback(idlePrefetch, {timeout: 1200});
     else idlePrefetch();
   }, 350);
@@ -3996,31 +4254,12 @@ if (view3dCanvas) {
   });
   view3dPanel?.querySelectorAll('.v3d-seg[data-v3d-group]').forEach(seg => {
     const g = seg.dataset.v3dGroup;
-    seg.addEventListener('click', async e => {
+    seg.addEventListener('click', e => {
       const btn = e.target.closest('button');
       if (!btn || !window.Farm3D) return;
       const v = g === 'res' ? Number(btn.dataset.val) : btn.dataset.val;
-      if (g === 'mode') {
-        const request = ++styleRequest;
-        if (v === 'blender' || v === 'photo') {
-          const label = btn.textContent;
-          btn.disabled = true;
-          btn.textContent = '加载中…';
-          try {
-            await window.Farm3D.loadCourtyard(v);
-          } catch (err) {
-            console.warn('小院模型加载失败', err);
-            if (request === styleRequest) showToast('写实小院加载失败，已保留当前风格');
-            return;
-          } finally {
-            btn.disabled = false;
-            btn.textContent = label;
-          }
-          if (request !== styleRequest || scene.id !== 'farm' || !window.Farm3D.isEnabled()) return;
-        }
-      }
+      if (g === 'mode') return select3dStyle(v);
       window.Farm3D.setConfig({ [g]: v });
-      if (g === 'mode') window.Farm3D.renderOnce();
       syncView3dControls();
     });
   });
@@ -4075,7 +4314,8 @@ const userRecordingsReady = loadUserRecordings();
   if (window.__TAURI__?.core && qs.get('gate') !== '1' && !location.search.includes('nogate')) {
     let autoEnter = true;
     try { autoEnter = localStorage.getItem('wn-auto-enter') !== '0'; } catch (e) {}
-    if (autoEnter) enterWorld({ instant: true });
+    if(window.__wnResume)NativeLoops.reopen();
+    else if (autoEnter) enterWorld({ instant: true });
   }
 }
 if (location.search.includes('nogate')) {

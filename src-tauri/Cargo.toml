@@ -1,14 +1,15 @@
 [package]
 name = "pixel-whitenoise"
-version = "0.3.12"
+version = "0.3.13"
 description = "像素白噪音 Windows 体验版"
 edition = "2021"
 
 [build-dependencies]
+cc = "1"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = ["tray-icon"] }
+tauri = { version = "2", features = ["tray-icon", "unstable"] }
 tauri-plugin-updater = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -17,7 +18,13 @@ zstd = { version = "0.13", default-features = false }
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "system-proxy"] }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging", "Win32_UI_Controls_Dialogs", "Win32_System_Threading", "Win32_System_Pipes", "Win32_Storage_FileSystem"] }
+flate2 = "1"
+webview2-com = "0.39.1"
+web-audio-api = "1.8.0"
+symphonia = { version = "0.5.5", default-features = false, features = ["mp3"] }
+rubato = "0.16.2"
+windows-core = "0.62.2"
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Graphics_Dwm", "Win32_UI_WindowsAndMessaging", "Win32_UI_Controls_Dialogs", "Win32_System_Threading", "Win32_System_Memory", "Win32_System_Pipes", "Win32_Storage_FileSystem"] }
 
 [dev-dependencies]
 tauri = { version = "2", features = ["test"] }
@@ -29,3 +36,13 @@ lto = "thin"
 codegen-units = 1
 panic = "abort"
 strip = true
+
+# Optimize the realtime DSP path for throughput even in the compact installer.
+[profile.release.package.web-audio-api]
+opt-level = 3
+
+[profile.release.package.fft-convolver]
+opt-level = 3
+
+[profile.release.package.rustfft]
+opt-level = 3

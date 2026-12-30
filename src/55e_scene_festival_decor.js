@@ -7,24 +7,6 @@
    - 自动采集夜景多色光晕 + 全部 27×12 节日可点击彩蛋
    ========================================================================== */
 
-function sceneFestivalMark(g, x, y, fest, size = 1, ink = sceneFestivalColors[fest][2]) {
-  const p = (dx, dy, w = 1, h = 1) => rect(g, x + dx * size, y + dy * size, w * size, h * size, ink);
-  switch (fest) {
-    case 'newyear': p(-2, 0, 5); p(0, -2, 1, 5); break;
-    case 'spring': p(-2, -2); p(2, -2); p(-1, -1, 3, 3); p(-2, 2); p(2, 2); break;
-    case 'lantern': p(-1, -2, 3, 1); p(-2, -1, 5, 2); p(-1, 1, 3, 1); p(0, 2, 1, 2); break;
-    case 'qingming': p(-1, -2, 1, 3); p(0, 0, 1, 3); p(1, -1, 1, 3); p(2, -2, 1, 1); break;
-    case 'laborday': p(-2, -2, 2, 2); p(1, -1, 2, 2); p(0, -1, 1, 4); break;
-    case 'dragonboat': p(-3, 0, 7); p(-2, 1, 5); p(-1, 2, 3); p(2, -2, 2, 2); break;
-    case 'qixi': p(-3, -1, 3, 2); p(1, -1, 3, 2); p(0, 0); p(-1, 2); p(1, 2); break;
-    case 'midautumn': p(-1, -2, 3, 5); p(-2, -1, 5, 3); break;
-    case 'nationalday': p(-3, -1, 2, 3); p(-2, 2); p(0, -1, 2, 3); p(1, 2); p(3, -1, 2, 3); break;
-    case 'chongyang': p(-2, -1, 5, 3); p(-1, -2, 3, 5); p(-2, 2); p(2, -2); break;
-    case 'halloween': p(-3, -2); p(3, -2); p(-2, -1, 5, 2); p(-1, 1, 3); break;
-    case 'christmas': p(0, -3); p(-1, -1, 3); p(-2, 1, 5); p(0, 2); break;
-  }
-}
-
 /* ---------- 灯光色板（供夜景 punchFestivalLights / drawFestivalGlows 复用） ---------- */
 const FEST_LIGHT_PAL = {
   red:    { core: '255,240,190', inner: '255,162,108', mid: '236,88,72',  outer: '190,46,50' },

@@ -369,7 +369,9 @@ function seeded(seed) {
 function makeCanvas(w, h, options) {
   const c = document.createElement('canvas');
   c.width = w; c.height = h;
-  const g = c.getContext('2d', options);
+  // Keep small pixel layers on the CPU. A GPU readback for each mask or
+  // sprite otherwise synchronizes the entire compositor on Windows.
+  const g = c.getContext('2d', options ?? (w*h <= 320*180 ? {willReadFrequently:true} : undefined));
   g.imageSmoothingEnabled = false;
   return { c, g };
 }

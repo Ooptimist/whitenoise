@@ -2,11 +2,13 @@
 import json
 import pathlib
 import shutil
+import subprocess
+import hashlib
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from build import SRC, audio_files
+from build import RETIRED_SCENERY, SRC, audio_files, model_files
 
 LAZY_MODULES = {
     "58_farm3d.js": "farm3d.js",
@@ -299,16 +301,42 @@ for path in sorted((SRC / "thumbnails").glob("*.webp")):
 all_js = sorted((ROOT / "src").glob("*.js"))
 core_parts = []
 lazy_sizes = {}
-shutil.copyfile(SRC / 'models/courtyard.mesh.gz', destination / 'courtyard.bin')
-shutil.copyfile(SRC / 'models/photo.mesh.gz', destination / 'photo.bin')
-shutil.copyfile(SRC / 'models/photo.materials', destination / 'photo.materials')
-yard_scripts = ('58_blender_farm.js', '58_photo_farm.js')
+# Previous builds copied these scenery panels into the Tauri resource directory.
+for obsolete in RETIRED_SCENERY:
+    (destination / obsolete).unlink(missing_ok=True)
+# Keep Blender originals for editing and the standalone page. The desktop
+# archive ships full-resolution WebP only for photographic RGB sheets.
+mesh_files = []
+texture_names = {}
+for name,path in model_files().items():
+    if name.endswith(('.bin', '.dio')):
+        mesh_files.extend([str(path),name])
+    elif name in {'print-proofs.png','karst-limestone.png','alpine-ground.png',
+                  'cinema-films.png','cinema-posters.png'}:
+        from PIL import Image
+        key = hashlib.sha256(path.read_bytes()).hexdigest()
+        cached = ROOT/'tools/out/mesh-pack'/f'{key}-q93.webp'
+        if not cached.is_file():
+            cached.parent.mkdir(exist_ok=True, parents=True)
+            with Image.open(path) as image:
+                if image.mode != 'RGB':
+                    raise ValueError(f'Unexpected texture channels: {name}')
+                image.save(cached, quality=93, method=5)
+        texture_names[name] = path.with_suffix('.webp').name
+        shutil.copyfile(cached, destination / texture_names[name])
+        (destination / name).unlink(missing_ok=True)
+    else:
+        shutil.copyfile(path, destination / name)
+subprocess.run(['node',str(ROOT/'tools/pack_desktop_meshes.cjs'),str(destination),*mesh_files],check=True)
+yard_scripts = ('58_mesh_codec.js', '58_art_direction.js', '58_blender_farm.js', '58_photo_farm.js', '58_dioramas.js')
 for p in all_js:
     if p.name in yard_scripts:
         continue
     raw = p.read_text(encoding="utf-8")
     if p.name == "58_farm3d.js":
         raw = "\n".join((SRC / name).read_text(encoding="utf-8") for name in yard_scripts) + "\n" + raw
+        for old,new in texture_names.items():
+            raw = raw.replace(old,new)
     if p.name in LAZY_MODULES:
         out_name = LAZY_MODULES[p.name]
         compacted = compact_js(raw)
@@ -316,6 +344,9 @@ for p in all_js:
         lazy_sizes[out_name] = (len(raw.encode("utf-8")), len(compacted.encode("utf-8")))
     else:
         core_parts.append(raw)
+
+from native_logic import simulation
+(destination / 'native-logic.js').write_text(compact_js(simulation()), encoding='utf8')
 
 core_raw = (
     "const scenePreviews = " + json.dumps(thumbnails) + ";\n"

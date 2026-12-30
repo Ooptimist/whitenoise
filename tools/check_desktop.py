@@ -8,6 +8,7 @@ import json
 import os
 import pathlib
 import subprocess
+import tempfile
 import time
 import urllib.request
 from playwright.sync_api import sync_playwright
@@ -15,21 +16,26 @@ from playwright.sync_api import sync_playwright
 parser = argparse.ArgumentParser()
 parser.add_argument("--seconds", type=int, default=180)
 parser.add_argument("--skip-matrix", action="store_true")
+parser.add_argument("--exe",type=pathlib.Path,help="Use a copy with its own audio directory.")
 args = parser.parse_args()
 root = pathlib.Path(__file__).resolve().parents[1]
 out = root / "tools" / "out"
 out.mkdir(exist_ok=True)
 env = os.environ.copy()
-env["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = "--remote-debugging-port=9337"
-env["WEBVIEW2_USER_DATA_FOLDER"] = str(out / "webview2-validation")
+env["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = "--remote-debugging-port=9337 --mute-audio"
+profile = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+env["WEBVIEW2_USER_DATA_FOLDER"] = profile.name
 start = time.perf_counter()
-proc = subprocess.Popen([str(root / "src-tauri/target/release/pixel-whitenoise.exe")], env=env)
+exe=args.exe.resolve() if args.exe else root/"src-tauri/target/release/pixel-whitenoise.exe"
+proc = subprocess.Popen([str(exe)], env=env)
 errors = []
 report = {}
 try:
     for _ in range(60):
         try:
-            urllib.request.urlopen("http://127.0.0.1:9337/json/version", timeout=1)
+            with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(
+                    "http://127.0.0.1:9337/json/version", timeout=1):
+                pass
             break
         except OSError:
             if proc.poll() is not None:
@@ -43,7 +49,7 @@ try:
         page.locator("#enter").wait_for()
         report["readyMs"] = round((time.perf_counter() - start) * 1000)
         report["navigation"] = page.evaluate("performance.getEntriesByType('navigation')[0].toJSON()")
-        page.locator("#enter").click()
+        page.locator("#enter").evaluate("el => el.click()")
         page.evaluate("state.volume=0.02; AE.setVolume(state.volume,false)")
         if not args.skip_matrix:
             report["scenes"] = page.evaluate("""async () => {
@@ -51,7 +57,17 @@ try:
               for (const s of SCENES) {
                 const t=performance.now(); loadScene(s.id); const switchMs=performance.now()-t;
                 await Promise.all([...recordingBuffers.values()]);
-                if (items.some(it=>!it.src)) throw Error('Missing source: '+s.id);
+                if (items.some(it=>it.on!==!!it.src)) throw Error('Unexpected source allocation: '+s.id);
+                const disabled=items.filter(it=>!it.on);
+                for(const it of disabled) {
+                  setItemOn(it,true);
+                  if(!it.src)throw Error('Missing lazy source: '+s.id+'/'+it.def.id);
+                  setItemOn(it,false);
+                  setItemOn(it,true);
+                  if(!it.src || it.src._destroyed)throw Error('Toggle failed: '+it.def.id);
+                  setItemOn(it,false);
+                }
+                await Promise.all([...recordingBuffers.values()]);
                 for (let season=0;season<4;season++) {
                   state.season=seasonTarget=season;
                   for (const hour of [3,12,21]) { setClock(hour);update(.05);render(); }
@@ -74,9 +90,19 @@ try:
         page.evaluate("loadScene('farm');state.mode='free'")
         page.wait_for_timeout(1500)
         page.screenshot(path=str(out / "desktop-2d.png"))
-        page.locator("#view3dToggle").click()
-        page.wait_for_timeout(1000)
-        assert page.evaluate("Farm3D.isEnabled()"), "3D did not start"
+        assert page.evaluate("!window.Farm3D?.isInitialized()"), "2D-only startup allocated WebGL"
+        page.locator("#view3dToggle").evaluate("el=>el.click()")
+        for _ in range(300):
+            if page.evaluate("window.Farm3D?.isEnabled()"):
+                break
+            page.wait_for_timeout(100)
+        else:
+            raise AssertionError("3D did not start")
+        page.evaluate("""async () => {
+          await Farm3D.loadCourtyard('photo');
+          Farm3D.setConfig({mode:'photo',cam:'persp'});
+          window.__audioBeforeHide=AE.ctx;
+        }""")
         page.evaluate("""() => { window.__renders2d=0; const savedRender=render;
           render=function(){window.__renders2d++;return savedRender()};
           window.__draws3d=0;const savedDraw=WebGL2RenderingContext.prototype.drawArrays;
@@ -115,10 +141,12 @@ try:
         assert ctypes.windll.user32.IsIconic(ctypes.c_void_p(handles[0])), 'Native window did not minimize'
         assert page.evaluate("playbackHidden()"), "Native minimization did not pause graphics"
         page.evaluate("window.__analyser=AE.ctx.createAnalyser();AE.bus.connect(window.__analyser)")
-        snapshot = lambda: page.evaluate("""(() => {
+        snapshot = lambda: page.evaluate("""(async () => {
+          const n=NativeLoops.status();
+          const meter=n.phase==='playing'?await __TAURI__.core.invoke('loop_meter',{id:n.id}):null;
           const data=new Float32Array(window.__analyser.fftSize);
           window.__analyser.getFloatTimeDomainData(data);
-          return {frames,draws3d:window.__draws3d,audio:AE.ctx.state,audioTime:AE.ctx.currentTime,
+          return {frames,draws3d:window.__draws3d,audio:AE.ctx.state,audioTime:AE.ctx.currentTime,meter,
             nativeMinimized:window.__desktopMinimized,docHidden:document.hidden,events:window.__visibilityEvents,
             rms:Math.sqrt(data.reduce((s,v)=>s+v*v,0)/data.length),cacheBytes:recordingCacheBytes};
         })()""")
@@ -131,20 +159,36 @@ try:
             sample['iconic'] = bool(ctypes.windll.user32.IsIconic(ctypes.c_void_p(handles[0])))
             report["soak"].append(sample)
             print('Window:',sample['iconic'],sample['nativeMinimized'],sample['events'],flush=True)
-            assert sample['audio'] == 'running', sample
+            if sample['meter']:
+                assert sample['meter'][1] > 0.00001, sample
+                if initial['meter']:
+                    assert sample['meter'][0]>initial['meter'][0], sample
+            else:
+                assert sample['audio'] == 'running', sample
+                assert sample['audioTime'] > initial['audioTime'], 'Audio clock stopped'
+                assert sample['rms'] > 0.00001, 'No audio signal'
             assert sample['frames'] == initial['frames'], 'Hidden 2D loop still running'
             assert sample['draws3d'] == initial['draws3d'], 'Hidden 3D loop still running'
-            assert sample['audioTime'] > initial['audioTime'], 'Audio clock stopped'
-            assert sample['rms'] > 0.00001, 'No audio signal'
+            initial=sample
             if elapsed == 0:
                 page.evaluate('AE.ctx.suspend()')
             print('Background playback OK:', elapsed+min(30,args.seconds-elapsed), 'seconds', flush=True)
         report["hiddenTaskSeconds"] = metrics()['TaskDuration'] - t['TaskDuration']
         ctypes.windll.user32.ShowWindow(ctypes.c_void_p(handles[0]), 9)
-        page.wait_for_timeout(1500)
+        for _ in range(150):
+            if page.evaluate('window.__draws3d') > initial['draws3d']:
+                break
+            page.wait_for_timeout(100)
+        else:
+            raise AssertionError('3D did not redraw after restore')
+        assert page.evaluate("""()=>{
+            const gl=document.querySelector('#view3d').getContext('webgl2');
+            return Farm3D.getConfig().mode==='photo' && !gl.isContextLost() &&
+                gl.getError()===0 && AE.ctx===window.__audioBeforeHide && AE.ctx.state==='running';
+        }"""), errors
         assert not page.evaluate('playbackHidden()')
         assert page.evaluate('frames') > initial['frames'], 'Foreground loop did not recover'
-        page.locator('#view3dToggle').click()
+        page.locator('#view3dToggle').evaluate('el=>el.click()')
         page.wait_for_timeout(500)
         assert page.evaluate('window.__renders2d') > 0, '2D did not recover'
         report['errors'] = errors
@@ -155,3 +199,4 @@ finally:
     if proc.poll() is None:
         proc.terminate()
         proc.wait(timeout=20)
+    profile.cleanup()

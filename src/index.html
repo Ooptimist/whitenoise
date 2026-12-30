@@ -184,14 +184,20 @@
         <div class="popover-section">
           <span id="fpsLabel" class="popover-label">画面帧率与节能</span>
           <div id="fpsModes" role="group" aria-labelledby="fpsLabel">
-            <button type="button" data-fps-mode="60" aria-pressed="true" title="流畅 60 帧，交互最顺滑">60帧</button>
-            <button type="button" data-fps-mode="30" aria-pressed="false" title="节能 30 帧，像素观感自然且功耗减半">30帧</button>
+            <button type="button" data-fps-mode="high" aria-pressed="false" title="3D 跟随屏幕刷新，最高 240 帧，功耗较高。2D 保持 60 帧">3D高刷</button>
+            <button type="button" data-fps-mode="60" aria-pressed="true" title="流畅 60 帧">60帧</button>
+            <button type="button" data-fps-mode="30" aria-pressed="false" title="限制到 30 帧，减少绘制开销">30帧</button>
             <button type="button" data-fps-mode="audio" aria-pressed="false" title="冻结静态画面仅播白噪音，功耗最低">仅听声音</button>
           </div>
-          <label class="idle-throttle-row" id="idleThrottleRow" title="60帧模式下连续 30 秒无鼠标/键盘操作时自动降到 30 帧，一动立刻恢复">
-            <span>静置30秒自动降频</span>
+          <label class="idle-throttle-row" id="idleThrottleRow" title="静置 10 秒、切到其他窗口或用作壁纸时节能，回来操作时恢复">
+            <span>静置 10 秒或用作壁纸时节能</span>
             <input type="checkbox" id="idleThrottle" class="compact-switch" checked>
           </label>
+          <div id="idleRates" role="group" aria-label="节能时的画面">
+            <button type="button" data-idle-rate="24" aria-pressed="false" title="保留较流畅的动态画面">24帧</button>
+            <button type="button" data-idle-rate="12" aria-pressed="true" title="降低动态壁纸的帧率和渲染分辨率">12帧</button>
+            <button type="button" data-idle-rate="0" aria-pressed="false" title="暂停画面，声音继续播放，操作时恢复">静帧</button>
+          </div>
         </div>
         <div class="popover-section">
           <span class="popover-label">数据备份与恢复</span>
@@ -522,6 +528,10 @@
       <strong>3D 场景设置</strong>
       <span class="v3d-badge" id="v3dModeBadge">Blockbench</span>
     </div>
+    <div class="v3d-row" id="v3dOrbitRow" hidden>
+      <span class="v3d-label">行星跃迁 <small id="v3dOrbitStatus"></small></span>
+      <div class="v3d-seg cols-4" id="v3dOrbitControls" role="group" aria-label="行星跃迁"></div>
+    </div>
     <div class="v3d-row">
       <span class="v3d-label">场景风格</span>
       <div class="v3d-seg cols-2" data-v3d-group="mode">
@@ -574,6 +584,13 @@
       <span id="v3dStat">构件：--</span>
       <span id="v3dHelp">拖拽旋转 · 点击地面唤宠</span>
     </div>
+    <details id="orbitCredit" hidden>
+      <summary>天体素材来源</summary>
+      行星与土星环贴图由 Solar System Scope 提供，已调整光照与色彩。<br>
+      www.solarsystemscope.com/textures/<br>
+      CC BY 4.0 · creativecommons.org/licenses/by/4.0/<br>
+      地月影像与卫星模型来自 NASA、GSFC、JPL 和亚利桑那州立大学，已适配实时渲染。
+    </details>
   </aside>
   <div id="toyDock" role="group" aria-label="右下角快捷控制">
     <div id="decorTray" data-open="false" inert>

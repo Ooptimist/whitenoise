@@ -8,6 +8,42 @@ ROOT = pathlib.Path(__file__).parent
 SRC = ROOT / "src"
 DIST = ROOT / "dist" / "whitenoise-demo.html"
 
+DIORAMA_SCENES = (
+    "study", "pond", "train", "space", "airship", "laundry", "bamboo", "desert",
+    "nightferry", "greenhouse", "hotspring", "deep", "printshop", "karst", "projection",
+    "weatherstation", "watermill", "aurora", "glowgrove", "clocktower", "glasshall", "kiteroof",
+)
+
+
+RETIRED_SCENERY = (
+    "print-town.png", "print-evening.png", "wharf-day.png", "wharf-blue.png",
+    "greenhouse-garden.png", "desert-erg.png", "onsen-valley.png", "onsen-leaves.png",
+    "deep-canyon.png", "karst-depth.png", "karst-side.png", "alpine-range.png",
+)
+
+
+def model_files():
+    """Map the runtime paths to the same compressed assets in both builds."""
+    files = {"photo.materials": SRC / "models/photo.materials"}
+    for game, photo in (("courtyard","photo"),("town","town-photo"),("camp","camp-photo"),("sea","sea-photo"),("cabin","cabin-photo"),("garden","garden-photo")):
+        for mesh in (game,photo):
+            files[mesh+".bin"] = SRC / "models" / (mesh+".mesh.gz")
+        files[photo+".light"] = SRC / "models" / (photo+".light.gz")
+    files["garden-sakura.webp"] = SRC / "models/garden-sakura.webp"
+    files["kiteroof-sky.webp"] = SRC / "models/kiteroof-sky.webp"
+    files["airship-clouds.webp"] = SRC / "models/airship-clouds.webp"
+    for name in ("print-proofs.png", "karst-limestone.png", "cinema-films.png",
+                 "cinema-posters.png", "alpine-ground.png", "glasshall-lancets.png"):
+        files[name] = SRC / "models" / name
+    files["train-valley.webp"] = SRC / "models/train-valley.webp"
+    for image in sorted((SRC / 'models').glob('space-*')):
+        if image.suffix in ('.png', '.jpg'):
+            files[image.name] = image
+    for scene in DIORAMA_SCENES:
+        files[scene+".dio"] = SRC / "models" / (scene+".diorama.gz")
+    return files
+
+
 def audio_files():
     return {
         p.stem: p
@@ -26,10 +62,8 @@ def build():
     html = (SRC / "index.html").read_text(encoding="utf-8")
     css = (SRC / "style.css").read_text(encoding="utf-8")
     scripts = "\n".join(p.read_text(encoding="utf-8") for p in sorted(SRC.glob("*.js")))
-    model = base64.b64encode((SRC / "models/courtyard.mesh.gz").read_bytes()).decode("ascii")
-    photo = base64.b64encode((SRC / "models/photo.mesh.gz").read_bytes()).decode("ascii")
-    textures = base64.b64encode((SRC / "models/photo.materials").read_bytes()).decode("ascii")
-    scripts = (f'const courtyardData="{model}",photoData="{photo}",photoTextures="{textures}";\n' + scripts)
+    models = {name: base64.b64encode(p.read_bytes()).decode("ascii") for name,p in model_files().items()}
+    scripts = "const embeddedSceneModels=" + json.dumps(models) + ";\n" + scripts
     thumbnails = {
         p.stem: "data:image/webp;base64," + base64.b64encode(p.read_bytes()).decode("ascii")
         for p in sorted((SRC / "thumbnails").glob("*.webp"))

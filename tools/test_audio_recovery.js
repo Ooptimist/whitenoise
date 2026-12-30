@@ -42,4 +42,31 @@ const vm = require('node:vm');
   await audio.resumePending;
   assert.equal(attempts, 3, 'Interrupted output should also recover');
   console.log('Passed: delayed audio recovery, resume cooldown, intentional idle and interrupted output');
+
+  // Start an accent in the same turn as enabling a lazy source. Hold the
+  // decode until after the event so the test is independent of disk speed.
+  sandbox.NativeLoops = {cue: () => false};
+  const recording = fs.readFileSync(path.join(__dirname, '../src/21_recordings.js'), 'utf8');
+  vm.runInContext(recording.slice(recording.indexOf('function createRecordedAccent('),
+    recording.indexOf('function createRecordingBed(')), sandbox);
+  let decoded;
+  const starts = [];
+  audio.gain = () => ({ gain: { setValueAtTime() {} }, connect() {}, disconnect() {} });
+  audio.ctx.createBufferSource = () => ({
+    connect() {}, start(t, offset) { starts.push([t, offset]); }, stop() {}
+  });
+  const group = {id:'test', selected:'one', tracks:[{id:'one', gain:1}]};
+  for (const mode of ['first', 'disposed', 'expired']) {
+    const buffer = new Promise(resolve => { decoded = resolve; });
+    sandbox.loadRecordingBuffer = () => buffer;
+    const stops = [];
+    const accent = sandbox.createRecordedAccent({}, stops, group);
+    accent.play(5.02, .1);
+    if (mode === 'disposed') stops[0].stop();
+    audio.ctx.currentTime = mode === 'expired' ? 7 : 5.12;
+    decoded({ duration:1 });
+    await buffer;
+    assert.deepEqual(starts, [[5.12, .1]], mode);
+  }
+  console.log('Passed: first lazy accent plays once, stale and disposed voices stay silent');
 })().catch(error => { console.error(error); process.exitCode = 1; });

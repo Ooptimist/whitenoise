@@ -80,6 +80,7 @@ body {
   touch-action: none; cursor: grab;
 }
 #view3d:active { cursor: grabbing; }
+#view3d.power-scaled { image-rendering: auto; }
 #orbitControls { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
 .orbit-cell {
   position: absolute; appearance: none; border: 0; padding: 0; background: transparent; font: inherit;
@@ -804,6 +805,7 @@ html[data-theme="dark"] .recording-dialog .recording-error { color: #ffabab; }
   background: transparent; color: var(--muted); font: inherit; cursor: pointer;
   transition: background .16s var(--ease), color .16s var(--ease), border-color .16s var(--ease), box-shadow .16s var(--ease), transform .16s var(--ease);
 }
+#fpsModes { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 #fpsModes button { min-height: 28px; font-size: 11.5px; font-weight: 650; white-space: nowrap; }
 #themeModes button:hover,
 #fpsModes button:hover { color: var(--text); background: var(--surface); }
@@ -817,6 +819,13 @@ html[data-theme="dark"] .recording-dialog .recording-error { color: #ffabab; }
 }
 .idle-throttle-row:hover { background: var(--surface-hover); border-color: var(--line-strong); }
 .idle-throttle-row.inactive { opacity: .52; }
+#idleRates:not([hidden]) { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+#idleRates button {
+  min-height: 27px; border: 1px solid var(--line-soft); border-radius: 6px;
+  background: var(--surface); color: var(--muted); font: inherit; font-size: 11.5px;
+}
+#idleRates button:hover { background: var(--surface-hover); }
+#idleRates button[aria-pressed="true"] { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
 
 /* 10 套风格选项 2 列网格 */
 #uiStyles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
@@ -2135,6 +2144,10 @@ html[data-ui-style="clay"] #appUpdateCheck:hover { background: var(--surface-hov
 .v3d-toggles button[aria-pressed="true"] {
   background: var(--accent-soft); color: var(--accent); border-color: var(--accent);
 }
+#v3dOrbitControls button { display: grid; justify-items: center; gap: 2px; line-height: 1.25; }
+#v3dOrbitControls canvas { display: block; width: 30px; height: 22px; image-rendering: pixelated; }
+#orbitCredit { margin-top: 8px; font-size: 11px; line-height: 1.6; overflow-wrap: anywhere; opacity: .8; }
+#orbitCredit summary { cursor: pointer; }
 .v3d-meta {
   display: flex; align-items: center; justify-content: space-between; gap: 6px;
   padding-top: 6px; border-top: 1px solid var(--line-soft);
@@ -2170,11 +2183,22 @@ html[data-ui-style="clay"] #appUpdateCheck:hover { background: var(--surface-hov
 /* 沉浸模式：场景占满整个页面，侧栏隐藏且按左侧靠近 → 悬停 → 点击三段展开 */
 #wrap.immersive { padding: 0; gap: 0; }
 #wrap.immersive #stageArea { width: 100%; height: 100%; overflow: hidden; }
+/* Keep the central work area in view when the 16:9 canvas overflows. */
+#wrap.immersive #stageArea:has(#view3d.centered-room:not([hidden])) {
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
 #wrap.immersive #stage {
   width: max(100cqw, calc(100cqh * 16 / 9));
   aspect-ratio: 16 / 9;
   border-radius: 0;
   box-shadow: none;
+}
+/* Preserve the bank and pet path when the viewport is wider than 16:9. */
+@media (min-aspect-ratio: 16/9) {
+  #wrap.immersive #stage:has(#view3d:is(.river-valley,.polar-lake,.glow-grove,.clock-loft,.glass-hall,.kite-roof):not([hidden])) {
+    height: 100cqh;
+    aspect-ratio: auto;
+  }
 }
 #wrap.immersive #tip { position: fixed; top: 12px; left: 12px; z-index: 6; }
 /* 沉浸模式下未靠近右上角：隐藏顶部按钮组 */

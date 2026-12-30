@@ -10,8 +10,11 @@ use tauri::{
 use windows_sys::core::w;
 use windows_sys::Win32::{
     Foundation::{GetLastError, SetLastError, HWND, LPARAM, POINT, RECT},
+    Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS},
     Graphics::Gdi::{
-        GetMonitorInfoW, MonitorFromWindow, ScreenToClient, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+        CombineRgn, CreateRectRgn, CreateRectRgnIndirect, DeleteObject, GetMonitorInfoW,
+        GetWindowRgn, MonitorFromWindow, ScreenToClient, SetRectRgn, COMPLEXREGION, HRGN,
+        MONITORINFO, MONITOR_DEFAULTTONEAREST, NULLREGION, RGN_DIFF,
     },
     UI::WindowsAndMessaging::*,
 };
@@ -39,6 +42,108 @@ struct Wallpaper {
     extended_style: u32,
     placement: WINDOWPLACEMENT,
     occluded: bool,
+}
+
+// Evaluate the union of opaque windows on the wallpaper monitor. A snapped
+// pair or a maximized window behind a small dialog can cover the entire work
+// area even when the foreground window alone does not.
+struct Coverage {
+    remaining: HRGN,
+    window: HRGN,
+    covered: bool,
+}
+
+impl Coverage {
+    unsafe fn new(work: &RECT) -> Option<Self> {
+        let state = Self {
+            remaining: CreateRectRgnIndirect(work),
+            window: CreateRectRgn(0, 0, 0, 0),
+            covered: false,
+        };
+        if state.remaining.is_null() || state.window.is_null() {
+            return None;
+        }
+        Some(state)
+    }
+
+    unsafe fn subtract(&mut self, rect: RECT) -> bool {
+        if SetRectRgn(self.window, rect.left, rect.top, rect.right, rect.bottom) == 0 {
+            return true;
+        }
+        let result = CombineRgn(self.remaining, self.remaining, self.window, RGN_DIFF);
+        self.covered = result == NULLREGION;
+        // Stop on error with covered=false, or as soon as no pixels remain.
+        result != 0 && !self.covered
+    }
+}
+
+impl Drop for Coverage {
+    fn drop(&mut self) {
+        unsafe {
+            if !self.window.is_null() {
+                DeleteObject(self.window);
+            }
+            if !self.remaining.is_null() {
+                DeleteObject(self.remaining);
+            }
+        }
+    }
+}
+
+unsafe extern "system" fn check_coverage(hwnd: HWND, data: LPARAM) -> i32 {
+    let coverage = &mut *(data as *mut Coverage);
+    if IsWindowVisible(hwnd) == 0 || IsIconic(hwnd) != 0 {
+        return 1;
+    }
+    let ex = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+    let style = GetWindowLongW(hwnd, GWL_STYLE) as u32;
+    if ex & (WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE) != 0
+        || style & WS_CHILD != 0
+        || (style & WS_CAPTION != WS_CAPTION && hwnd != GetForegroundWindow())
+    {
+        return 1;
+    }
+    let mut name = [0u16; 64];
+    let len = GetClassNameW(hwnd, name.as_mut_ptr(), name.len() as i32);
+    if len <= 0
+        || matches!(
+            String::from_utf16_lossy(&name[..len as usize]).as_str(),
+            "Progman"
+                | "WorkerW"
+                | "Shell_TrayWnd"
+                | "Shell_SecondaryTrayWnd"
+                | "Windows.UI.Core.CoreWindow"
+        )
+    {
+        return 1;
+    }
+    // Hidden virtual desktops still have visible HWNDs. DWM bounds also
+    // exclude invisible resize borders, which could otherwise bridge a gap.
+    let mut cloaked = 0u32;
+    let mut rect = RECT::default();
+    if DwmGetWindowAttribute(
+        hwnd,
+        DWMWA_CLOAKED as u32,
+        (&mut cloaked as *mut u32).cast(),
+        size_of::<u32>() as u32,
+    ) < 0
+        || cloaked != 0
+        || DwmGetWindowAttribute(
+            hwnd,
+            DWMWA_EXTENDED_FRAME_BOUNDS as u32,
+            (&mut rect as *mut RECT).cast(),
+            size_of::<RECT>() as u32,
+        ) < 0
+        || rect.left >= rect.right
+        || rect.top >= rect.bottom
+        || matches!(
+            GetWindowRgn(hwnd, coverage.window),
+            COMPLEXREGION | NULLREGION
+        )
+    {
+        return 1;
+    }
+    coverage.subtract(rect) as i32
 }
 
 fn handle(value: isize) -> HWND {
@@ -176,54 +281,17 @@ impl Wallpaper {
     }
 
     unsafe fn is_occluded(&self) -> bool {
-        let fg = GetForegroundWindow();
-        if fg.is_null()
-            || fg == handle(self.window)
-            || fg == handle(self.parent)
-            || fg == handle(self.worker)
-            || (self.icons != 0 && fg == handle(self.icons))
-        {
-            return false;
-        }
-        if IsWindowVisible(fg) == 0 || IsIconic(fg) != 0 {
-            return false;
-        }
-        let ex_style = GetWindowLongW(fg, GWL_EXSTYLE) as u32;
-        if ex_style & WS_EX_TOOLWINDOW != 0 {
-            return false;
-        }
-        let mut class_buf = [0u16; 64];
-        let class_len = GetClassNameW(fg, class_buf.as_mut_ptr(), class_buf.len() as i32);
-        if class_len > 0 {
-            let class_name = String::from_utf16_lossy(&class_buf[..class_len as usize]);
-            if matches!(
-                class_name.as_str(),
-                "Progman"
-                    | "WorkerW"
-                    | "Shell_TrayWnd"
-                    | "Shell_SecondaryTrayWnd"
-                    | "Windows.UI.Core.CoreWindow"
-            ) {
-                return false;
-            }
-        }
         let Ok(info) = self.monitor_info() else {
             return false;
         };
-        let same_monitor = MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST) as isize == self.monitor;
-        if same_monitor && IsZoomed(fg) != 0 {
-            return true;
-        }
-        let mut rect = RECT::default();
-        if GetWindowRect(fg, &mut rect) == 0 {
+        let Some(mut coverage) = Coverage::new(&info.rcWork) else {
             return false;
-        }
-        let work = info.rcWork;
-        let covers_work = rect.left <= work.left + 8
-            && rect.top <= work.top + 8
-            && rect.right >= work.right - 8
-            && rect.bottom >= work.bottom - 8;
-        covers_work
+        };
+        EnumWindows(
+            Some(check_coverage),
+            &mut coverage as *mut Coverage as LPARAM,
+        );
+        coverage.covered
     }
 
     unsafe fn position(&self, show: bool) -> Result<(), String> {
@@ -362,6 +430,13 @@ fn notify_occluded(window: &WebviewWindow, occluded: bool) {
     ));
 }
 
+pub fn covered(app: &AppHandle) -> bool {
+    app.state::<WallpaperState>()
+        .0
+        .try_lock()
+        .is_ok_and(|s| s.as_ref().is_some_and(|w| w.occluded))
+}
+
 pub fn is_active(app: &AppHandle) -> bool {
     // Attach/restore can synchronously emit window events while holding this lock.
     // Treat an in-progress transition as active so bounds capture never waits on itself.
@@ -397,7 +472,16 @@ fn restore_wallpaper(app: &AppHandle, foreground: bool, interrupted: bool) -> Re
         }
         *active = None;
         drop(active);
+        crate::native_wall::stop(app);
         sync_tray_wallpaper_ui(app, false);
+        if app.get_webview("main").is_none()
+            && !app
+                .state::<crate::DesktopState>()
+                .quitting
+                .load(std::sync::atomic::Ordering::SeqCst)
+        {
+            crate::native_audio::wake(app, false);
+        }
         if let Some(window) = app.get_webview_window("main") {
             notify_occluded(&window, false);
             notify(&window, false, interrupted);
@@ -502,6 +586,13 @@ pub fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
     }
     builder.build(app)?.set_visible(true)?;
     let app = app.handle().clone();
+    // Only the isolated, muted desktop benchmark can simulate an unobstructed
+    // monitor. Do not minimize the user's windows to measure power use.
+    let simulate_visible = std::env::var_os("WN_TEST_VISIBLE_WALL").is_some()
+        && std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS").is_ok_and(|s| {
+            s.contains("--remote-debugging-port=")
+                && s.split_whitespace().any(|v| v == "--mute-audio")
+        });
     std::thread::spawn(move || loop {
         std::thread::sleep(Duration::from_millis(1200));
         if !app
@@ -522,7 +613,8 @@ pub fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
                         if unsafe { wallpaper.check().is_err() } {
                             invalid = true;
                         } else {
-                            let now_occluded = unsafe { wallpaper.is_occluded() };
+                            let now_occluded =
+                                !simulate_visible && unsafe { wallpaper.is_occluded() };
                             if now_occluded != wallpaper.occluded {
                                 wallpaper.occluded = now_occluded;
                                 occluded_change = Some(now_occluded);
@@ -533,6 +625,7 @@ pub fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
                 if invalid {
                     let _ = restore_wallpaper(&app_for_check, true, true);
                 } else if let Some(occluded) = occluded_change {
+                    crate::native_wall::covered(&app_for_check, occluded);
                     if let Some(window) = app_for_check.get_webview_window("main") {
                         notify_occluded(&window, occluded);
                     }
@@ -544,4 +637,43 @@ pub fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
         }
     });
     Ok(())
+}
+
+#[cfg(test)]
+mod coverage_tests {
+    use super::*;
+
+    fn rect(left: i32, right: i32) -> RECT {
+        RECT {
+            left,
+            top: 0,
+            right,
+            bottom: 1040,
+        }
+    }
+
+    #[test]
+    fn snapped_windows_cover_secondary_monitor_only_when_gap_closes() {
+        unsafe {
+            let mut test = Coverage::new(&rect(-1920, 0)).unwrap();
+            assert!(test.subtract(rect(0, 1920)));
+            assert!(test.subtract(rect(-1920, -960)));
+            assert!(test.subtract(rect(-959, 0)));
+            assert!(!test.covered);
+            assert!(!test.subtract(rect(-960, -959)));
+            assert!(test.covered);
+        }
+    }
+
+    #[test]
+    fn maximized_window_behind_dialog() {
+        unsafe {
+            let mut test = Coverage::new(&rect(0, 1920)).unwrap();
+            assert!(test.subtract(rect(600, 1320)));
+            assert!(test.subtract(rect(600, 1320)));
+            assert!(!test.covered);
+            assert!(!test.subtract(rect(-1, 1921)));
+            assert!(test.covered);
+        }
+    }
 }

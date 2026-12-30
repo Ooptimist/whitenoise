@@ -15,7 +15,7 @@ const AE = {
       clearTimeout(this.idleSuspendTimer);
       this.idleSuspendTimer = 0;
       this.idleSuspended = false;
-    } else if (this.idleSuspended) {
+    } else if (this.idleSuspended || this.delegated) {
       return;
     }
     if (C.state === 'running' || this.resumePending) return;
@@ -42,7 +42,7 @@ const AE = {
     } else {
       clearTimeout(this.idleSuspendTimer);
       this.idleSuspendTimer = 0;
-      if (this.idleSuspended || C.state !== 'running') {
+      if (!this.delegated && (this.idleSuspended || C.state !== 'running')) {
         this.resume(true);
       }
     }
@@ -66,6 +66,7 @@ const AE = {
   scheduleDeviceRecover() {
     if (!this.ctx || this.idleSuspended || this.ctx.state === 'closed') return;
     clearTimeout(this.deviceRecoverTimer);
+    NativeLoops.invalidate();
     this.deviceRecoverTimer = setTimeout(() => {
       this.deviceRecoverTimer = 0;
       this.recoverOutput();
@@ -74,7 +75,7 @@ const AE = {
 
   checkAudioHealth(now = performance.now()) {
     const C = this.ctx;
-    if (!C || C.state === 'closed' || this.idleSuspended || this.recovering) {
+    if (!C || C.state === 'closed' || this.idleSuspended || this.delegated || this.recovering) {
       this.stalledChecks = 0;
       this.lastAudioTime = C ? C.currentTime : -1;
       return;
@@ -98,8 +99,9 @@ const AE = {
   },
 
   init() {
-    const C = new (window.AudioContext || window.webkitAudioContext)();
+    const C = new (window.AudioContext || window.webkitAudioContext)({latencyHint:'balanced'});
     this.ctx = C;
+    NativeLoops.watch(C);
     this.idleSuspended = false;
     this.lastAudioTime = C.currentTime;
     C.addEventListener('statechange', () => {
@@ -142,6 +144,7 @@ const AE = {
         d[i] = (Math.random() * 2 - 1) * env;
       }
     }
+    this.impulse = ir;
     const cv = C.createConvolver(); cv.buffer = ir;
     const verbHp = this.filt('highpass', 140, 0.7);
     const verbLp = this.filt('lowpass', 4200, 0.65);
@@ -207,7 +210,7 @@ const AE = {
       .filter(a => def.recording?.oneShot !== false || def.spots || a.recording || a.keepAnimation)
       .map(a => {
         const recording = a.recording && createRecordedAccent(gain, stops, a.recording);
-        return { ...a, play: recording?.play, next: C.currentTime + rand(0.5, 2.5) };
+        return { ...a, play: recording?.play, cueInfo: recording?.cueInfo, next: C.currentTime + rand(0.5, 2.5) };
       });
     return { gain, air, pan, space, stops, beds, acc, state: {} };
   },

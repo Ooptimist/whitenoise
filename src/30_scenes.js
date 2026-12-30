@@ -436,6 +436,12 @@ function farmPathAt(y) {
 }
 const farmStormLayer = makeCanvas(W, 35);
 const farmStormPixels = farmStormLayer.g.createImageData(W, 35);
+// sin(phase + y*step) for the four vertical cloud waves. Only phase changes
+// per column. The angle addition identity preserves the continuous movement.
+const stormWave = [.27, -.34, -.58, -.22].map(step => ({
+  sin: Float64Array.from({length:35}, (_, y) => Math.sin(y*step)),
+  cos: Float64Array.from({length:35}, (_, y) => Math.cos(y*step)),
+}));
 function paintFarmStorm(g, t, table, cover) {
   const lobes = [
     [-56, 133, 8, 55, 19, .12], [377, 188, 6, 55, 21, .13],
@@ -470,13 +476,18 @@ function paintFarmStorm(g, t, table, cover) {
     const billow = Math.sin(flow * .071) * 2.7 + Math.sin((x + t * 3.2) * .148) * 1.55
       + Math.sin(flow * .24 + Math.sin(flow * .041) * 1.5) * .8;
     bottom += billow * lerp(.48, 1, merged) * (1 - .4 * smooth01((bottom - 25) / 8));
-    for (let y = Math.max(0, Math.ceil(top)); y < Math.min(35, Math.ceil(bottom)); y++) {
+    const a = x*.082 + Math.sin(x*.027)*2 - t*.17, b = x*.17 + t*.13;
+    const c = flow*.115 + bottom*.58, d = bottom*.22 + x*.04;
+    const sa = Math.sin(a)*.13, ca = Math.cos(a)*.13, sb = Math.sin(b)*.055, cb = Math.cos(b)*.055;
+    const sc = Math.sin(c)*.12*merged, cc = Math.cos(c)*.12*merged, sd = Math.sin(d)*.1, cd = Math.cos(d)*.1;
+    const [A,B,C,D] = stormWave;
+    const end = Math.min(35, Math.ceil(bottom));
+    for (let y = Math.max(0, Math.ceil(top)); y < end; y++) {
       const depth = bottom - y;
-      const swirl = Math.sin(x * .082 + y * .27 + Math.sin(x * .027) * 2 - t * .17) * .13
-        + Math.sin(x * .17 - y * .34 + t * .13) * .055;
-      const edgeFlow = Math.sin(flow * .115 + depth * .58) * .12 * merged * (1 - smooth01(depth / 9));
+      const swirl = sa*A.cos[y] + ca*A.sin[y] + sb*B.cos[y] + cb*B.sin[y];
+      const edgeFlow = depth >= 9 ? 0 : (sc*C.cos[y]+cc*C.sin[y])*(1-smooth01(depth/9));
       const tone = clamp(.24 + smooth01(depth / 14) * .31 + swirl +
-        Math.sin(depth * .22 + x * .04) * .1 + edgeFlow, 0, 1);
+        sd*D.cos[y] + cd*D.sin[y] + edgeFlow, 0, 1);
       const shade = shades[Math.round(tone * (shades.length - 1))], p = (y * W + x) * 4;
       pixels[p] = shade[0]; pixels[p + 1] = shade[1]; pixels[p + 2] = shade[2];
       pixels[p + 3] = Math.round(255 * smooth01(Math.min(depth / 3, (y - top + 1) / 2)));

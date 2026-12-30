@@ -26,6 +26,7 @@
   const seenKey = 'wn-update-seen-version';
   let version = '', available = null, busy = false;
   let downloading = false, downloadedReady = false, inBackground = false, cancelRequested = false;
+  window.wnUpdateInProgress=()=>downloading || downloadedReady;
   let lastTrayPct = -1;
   let notice = null, seenVersion = '';
   try {

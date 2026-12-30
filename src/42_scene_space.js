@@ -345,6 +345,19 @@ const spaceHelmActions = orbitKeys.map(({id,x,y,w,h}) => ({
   outline:g=>spacePlate(g,[x,y,w,h,2],'#fff'),
 }));
 
+function drawOrbitIcon(g,planet,cx,cy,size) {
+  const offset=(size-1)/2;
+  if (planet.rings==='saturn') townPixelLine(g,cx-7,cy+1,cx+7,cy-2,'#82745e');
+  if (planet.rings==='uranus') townPixelLine(g,cx-3,cy-5,cx+3,cy+5,'#588c9a');
+  g.drawImage(spacePlanet(planet,planet.initialSpin??.6),cx-offset,cy-offset,size,size);
+  if (planet.rings==='saturn') {
+    townPixelLine(g,cx-7,cy+1,cx-6,cy+3,'#c2a982');
+    townPixelLine(g,cx-6,cy+3,cx+4,cy+1,'#ddc388');
+    townPixelLine(g,cx+4,cy+1,cx+7,cy-2,'#c2a982');
+  }
+  if (planet.rings==='uranus') townPixelLine(g,cx-4,cy-5,cx+2,cy+5,'#8fc8ce');
+}
+
 function spaceHelm(g) {
   const k=spaceInk, [x,y,w,h]=spaceHelmBounds;
   spacePlate(g,[x-2,y+30,w+4,8,4],'#1b2a42');
@@ -355,19 +368,11 @@ function spaceHelm(g) {
   spaceScrews(g,x,y,w,h);
   for (const key of orbitKeys) {
     const {id,x,y,w,h,size}=key, planet=orbitDestinations[id];
-    const cx=x+10, cy=y+6, offset=(size-1)/2;
+    const cx=x+10, cy=y+6;
     spacePlate(g,[x,y,w,h,2],'#45637b');
     spacePlate(g,[x+1,y+1,w-2,h-2,1],'#142842');
     rect(g,x+3,y+h-2,3,1,'#345972');
-    if (planet.rings==='saturn') townPixelLine(g,cx-7,cy+1,cx+7,cy-2,'#82745e');
-    if (planet.rings==='uranus') townPixelLine(g,cx-3,cy-5,cx+3,cy+5,'#588c9a');
-    g.drawImage(spacePlanet(planet,planet.initialSpin??.6),cx-offset,cy-offset,size,size);
-    if (planet.rings==='saturn') {
-      townPixelLine(g,cx-7,cy+1,cx-6,cy+3,'#c2a982');
-      townPixelLine(g,cx-6,cy+3,cx+4,cy+1,'#ddc388');
-      townPixelLine(g,cx+4,cy+1,cx+7,cy-2,'#c2a982');
-    }
-    if (planet.rings==='uranus') townPixelLine(g,cx-4,cy-5,cx+2,cy+5,'#8fc8ce');
+    drawOrbitIcon(g,planet,cx,cy,size);
     px(g,x+w-4,y+h-3,'#426d80');
   }
   rect(g,x+7,y+32,w-14,2,k.deep);

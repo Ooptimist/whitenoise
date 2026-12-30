@@ -7,8 +7,16 @@ use std::sync::Mutex;
 use tauri::menu::MenuItem;
 use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, Wry};
 
+#[cfg(windows)]
+mod audio_stream;
 mod backup;
 mod delta;
+#[cfg(windows)]
+mod native_audio;
+#[cfg(windows)]
+mod scene_gpu;
+#[cfg(windows)]
+mod native_wall;
 mod updater;
 #[cfg(windows)]
 mod wallpaper;
@@ -85,6 +93,16 @@ pub fn sync_tray_wallpaper_items(app: &AppHandle, active: bool) {
 }
 
 pub fn dispatch_tray_action(app: &AppHandle, action: &str) {
+    #[cfg(windows)]
+    {
+        if action == "toggleMute" && (native_wall::unmute(app)||native_audio::toggle_mute(app)) {
+            return;
+        }
+        if action == "shuffle" && app.get_webview("main").is_none() {
+            native_audio::wake(app, true);
+            return;
+        }
+    }
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.eval(format!(
             "window.dispatchEvent(new CustomEvent('desktoptrayaction', {{detail: {{action: '{action}'}}}}));"
@@ -99,6 +117,15 @@ pub fn show_main_window(app: &AppHandle) {
             eprintln!("{error}");
         }
         return;
+    }
+    #[cfg(windows)]
+    if app.get_webview("main").is_none() {
+        if let Some(window) = app.get_window("main") {
+            let _ = window.unminimize();
+            let _ = window.show();
+            let _ = window.set_focus();
+            native_audio::wake(app, false);
+        }
     }
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.unminimize();
@@ -219,21 +246,15 @@ fn restore_window_state(app: &AppHandle) {
     let Some(window) = app.get_webview_window("main") else {
         return;
     };
-    let on_screen = window
-        .available_monitors()
-        .ok()
-        .is_some_and(|monitors| {
-            let cx = bounds.x + (bounds.width as i32) / 2;
-            let cy = bounds.y + (bounds.height as i32) / 2;
-            monitors.iter().any(|m| {
-                let p = m.position();
-                let s = m.size();
-                cx >= p.x
-                    && cx <= p.x + s.width as i32
-                    && cy >= p.y
-                    && cy <= p.y + s.height as i32
-            })
-        });
+    let on_screen = window.available_monitors().ok().is_some_and(|monitors| {
+        let cx = bounds.x + (bounds.width as i32) / 2;
+        let cy = bounds.y + (bounds.height as i32) / 2;
+        monitors.iter().any(|m| {
+            let p = m.position();
+            let s = m.size();
+            cx >= p.x && cx <= p.x + s.width as i32 && cy >= p.y && cy <= p.y + s.height as i32
+        })
+    });
     if !on_screen {
         return;
     }
@@ -259,7 +280,7 @@ mod single_instance {
         CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, ERROR_PIPE_CONNECTED, HANDLE,
         INVALID_HANDLE_VALUE,
     };
-    use windows_sys::Win32::Storage::FileSystem::{PIPE_ACCESS_INBOUND, ReadFile};
+    use windows_sys::Win32::Storage::FileSystem::{ReadFile, PIPE_ACCESS_INBOUND};
     use windows_sys::Win32::System::Pipes::{
         ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, PIPE_TYPE_BYTE, PIPE_WAIT,
     };
@@ -400,6 +421,33 @@ fn set_tray_tooltip(app: AppHandle, text: Option<String>) {
     let _ = (app, text);
 }
 
+// Ask WebView2 to reclaim renderer caches without suspending Web Audio.
+#[tauri::command]
+fn set_memory_target(window: tauri::WebviewWindow, low: bool) {
+    #[cfg(windows)]
+    {
+        use webview2_com::Microsoft::Web::WebView2::Win32::{
+            ICoreWebView2_19, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW,
+            COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
+        };
+        use windows_core::Interface;
+        let _ = window.with_webview(move |view| unsafe {
+            if let Ok(core) = view.controller().CoreWebView2() {
+                if let Ok(core) = core.cast::<ICoreWebView2_19>() {
+                    let level = if low {
+                        COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW
+                    } else {
+                        COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL
+                    };
+                    let _ = core.SetMemoryUsageTargetLevel(level);
+                }
+            }
+        });
+    }
+    #[cfg(not(windows))]
+    let _ = (window, low);
+}
+
 fn main() {
     #[cfg(windows)]
     let _single_instance_guard = match single_instance::acquire_or_wake() {
@@ -407,11 +455,45 @@ fn main() {
         None => return,
     };
 
-    let builder = tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(windows)]
+    let builder = builder.manage(native_audio::Mixer::default());
+    let builder = builder
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(updater::UpdateState::default())
         .manage(DesktopState::default())
         .invoke_handler(tauri::generate_handler![
+            #[cfg(windows)]
+            scene_gpu::prepare_scene_gpu,
+            #[cfg(windows)]
+            native_wall::start_native_wall,
+            #[cfg(windows)]
+            native_wall::native_wall_image,
+            #[cfg(windows)]
+            native_wall::present_native_wall,
+            #[cfg(windows)]
+            native_wall::detach_native_wall,
+            #[cfg(windows)]
+            native_wall::update_native_wall,
+            #[cfg(windows)]
+            native_audio::loop_park,
+            #[cfg(windows)]
+            native_audio::loop_resume,
+            #[cfg(windows)]
+            native_audio::loop_prepare,
+            #[cfg(windows)]
+            native_audio::loop_pcm,
+            #[cfg(windows)]
+            native_audio::loop_start,
+            #[cfg(windows)]
+            native_audio::loop_mix,
+            #[cfg(windows)]
+            native_audio::loop_cue,
+            #[cfg(windows)]
+            native_audio::loop_meter,
+            #[cfg(windows)]
+            native_audio::loop_stop,
+            set_memory_target,
             set_window_theme,
             set_desktop_prefs,
             sync_tray_state,
@@ -432,6 +514,11 @@ fn main() {
             tauri::WindowEvent::Resized(_)
             | tauri::WindowEvent::Moved(_)
             | tauri::WindowEvent::Focused(_) => {
+                #[cfg(windows)]
+                if window.is_visible().unwrap_or(false) && !window.is_minimized().unwrap_or(true)
+                    && window.app_handle().get_webview("main").is_none(){
+                    native_audio::wake(window.app_handle(),false);
+                }
                 if let Some(view) = window.app_handle().get_webview_window(window.label()) {
                     capture_window_bounds(&view);
                     let minimized =
@@ -508,6 +595,9 @@ fn main() {
     #[cfg(windows)]
     let builder = builder
         .manage(wallpaper::WallpaperState::default())
+        .manage(native_wall::NativeWall::default())
+        .manage(native_wall::Sleeping::default())
+        .manage(native_wall::Checkpoint::default())
         .setup(|app| {
             restore_window_state(app.handle());
             if let Err(error) = wallpaper::setup(app) {

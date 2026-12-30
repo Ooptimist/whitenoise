@@ -27,24 +27,55 @@ function syncOrbitKeys(nav) {
   for (const button of document.getElementById('orbitControls').children) {
     button.setAttribute('aria-pressed', String(button.dataset.planet === nav.current));
   }
+  for (const button of document.getElementById('v3dOrbitControls').children) {
+    button.setAttribute('aria-pressed', String(button.dataset.orbit === nav.current));
+  }
+  const planet = orbitDestinations[nav.current];
+  document.getElementById('v3dOrbitStatus').textContent = planet.moon
+    ? planet.name + ' · ' + planet.moon.name : planet.name;
 }
 
 function jumpOrbit(nav,id) {
   if (nav.current === id) return;
   const departing = nav.age < orbitJumpDuration/2 && nav.previous;
   if (!departing) nav.departureSpin = nav.spinAge;
-  nav.previous = departing || nav.current;
+  // A 3D selection is already at its destination when the 2D view reopens.
+  const in3d = window.Farm3D?.isEnabled();
+  nav.previous = in3d ? null : departing || nav.current;
   nav.current = id;
-  nav.age = 0;
+  nav.age = in3d ? orbitJumpDuration : 0;
   nav.spinAge = 0;
   syncOrbitKeys(nav);
+  if (in3d) {
+    window.Farm3D.syncFromApp({planet:id});
+    renderStaticFrameIfAudioOnly();
+  }
 }
 
 function mountOrbitControls(scene, fx) {
   const controls = document.getElementById('orbitControls');
-  controls.hidden = scene.id !== 'space';
-  if (controls.hidden) { controls.replaceChildren(); return; }
+  const panel = document.getElementById('v3dOrbitControls');
+  const space = scene.id === 'space';
+  controls.hidden = !space || !!window.Farm3D?.isEnabled();
+  document.getElementById('v3dOrbitRow').hidden = !space;
+  if (!space) {
+    controls.replaceChildren();
+    panel.replaceChildren();
+    return;
+  }
   const nav = fx.environment.orbit;
+  panel.replaceChildren(...orbitKeys.map(({id,size}) => {
+    const button = document.createElement('button');
+    const planet = orbitDestinations[id];
+    button.type = 'button';
+    button.dataset.orbit = id;
+    const {c,g} = makeCanvas(15,11);
+    c.setAttribute('aria-hidden','true');
+    drawOrbitIcon(g,planet,7,5,size);
+    button.append(c,planet.name);
+    button.onclick = () => jumpOrbit(nav,id);
+    return button;
+  }));
 
   // Pointer hit testing stays on the canvas so a pet or floating prop can pass in front of a key.
   controls.replaceChildren(...orbitKeys.map(({id,x,y,w,h}) => {

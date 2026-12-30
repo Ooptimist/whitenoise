@@ -188,7 +188,9 @@ function buildCasters(scene) {
   /* 遮挡表：影子落到自己身上、或者落到排在更前面（y 更大）的东西上时，不画 */
   for (const c of scene.casters) {
     const b = new Uint8Array(W * H);
-    for (const o of scene.casters) if (o.y >= c.y) for (let i = 0; i < b.length; i++) if (o.own[i]) b[i] = 1;
+    for (const o of scene.casters) if (o.y >= c.y) {
+      for (let j = 0; j < o.xs.length; j++) b[o.ys[j] * W + o.xs[j]] = 1;
+    }
     c.block = b;
   }
 }

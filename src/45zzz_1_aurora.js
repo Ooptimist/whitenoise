@@ -267,8 +267,10 @@ function paintAuroraLake(g,R,_dry,only) {
   drawAurBellFrame(g);drawAurListener(g);drawAurShelterKit(g);
 }
 
+function aurShoreHeight(x) { return bambooProfile(aurShore,x); }
+
 function aurOnIce(x,y) {
-  return y>=109&&y<bambooProfile(aurShore,x)-.5;
+  return y>=109&&y<aurShoreHeight(x)-.5;
 }
 
 function updateAuroraTracks(dt,fx,_items,scenePets) {

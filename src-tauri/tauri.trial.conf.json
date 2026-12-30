@@ -1,0 +1,12 @@
+{
+  "productName": "像素白噪音实景体验版",
+  "identifier": "com.ooptimist.whitenoise.phototrial",
+  "bundle": {
+    "createUpdaterArtifacts": false,
+    "windows": {
+      "nsis": {
+        "compression": "lzma"
+      }
+    }
+  }
+}
